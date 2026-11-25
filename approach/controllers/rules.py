@@ -127,6 +127,12 @@ REJOIN_THROUGH_NM = 0.3  # turned back once this far through (else a mile throug
 REJOIN_ABOVE_GP_FT = 300.0
 STRAIGHT_MAX_DEG = 30.0  # the track to the start of that leg at most this far off the final course
 STRAIGHT_MAX_OFF_DEG = 90.0  # and the aircraft heading no further than this from the final course
+# straight_reach="wide": as real controllers bring in arrivals from the south-west landing on 08R, an arrival up to
+# this far either side of the extended centreline may be brought straight in, its track to the leg along the course
+# up to this far off the final course (a base leg), and the turn onto the intercept heading may lie outside the RMA
+# (the intercept itself still inside)
+STRAIGHT_WIDE_LAT_NM = 25.0
+STRAIGHT_WIDE_DEG = 60.0
 # descent="plan": height planning for pilots who descend at real rates
 JOIN_ALT_FT = 3000  # the level given for the join (below the glide path there, which is 3,750 ft at 11 NM)
 BELOW_GLIDE_PATH_FT = 300  # plan to reach the join point this far below the glide path, to join it from below
@@ -189,7 +195,7 @@ class RulesController(Controller):
                  free_speed: str = "standard", release_where: str = "rma", expedite: bool = False,
                  straight_in: bool = False, released_order: bool = False, slow_room: bool = False,
                  final_room: bool = False, margin_nm: float | None = None, cancel_missed: bool = False,
-                 overshoot: str = "round"):
+                 overshoot: str = "round", straight_reach: str = "near"):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -344,6 +350,19 @@ class RulesController(Controller):
         separation against 159, 38 go-arounds against 36, all within chance (few arrivals are handed over on the
         final line). Off, as in every result before 19 Nov 2026.
 
+        ``straight_reach`` (with straight_in): "near" as above; "wide" brings straight in an arrival up to
+        STRAIGHT_WIDE_LAT_NM either side of the extended centreline, by a track up to STRAIGHT_WIDE_DEG off the final
+        course (a base leg rather than a line along the final), and lets the turn onto the intercept heading lie
+        outside the RMA as long as the intercept is inside; the other conditions (its slot free, able to get down in
+        time) are the same. Real controllers bring arrivals from the south-west straight onto 08R's final: on the
+        training days 1,734 arrivals landing on 08R were handed over on the approach side more than 8 NM south of the
+        centreline, landing a median 15.8 minutes later, 16% held. On the third live shadow hour (25 November 2026,
+        08R) two of them, AUR8LG and EZY53NC, were flown straight north-east onto the final 10 to 13 NM out in 13.0
+        and 11.4 minutes; the planner sent both to WILLO, then west on a downwind and round, taking 22.5 and 19.1.
+        Re-flown with "wide" (the planner alone, 3 sets of pilots), AUR8LG took 14.0 minutes against 28.7, and the
+        hour 17.42 minutes per arrival against 19.40, with no losses of separation either way. "near" in every result
+        before 25 Nov 2026.
+
         ``released_order``: an aircraft released from its stack (or on its way to it) lands behind every aircraft
         already released, rather than in the order of the landing times first estimated for each (``key``). Without
         it, an aircraft that held while one with a later first estimate was released from the other stack is put
@@ -424,6 +443,9 @@ class RulesController(Controller):
         self.release_where = release_where
         self.expedite = expedite
         self.straight_in = straight_in
+        if straight_reach not in ("near", "wide"):
+            raise ValueError(f"straight_reach must be near or wide, not {straight_reach!r}")
+        self.straight_reach = straight_reach
         self.released_order = released_order
         self.slow_room = slow_room
         self.final_room = final_room
@@ -640,7 +662,8 @@ class RulesController(Controller):
 
     def _straight_plan(self, t: float, v, p: Plan, need: float) -> Plan | None:
         """straight_in: the plan that brings an aircraft on its way in straight in, or None where it can't be."""
-        if v.along <= 0 or abs(v.lateral) > STRAIGHT_LAT_NM:
+        wide = self.straight_reach == "wide"
+        if v.along <= 0 or abs(v.lateral) > (STRAIGHT_WIDE_LAT_NM if wide else STRAIGHT_LAT_NM):
             return None
         if abs(heading_difference(v.hdg, self.runway.course_true)) > STRAIGHT_MAX_OFF_DEG:
             return None
@@ -650,12 +673,12 @@ class RulesController(Controller):
         off = INTERCEPT_LEG_NM * math.sin(math.radians(INTERCEPT_DEG))
         # the furthest join whose leg along the course starts at most STRAIGHT_MAX_DEG off the final course from here
         d_max = (v.along - lead - STRAIGHT_LEG_NM
-                 - abs(v.lateral - side * off) / math.tan(math.radians(STRAIGHT_MAX_DEG)))
+                 - abs(v.lateral - side * off) / math.tan(math.radians(STRAIGHT_WIDE_DEG if wide else STRAIGHT_MAX_DEG)))
         ok = []
         d = D_JOIN_FIXED_NM
         while d <= min(d_max, D_JOIN_MAX_NM) + 1e-9:
             pts = self._points(Plan(**{**vars(probe), "d_join": d}))
-            if all(self._inside(*pts[k], margin=RMA_MARGIN_NM.get(k, 0.0)) for k in ("B", "J")):
+            if all(self._inside(*pts[k], margin=RMA_MARGIN_NM.get(k, 0.0)) for k in (("J",) if wide else ("B", "J"))):
                 ok.append(d)  # its intercept inside the RMA (before it, it flies along the final, towards it)
             d += 0.5
         if not ok:
