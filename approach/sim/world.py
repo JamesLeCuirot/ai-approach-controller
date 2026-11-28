@@ -81,6 +81,16 @@ PILOT_MODELS = ("bluesky", "measured", "drifting", "drifting_handover")
 # at or above it (within 200 ft counts as at it), as a crew sent round would never go down into the aircraft ahead.
 GO_AROUNDS = ("published", "no_descent")
 MISSED_APPROACH_FT = 3000
+# How fast a measured pilot descends. "by_height" (every result before 29 Nov 2026): at its place in the measured
+# spread for its height, whatever its speed. "by_speed": that rate times how the rate goes with indicated airspeed
+# in real descents (approach.data.response, descent.by_speed): across flights the rate follows the airspeed to a
+# power of about 1 between 3,500 and 7,000 ft, 1.5 to 11,000 ft and 2 above, about each band's median airspeed
+# (207, 227 and 259 kt). So an arrival slowed to 220 kt at 13,000 ft comes down at about 0.72 of the rate "by_height"
+# gives it, and one kept at 290 kt at 1.25 of it: you can't go down and slow down. Real arrivals in one-minute
+# windows of steady descent lose much the same height per mile at every speed (a median 220 to 250 ft per NM over
+# the ground from under 220 kt to over 340 kt), not the same height per minute.
+DESCENTS = ("by_height", "by_speed")
+SPEED_FACTOR_BOUNDS = (0.5, 1.8)
 # "drifting": measured pilots whose place in the spread of descent rates wanders as real crews' does. Measured from the
 # height real arrivals lose over 60 s windows within their descents, on 12 training days (5,965 descents of 2 minutes
 # or more; approach.data.response, 25 Nov 2026): the correlation of a crew's place (normal scores) between windows 60,
@@ -154,6 +164,40 @@ def expedite_by_height(airport_icao: str) -> tuple[tuple[float, dict[str, float]
         lo, hi = (float(x) for x in key.split("-"))
         bands.append(((lo + hi) / 2.0, q))
     return tuple(sorted(bands, key=lambda b: b[0]))
+
+
+@functools.lru_cache(maxsize=None)
+def descent_by_speed(airport_icao: str) -> tuple[tuple[float, float, float], ...]:
+    """How the descent rate goes with indicated airspeed in each height band (approach.data.response,
+    descent.by_speed): (the band's middle in ft, its median airspeed in kt, the power), lowest first, in the same
+    bands as descent_by_height; empty if not measured."""
+    r = json.loads((REAL_DIR / airport_icao.lower() / "response.json").read_text())
+    bands = []
+    for key, q in r["descent"].get("by_speed", {}).get("by_height_ft", {}).items():
+        lo, hi = (float(x) for x in key.split("-"))
+        if "power" in q:
+            bands.append(((lo + hi) / 2.0, float(q["cas_kt"]), float(q["power"])))
+    return tuple(sorted(bands, key=lambda b: b[0]))
+
+
+def speed_factor(airport_icao: str, alt_ft: float, cas_kt: float) -> float:
+    """descents="by_speed": how much faster or slower than its rate for its height an aircraft descends at this
+    indicated airspeed (linear between the bands' middles and level beyond them, as the rates are; within
+    SPEED_FACTOR_BOUNDS). 1 where it hasn't been measured."""
+    bands = descent_by_speed(airport_icao)
+    if not bands or cas_kt <= 0:
+        return 1.0
+    fs = [(cas_kt / cas) ** power for _, cas, power in bands]
+    mids = [m for m, _, _ in bands]
+    f = fs[-1]
+    if alt_ft <= mids[0]:
+        f = fs[0]
+    else:
+        for k in range(len(mids) - 1):
+            if alt_ft <= mids[k + 1]:
+                f = fs[k] + (alt_ft - mids[k]) / (mids[k + 1] - mids[k]) * (fs[k + 1] - fs[k])
+                break
+    return min(max(f, SPEED_FACTOR_BOUNDS[0]), SPEED_FACTOR_BOUNDS[1])
 
 
 def expedite_profile(airport_icao: str, u: float) -> tuple[float, ...]:
@@ -343,12 +387,15 @@ class Pilot:
 class World:
     def __init__(self, airport: Airport, runway: str, seed: int = 1, pilot_delay_s: tuple[float, float] = (3.0, 6.0),
                  wind: "WindProfile | None" = None, sim_dt: float | None = None, pilots: str = "bluesky",
-                 go_arounds: str = "published"):
+                 go_arounds: str = "published", descents: str = "by_height"):
         if pilots not in PILOT_MODELS:
             raise ValueError(f"pilots must be one of {PILOT_MODELS}")
         if go_arounds not in GO_AROUNDS:
             raise ValueError(f"go_arounds must be one of {GO_AROUNDS}")
+        if descents not in DESCENTS:
+            raise ValueError(f"descents must be one of {DESCENTS}")
         self.go_arounds = go_arounds
+        self.descents = descents
         self.bs = _bluesky(sim_dt or SIM_DT_S)
         from bluesky import stack
 
@@ -417,7 +464,8 @@ class World:
                     p.expedite_profile = expedite_profile(self.airport.icao, u)
                     p.descent_fpm = descent_rate_at(self.airport.icao, p.descent_profile, alt_ft)
                     if vs_fpm is not None and -vs_fpm >= HANDOVER_DESCENT_FPM:
-                        self.handover_seen[cs] = (place_of(self.airport.icao, -vs_fpm, alt_ft), self.t)
+                        seen = -vs_fpm / self._speed_factor(alt_ft, cas_kt)  # its rate at the usual speed there
+                        self.handover_seen[cs] = (place_of(self.airport.icao, seen, alt_ft), self.t)
                     if self.pilot_model == "drifting_handover" and cs in self.handover_seen:
                         u = self.handover_seen[cs][0]
                         p.descent_u = u
@@ -568,6 +616,10 @@ class World:
                 events += self._start_go_around(self.pilots[follow.cs], follow, "too close to the aircraft ahead")
         return events
 
+    def _speed_factor(self, alt_ft: float, cas_kt: float) -> float:
+        """descents="by_speed": the descent rate's factor for the aircraft's airspeed; 1 otherwise."""
+        return speed_factor(self.airport.icao, alt_ft, cas_kt) if self.descents == "by_speed" else 1.0
+
     def _descent_tick(self, p: Pilot, v: AircraftView) -> None:
         """The pilot's descent rate for its height (the autopilot's default rate for a change of level); faster
         while expediting, which lasts until it reaches the level it is cleared to."""
@@ -581,7 +633,7 @@ class World:
                     p.descent_u = u
                     p.descent_profile, p.expedite_profile = profiles_at(self.airport.icao, round(u, 3))
         profile = p.expedite_profile if p.expedite and p.expedite_profile else p.descent_profile
-        rate = descent_rate_at(self.airport.icao, profile, v.alt_ft)
+        rate = descent_rate_at(self.airport.icao, profile, v.alt_ft) * self._speed_factor(v.alt_ft, v.cas_kt)
         if abs(rate - p.descent_fpm) >= 10.0:
             p.descent_fpm = rate
             i = self._idx(p.cs)
