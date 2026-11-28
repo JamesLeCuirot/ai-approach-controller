@@ -1416,6 +1416,35 @@ So crossing to the south is what real controllers nearly always do, and the rule
 
 No losses of separation either way. The go-around of session 43 is gone, and session 35, the busiest, has a close landing gap it didn't have; each is within chance. The 0.07 minutes per arrival (within chance: the 95% range is 0.17) is all one session, 45 on 08R, which took 2.3 minutes per arrival longer. Traced, that is not the rule at work but a knock-on: an aircraft from the north-west landed later, the landings behind it moved by a few seconds, and an arrival from the south-west reached WILLO with 61 seconds to wait where it had had 54. That was just too much to take by slowing down, so it went into the hold, lost its place to two aircraft from TIMBA and held ten minutes, with the WILLO arrivals behind it. On 08R the downwind can't be lengthened inside the RMA as drawn, so a wait a little too long for speed alone becomes a hold: something the longer finals real controllers use on 08R would cure ([decision](#decisions)). Not yet merged: by the merge rule it is no better on losses of separation and one close gap worse, so it waits for a decision. The 120 test sessions are being flown with it meanwhile (from its branch), as the alternative is to test a planner with a fault already seen on live traffic.
 
+### How real crews come down and slow down when brought in direct (28 November)
+
+With the decision that the AI may fly the direct routes real controllers do ([Decisions](#decisions)), the question became why it doesn't choose them. It isn't the airspace alone: the planner judges those aircraft too high to come straight in, and in the simulator it is right. Sent direct regardless, 7 of the fifth live hour's 12 arrivals went round. Real crews manage it, in three ways the simulator's pilots don't.
+
+**One real straight-in.** EFW8ZT in the [fifth live hour](#the-fifth-live-hour-28-november), handed over 40 NM south-west at FL129 and 390 kt over the ground: down to 7,000 ft in 192 seconds (1,840 ft/min) still at over 310 kt, nearly level for a minute and a half while it slowed to 256 kt, onto the final 13.4 NM out at 234 kt and 5,100 ft, 700 ft above the glide path, which it caught from above by 10.4 NM; 210 kt at 7 NM, 171 at 4.8, 147 at 2.8. Ten minutes from handover to landing, stable at 1,000 ft.
+
+**Real crews slow down on final as hard as they need to.** Of 15,994 real arrivals on the training days, by ground speed at 7 NM:
+
+| Ground speed at 7 NM | Arrivals | Slowing from 7 to 3 NM, kt/s (slowest tenth / median / fastest tenth) | Over 165 kt at 3 NM | Went round |
+| --- | --- | --- | --- | --- |
+| under 160 kt | 56% | 0.0 / 0.16 / 0.29 | 0% | 0.9% |
+| 160 to 175 | 28% | 0.20 / 0.33 / 0.45 | 0% | 0.7% |
+| 175 to 190 | 14% | 0.31 / 0.45 / 0.58 | 1% | 0.6% |
+| 190 to 210 | 2% | 0.45 / 0.57 / 0.70 | 3% | 1.2% |
+
+Those established at 210 to 250 kt and more (4% of those established 8 NM out or further, most of them well out) are down to a median 165 to 171 kt by 7 NM, and went round no more often. A simulated pilot keeps one rate drawn for the whole flight (a slowest tenth of 0.32 kt/s while descending), however fast it arrives, so in the simulator a fast join ends in a go-around (RYR9DA in the live hour) and the planner is built around the slowest pilot.
+
+**Real descent rates follow the airspeed.** In 41,759 one-minute windows of steady descent on the training days, the height lost per minute rises with speed (a median 822 ft/min at under 220 kt over the ground, 1,360 at over 340 kt) while the height lost per mile stays the same (a median 220 to 250 ft per NM at every speed and every height). Flight by flight, in each height band, the rate goes with the indicated airspeed ([`data/real/egkk/response.json`](../data/real/egkk/response.json), `descent.by_speed`, on the branch):
+
+| Height | Flights | Median airspeed | The rate goes as the airspeed to the power | Correlation |
+| --- | --- | --- | --- | --- |
+| 3,500 to 7,000 ft | 15,976 | 206 kt | 1.0 | 0.36 |
+| 7,000 to 11,000 ft | 15,929 | 227 kt | 1.6 | 0.41 |
+| 11,000 to 16,000 ft | 15,480 | 259 kt | 2.0 | 0.54 |
+
+The simulator's pilots descend at a rate drawn for their height, whatever their speed. So the AI's habit of slowing every arrival to 220 kt at handover costs it nothing there, where a real crew at 13,000 ft and 220 kt comes down at about three-quarters of that rate, and keeping the speed up gains nothing, where a real crew at 290 kt comes down a quarter faster. A controller can't have an aircraft go down and slow down at once; the simulator let the AI have both. For flying real traffic that matters more than the minutes: the real aircraft would be higher than the AI expects.
+
+**A simulator option, measured from those flights** (`descents="by_speed"`, branch `descent-speed`): a pilot's rate for its height times how the rate goes with its airspeed. The planner as it is, alone on the 48 training sessions in that world: 41 losses of separation, 16 go-arounds, 25 close landing gaps and 17.78 minutes per arrival, against 37, 14, 25 and 17.52 in today's. So today's planner leans on the easy descents a little, not much. Still to do before it can be the standard world: the planner's own height estimates, the safety check's look-ahead and the look-ahead's copies must follow the airspeed too; then keeping the speed up on the way in, pilots that slow down on final as real ones do, and the direct routes themselves, with the longer finals real controllers use on 08R.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
