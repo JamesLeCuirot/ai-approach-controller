@@ -49,6 +49,7 @@ DESCENT_BANDS_FT = ((3500.0, 7000.0), (7000.0, 11000.0), (11000.0, 16000.0))
 # Short of distance: higher above the airfield than this many ft for every NM still to fly to touchdown (a 3 degree
 # path is 318 ft/NM), so the aircraft must descend faster than usual: what an "expedite descent" gets
 SHORT_FT_PER_NM = 300.0
+FAST_AT_5NM_KT = 40.0  # final_slowing_when_fast: this far above the approach speed at 5 NM is fast
 FIELD_FT = 200.0
 SPEED_MIN_RATE = 0.2  # kt/s
 SPEED_MIN_CHANGE = 8.0  # kt
@@ -220,9 +221,9 @@ def on_final(s: dict[str, np.ndarray], airport, runway: str) -> np.ndarray:
     return (frame[:, 0] > 0.5) & (frame[:, 0] < 15.0) & (np.abs(frame[:, 1]) < 0.4) & heading_in
 
 
-def final_slowing(s: dict[str, np.ndarray], airport, runway: str) -> float | None:
+def final_slowing(s: dict[str, np.ndarray], airport, runway: str, with_speed: bool = False):
     """How fast an aircraft established on final slows between 5 and 3 NM from the threshold (kt/s), where pilots
-    reduce from 160 kt to their approach speed."""
+    reduce from 160 kt to their approach speed. ``with_speed``: (that, its indicated airspeed at 5 NM)."""
     if runway not in airport.runways:
         return None
     frame = np.array([airport.runway_frame(runway, x, y) for x, y in zip(s["x"], s["y"])])
@@ -235,7 +236,8 @@ def final_slowing(s: dict[str, np.ndarray], airport, runway: str) -> float | Non
     p5, p3 = at(5.0), at(3.0)
     if p5 is None or p3 is None or p3[1] <= p5[1]:
         return None
-    return (p5[0] - p3[0]) / (p3[1] - p5[1])
+    rate = (p5[0] - p3[0]) / (p3[1] - p5[1])
+    return (rate, p5[0]) if with_speed else rate
 
 
 def speed_changes(s: dict[str, np.ndarray], final: np.ndarray | None = None) -> list[dict]:
@@ -288,6 +290,7 @@ def measure(days: list[str], airport) -> dict:
     flight_by_band: dict[tuple, list[float]] = defaultdict(list)
     short_by_band: dict[tuple, list[float]] = defaultdict(list)
     slowing_by_approach: dict[int, list[float]] = defaultdict(list)
+    slowing_when_fast: list[float] = []
     rate_speed: dict[tuple, list[tuple[float, float]]] = defaultdict(list)  # (band, short) -> (ft/min, kt) per flight
     flights = 0
     for d in days:
@@ -301,9 +304,11 @@ def measure(days: list[str], airport) -> dict:
                 mine += r
                 captures += c
                 all_speed += speed_changes(s, on_final(s, airport, arr["runway"]))
-                slow = final_slowing(s, airport, arr["runway"])
+                slow = final_slowing(s, airport, arr["runway"], with_speed=True)
                 if slow is not None:
-                    slowing_by_approach[wake.approach_speed(arr["type"])].append(slow)
+                    slowing_by_approach[wake.approach_speed(arr["type"])].append(slow[0])
+                    if slow[1] - wake.approach_speed(arr["type"]) >= FAST_AT_5NM_KT:
+                        slowing_when_fast.append(slow[0])
             for band, rates in mine_by_band.items():
                 flight_by_band[band].append(float(np.median(rates)))
             for band, rates in mine_short.items():
@@ -383,6 +388,10 @@ def measure(days: list[str], airport) -> dict:
                         "to their approach speed from about 5 NM",
                 **{str(k): {"flights": len(v), **_pct(v)} for k, v in sorted(slowing_by_approach.items())
                    if len(v) >= 40}},
+            "final_slowing_when_fast_kt_s": {
+                "note": f"Slowing between 5 and 3 NM out of arrivals {FAST_AT_5NM_KT:.0f} kt or more above their "
+                        "approach speed at 5 NM: how hard crews slow down on final when they have to",
+                "flights": len(slowing_when_fast), **_pct(slowing_when_fast)},
         },
     }
 

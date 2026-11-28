@@ -544,6 +544,15 @@
     "p75": 0.364,
     "p90": 0.452
    }
+  },
+  "final_slowing_when_fast_kt_s": {
+   "note": "Slowing between 5 and 3 NM out of arrivals 40 kt or more above their approach speed at 5 NM: how hard crews slow down on final when they have to",
+   "flights": 231,
+   "p10": 0.351,
+   "p25": 0.521,
+   "p50": 0.65,
+   "p75": 0.753,
+   "p90": 0.858
   }
  }
 }

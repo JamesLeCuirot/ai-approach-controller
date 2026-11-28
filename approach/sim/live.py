@@ -55,13 +55,14 @@ def _real_entry(a, wind) -> tuple[float, float]:
 class LiveSession:
     def __init__(self, airport: Airport, scenario: Scenario, controller, log: SessionLog, seed: int = 1,
                  wind=None, use_safety: bool = True, frames: bool = True, pilots: str = "bluesky",
-                 lookahead: str = "old", go_arounds: str = "published", descents: str = "by_height"):
+                 lookahead: str = "old", go_arounds: str = "published", descents: str = "by_height",
+                 slowing: str = "drawn"):
         self.airport = airport
         self.scenario = scenario
         self.controller = controller
         self.log = log
         self.world = World(airport, scenario.runway, seed=seed, wind=wind, pilots=pilots, go_arounds=go_arounds,
-                           descents=descents)
+                           descents=descents, slowing=slowing)
         self.safety = SafetyCheck(airport, scenario.runway, lookahead, descents) if use_safety else None
         self.pending = sorted(scenario.arrivals, key=lambda a: a.release_s)
         self.released = 0

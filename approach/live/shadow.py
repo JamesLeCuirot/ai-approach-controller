@@ -84,6 +84,7 @@ GO_AROUNDS = "no_descent"
 # How the simulated pilots' descent rates are set (approach.sim.world.DESCENTS): "by_height" until the planner has
 # been taught that a slowed aircraft comes down slower ("by_speed").
 DESCENTS = "by_height"
+SLOWING = "drawn"  # how they slow down on the glide path (approach.sim.world.SLOWING)
 
 
 class ShadowSession(LiveSession):
@@ -99,7 +100,7 @@ class ShadowEnv(LookAheadEnv):
 
     def __init__(self, planner: dict | None = None):
         super().__init__(hours=[("2024-01-09", 12)], planner=planner, pilots=PILOTS,  # the hours are never drawn from
-                         go_arounds=GO_AROUNDS, descents=DESCENTS)
+                         go_arounds=GO_AROUNDS, descents=DESCENTS, slowing=SLOWING)
 
     def start(self, runway: str, wind, wind_label: str, day: str, duration_s: float, pilot_seed: int, title: str):
         self.scheme = wake.scheme_for(day)
@@ -113,7 +114,8 @@ class ShadowEnv(LookAheadEnv):
         with wake.scheme(self.scheme):
             self.session = ShadowSession(self.airport, scenario, in_session, log, seed=pilot_seed, wind=wind,
                                          frames=True, pilots=self.pilots, lookahead=self.lookahead,
-                                         go_arounds=self.go_arounds, descents=self.descents)
+                                         go_arounds=self.go_arounds, descents=self.descents,
+                                         slowing=self.slowing)
         self.in_conflict, self.wake_flagged, self.gaps = set(), set(), []
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0,

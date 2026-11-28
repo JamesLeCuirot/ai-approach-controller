@@ -91,6 +91,19 @@ MISSED_APPROACH_FT = 3000
 # the ground from under 220 kt to over 340 kt), not the same height per minute.
 DESCENTS = ("by_height", "by_speed")
 SPEED_FACTOR_BOUNDS = (0.5, 1.8)
+# How a measured pilot slows down on the glide path. "drawn" (every result before 29 Nov 2026): at the one rate drawn
+# for it (the slowest tenth 0.32 kt/s while descending; and from 5 NM, a rate from all arrivals' slowing between 5
+# and 3 NM, the slowest tenth 0.08 kt/s, though most of those had little speed left to lose). "needed": as hard as it
+# needs to be within NEEDED_OVER_KT of its approach speed by STABLE_BY_NM, never slower than its drawn rate and never
+# harder than its own limit, drawn from how hard real arrivals 40 kt or more over their approach speed at 5 NM slowed
+# from there to 3 NM (approach.data.response, speed.final_slowing_when_fast_kt_s: a median 0.66 kt/s, the slowest
+# tenth 0.44). Real crews slow as hard as they have to: of 13,972 arrivals with a 140 kt approach speed, those at 170
+# to 180 kt at 7 NM slowed at a median 0.32 kt/s to 3.1 NM, those at 180 to 190 kt at 0.43, at 190 to 200 kt at 0.53
+# and at 200 to 215 kt at 0.65, and 1 to 2% of each were more than 25 kt over their approach speed there.
+SLOWING = ("drawn", "needed")
+NEEDED_OVER_KT = 10.0
+STABLE_BY_NM = 3.3  # just before 1,000 ft above the runway on a 3 degree glide path (3.1 NM)
+FINAL_CAP_BOUNDS = (0.3, 1.2)  # kt/s
 # "drifting": measured pilots whose place in the spread of descent rates wanders as real crews' does. Measured from the
 # height real arrivals lose over 60 s windows within their descents, on 12 training days (5,965 descents of 2 minutes
 # or more; approach.data.response, 25 Nov 2026): the correlation of a crew's place (normal scores) between windows 60,
@@ -198,6 +211,15 @@ def speed_factor(airport_icao: str, alt_ft: float, cas_kt: float) -> float:
                 f = fs[k] + (alt_ft - mids[k]) / (mids[k + 1] - mids[k]) * (fs[k + 1] - fs[k])
                 break
     return min(max(f, SPEED_FACTOR_BOUNDS[0]), SPEED_FACTOR_BOUNDS[1])
+
+
+@functools.lru_cache(maxsize=None)
+def final_cap_quantiles(airport_icao: str) -> dict[str, float]:
+    """slowing="needed": how hard real arrivals slow on final when they have to (approach.data.response,
+    speed.final_slowing_when_fast_kt_s); empty if not measured."""
+    r = json.loads((REAL_DIR / airport_icao.lower() / "response.json").read_text())
+    q = r["speed"].get("final_slowing_when_fast_kt_s", {})
+    return {k: v for k, v in q.items() if k.startswith("p")}
 
 
 def expedite_profile(airport_icao: str, u: float) -> tuple[float, ...]:
@@ -372,6 +394,7 @@ class Pilot:
     decel_desc_kt_s: float = 0.0
     accel_kt_s: float = 0.0
     final_slowing_kt_s: float = 0.0  # from 160 kt to its approach speed, on final
+    final_cap_kt_s: float = 0.0  # slowing="needed": the hardest it slows on the glide path
     spd_goal: float | None = None  # the speed it is changing to, at its own rate
     spd_set: float | None = None  # the speed currently set in the autopilot on the way there
 
@@ -387,15 +410,19 @@ class Pilot:
 class World:
     def __init__(self, airport: Airport, runway: str, seed: int = 1, pilot_delay_s: tuple[float, float] = (3.0, 6.0),
                  wind: "WindProfile | None" = None, sim_dt: float | None = None, pilots: str = "bluesky",
-                 go_arounds: str = "published", descents: str = "by_height"):
+                 go_arounds: str = "published", descents: str = "by_height", slowing: str = "drawn"):
         if pilots not in PILOT_MODELS:
             raise ValueError(f"pilots must be one of {PILOT_MODELS}")
         if go_arounds not in GO_AROUNDS:
             raise ValueError(f"go_arounds must be one of {GO_AROUNDS}")
         if descents not in DESCENTS:
             raise ValueError(f"descents must be one of {DESCENTS}")
+        if slowing not in SLOWING:
+            raise ValueError(f"slowing must be one of {SLOWING}")
         self.go_arounds = go_arounds
         self.descents = descents
+        self.slowing = slowing
+        self.cap_rng = random.Random(seed * 15485863 + 7)  # its own, so the other draws stay as they were
         self.bs = _bluesky(sim_dt or SIM_DT_S)
         from bluesky import stack
 
@@ -479,6 +506,9 @@ class World:
             if table:
                 nearest = min(table, key=lambda k: abs(k - p.approach_speed))
                 p.final_slowing_kt_s = draw(table[nearest], self.pilot_rng.random(), FINAL_SLOWING_BOUNDS)
+            cap = final_cap_quantiles(self.airport.icao) if self.slowing == "needed" else {}
+            if cap:
+                p.final_cap_kt_s = draw(cap, self.cap_rng.random(), FINAL_CAP_BOUNDS)
             i = self._idx(cs)
             if i >= 0:
                 self.bs.traf.ap.bankdef[i] = math.radians(p.bank_deg)
@@ -668,6 +698,10 @@ class World:
             rate = p.final_slowing_kt_s  # gear and flaps: its own rate down to its approach speed
         else:
             rate = p.decel_desc_kt_s if v.vs_fpm < -300 else p.decel_kt_s
+        if goal < now and p.gs and p.final_cap_kt_s > 0:  # slowing="needed": as hard as it has to, up to its limit
+            secs = max(v.along - STABLE_BY_NM, 0.0) / max(v.gs_kt, 100.0) * 3600.0
+            needed = (now - (p.approach_speed + NEEDED_OVER_KT)) / max(secs, 5.0)
+            rate = max(rate, min(p.final_cap_kt_s, needed))
         step = max(-rate, min(rate, goal - now))
         p.spd_set = goal if abs(goal - now) <= rate else now + step
         if p.spd_set == goal:

@@ -21,3 +21,14 @@ def test_world_takes_the_descents_option():
 
     with pytest.raises(ValueError):
         World(egkk.load(), "26L", descents="by_magic")
+
+
+def test_needed_slowing_is_measured_and_optional():
+    from approach.airports import egkk
+    from approach.sim.world import FINAL_CAP_BOUNDS, World, final_cap_quantiles
+
+    q = final_cap_quantiles("egkk")
+    assert FINAL_CAP_BOUNDS[0] < q["p10"] < q["p50"] < q["p90"] < FINAL_CAP_BOUNDS[1]
+    assert q["p50"] > 0.5  # crews who have to slow down hard do: over half a knot a second
+    with pytest.raises(ValueError):
+        World(egkk.load(), "26L", slowing="by_magic")
