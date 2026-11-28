@@ -141,6 +141,7 @@ STRAIGHT_MAX_OFF_DEG = 90.0  # and the aircraft heading no further than this fro
 # descent="plan": height planning for pilots who descend at real rates
 JOIN_ALT_FT = 3000  # the level given for the join (below the glide path there, which is 3,750 ft at 11 NM)
 BELOW_GLIDE_PATH_FT = 300  # plan to reach the join point this far below the glide path, to join it from below
+OWN_SPEED_ABOVE_FT = 10000.0  # inbound_speed="own": above this, an aircraft with nothing to wait for keeps its speed
 PLAN_LOW_FT, PLAN_LOW_KT = 4500.0, 190.0  # descents="by_speed": below this height, planned at no more than this speed
 PLAN_DESCENT_FPM = 800.0  # assumed until the aircraft is seen descending (real arrivals: median 900, slowest tenth 630)
 DESCENT_MARGIN_NM = 2.0  # time to start the descent, and a little to spare
@@ -251,7 +252,10 @@ class RulesController(Controller):
         that never hold fly 59.8 NM in 16.0 minutes, the planner's in the quietest hours 67.7 NM in 18.8. Tried on
         the same 120 sessions it gained nothing: 26.38 minutes per arrival against 26.19 (better in 57 sessions,
         worse in 47), and with height_by="time" 25.72 against that one's 25.85. Arriving at the stack sooner mostly
-        means holding longer there.
+        means holding longer there. "own": as "keep", and above FL100 no speed is given at all while there is
+        nothing to wait for: the aircraft keeps the speed it was handed over at (a median 270 kt), as real arrivals
+        do until they are slowed, and 250 kt below FL100. With descents that follow the airspeed
+        (descents="by_speed") a faster aircraft comes down faster too.
 
         ``stack_check`` is which aircraft a level in a stack is checked against before one is cleared down into it:
         "near" (every result before 16 Nov 2026), those below it within VACATE_NM; "stack", every aircraft below it
@@ -455,8 +459,8 @@ class RulesController(Controller):
             raise ValueError(f"sequence must be arrival, soonest or skip, not {sequence!r}")
         if height_by not in ("distance", "time"):
             raise ValueError(f"height_by must be distance or time, not {height_by!r}")
-        if inbound_speed not in ("standard", "keep"):
-            raise ValueError(f"inbound_speed must be standard or keep, not {inbound_speed!r}")
+        if inbound_speed not in ("standard", "keep", "own"):
+            raise ValueError(f"inbound_speed must be standard, keep or own, not {inbound_speed!r}")
         if stack_check not in ("near", "stack", "zone", "holders"):
             raise ValueError(f"stack_check must be near, stack, zone or holders, not {stack_check!r}")
         self.stack_check = stack_check
@@ -1471,14 +1475,18 @@ class RulesController(Controller):
         limits = speed.band(p.stage, v.along)
         if limits is None:
             return None
-        if p.stage == "inbound" and self.inbound_speed == "keep" and not p.holding and p.wait_s <= 0:
+        own = self.inbound_speed == "own" and v.alt_ft >= OWN_SPEED_ABOVE_FT and v.cas_kt > limits[1]
+        if p.stage == "inbound" and self.inbound_speed in ("keep", "own") and not p.holding and p.wait_s <= 0:
+            if own:
+                return None  # above FL100 with nothing to wait for: left at the speed it was handed over at
             return speed.in_band(limits[1], limits)  # nothing to wait for: on to the stack at the top of the band
         free_stages = {"fast": ("downwind", "cleared"), "downwind": ("downwind",),
                        "fast_safe": ("downwind", "cleared")}.get(self.free_speed, ())
         if p.stage in free_stages and p.spare_s > FREE_SPARE_S and (
                 self.free_speed != "fast_safe" or p.stage != "downwind" or self.descent != "plan"
                 or self._time_to_join(v, p) * min(1.0, v.cas_kt / limits[1]) >= self._descent_s(v, self._join_alt(p.d_join))):
-            return self._room_to_slow(v, p, speed.in_band(limits[1], limits), limits)  # nothing ahead: top of band
+            top = self._room_to_slow(v, p, speed.in_band(limits[1], limits), limits)  # nothing ahead: top of band
+            return None if own and p.stage == "downwind" and top >= limits[1] else top
         early = p.slot_t - p.landing_t  # seconds it must lose (positive) or gain (negative)
         if early > SLOT_DEADBAND_S:
             target = limits[0]
