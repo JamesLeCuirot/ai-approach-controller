@@ -1531,6 +1531,7 @@ Each stage produces a result worth publishing, so the project can put out papers
 | Decision interval | 10 seconds in stage 1, with "do nothing" always valid; shorter intervals tried once training works |
 | Wake turbulence scheme | Each real day uses the scheme in force at Gatwick that day: the UK categories and final-approach minima (CAP 493) before 26 March 2025, and RECAT-EU from then, when NATS moved Gatwick to time-based separation. Made-up scenarios use the UK scheme. Types are categorised from the CAA's UK list, which covers every type in our data. Spacing is checked on final only |
 | Project framing | Benchmark first: an open Gatwick benchmark with real traffic and real-controller scores, with our AI as its first entrant. Adds real-controller scoring as the first result, a safety check, and an imitation baseline. Decided after reviewing OpenSky's publication list |
+| Airspace the AI may use | Where real controllers bring arrivals in directly, the AI may too, including outside the radar manoeuvring area as the sector file draws it (decided 28 November 2026, after the fifth live hour). Real traffic is the evidence for where that is. A caution kept with it: the benchmark doesn't simulate every other aircraft, so there will be conditions in which real controllers keep arrivals inside the vectoring area that the AI can't see |
 
 ## Open questions
 
