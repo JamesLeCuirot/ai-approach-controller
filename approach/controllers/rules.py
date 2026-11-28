@@ -144,9 +144,12 @@ STRAIGHT_MAX_OFF_DEG = 90.0  # and the aircraft heading no further than this fro
 # (the intercept itself still inside)
 STRAIGHT_WIDE_LAT_NM = 25.0
 STRAIGHT_WIDE_DEG = 60.0
+STRAIGHT_SHORT_S = 30.0  # ... sent round by its usual downwind if this far short of getting down by its join point
+STRAIGHT_ROUND_LAT_NM = 3.0  # ... while still this far from the final approach line
 # descent="plan": height planning for pilots who descend at real rates
 JOIN_ALT_FT = 3000  # the level given for the join (below the glide path there, which is 3,750 ft at 11 NM)
 BELOW_GLIDE_PATH_FT = 300  # plan to reach the join point this far below the glide path, to join it from below
+HEIGHT_FIRST_ABOVE_FT = 7000.0  # descents="by_speed": above this an aircraft expediting its descent is not slowed
 OWN_SPEED_ABOVE_FT = 10000.0  # inbound_speed="own": above this, an aircraft with nothing to wait for keeps its speed
 PLAN_LOW_FT, PLAN_LOW_KT = 4500.0, 190.0  # descents="by_speed": below this height, planned at no more than this speed
 PLAN_DESCENT_FPM = 800.0  # assumed until the aircraft is seen descending (real arrivals: median 900, slowest tenth 630)
@@ -857,6 +860,33 @@ class RulesController(Controller):
         probe.level = self._join_level(probe)
         return probe
 
+    def _straight_height(self, t: float, v, p: Plan) -> None:
+        """straight_reach="wide": an aircraft brought straight in from far off has no downwind to lengthen, so it
+        is watched on its way down: a longer final while the leg towards one still lies ahead of it; and if it still
+        can't get down by its join point (a crew slow to descend), more track miles: on to its stack after all.
+        Real arrivals are seldom on the final much above the glide path (under 1% more than 300 ft above it
+        6 NM out or further), and those that are close on it at a median 390 ft/min."""
+        lead = INTERCEPT_LEG_NM * math.cos(math.radians(INTERCEPT_DEG))
+        off = INTERCEPT_LEG_NM * math.sin(math.radians(INTERCEPT_DEG))
+        d_max = (v.along - lead - STRAIGHT_LEG_NM
+                 - abs(v.lateral - p.side * off) / math.tan(math.radians(STRAIGHT_WIDE_DEG)))
+        hi, d = p.d_join, p.d_join + 0.5
+        while d <= min(d_max, D_JOIN_MAX_NM) + 1e-9:
+            if not self._inside(*self._points(Plan(**{**vars(p), "d_join": d}))["J"], margin=RMA_MARGIN_NM.get("J", 0.0)):
+                break
+            hi, d = d, d + 0.5
+        if hi > p.d_join:
+            p.d_join = self._join_for_height(v, p, p.d_join, hi)
+        to = self._join_alt(p.d_join)
+        expediting = p.want_expedite or getattr(v, "expedite", False)
+        need = self._expedite_s(v, to, p) if expediting else self._descent_s(v, to, measured=True)
+        if need - self._time_to_join(v, p) > STRAIGHT_SHORT_S and abs(v.lateral) > STRAIGHT_ROUND_LAT_NM:
+            # back on its way to its stack, to be turned in from there as any other arrival (with the height check)
+            p.stage, p.straight, p.side, p.holding = "inbound", False, self.south, False
+            p.direct_sent, p.alt_cmd, p.hdg_cmd, p.d_join = False, None, None, D_JOIN_MIN_NM
+            self.last_plan_t = -1e9
+            self.notes.append(f"{p.cs} too high to be brought straight in: on to {p.hold_fix}")
+
     def _join_alt(self, d_join: float) -> float:
         """The height to reach the join point at: a little below the glide path there, and no lower than the level
         given for the join."""
@@ -1179,6 +1209,8 @@ class RulesController(Controller):
                     p.d_join = p.ai_turn_d or self._stretched_join(t, v, p, prev_t, prev_type)
                     if self.descent == "plan" and not p.ai_turn_d:
                         p.d_join = self._join_for_height(v, p, p.d_join, max(p.d_join, self.max_join(p.side)))
+                elif p.stage == "downwind" and p.straight and self.straight_reach == "wide" and self.descent == "plan":
+                    self._straight_height(t, v, p)
                 p.landing_t = t + self._eta(v, p)
                 p.slot_t = p.landing_t
                 p.spare_s = 1e9
@@ -1554,6 +1586,11 @@ class RulesController(Controller):
         if limits is None:
             return None
         own = self.inbound_speed == "own" and v.alt_ft >= OWN_SPEED_ABOVE_FT and v.cas_kt > limits[1]
+        if (self.descents == "by_speed" and p.stage == "downwind" and v.alt_ft > HEIGHT_FIRST_ABOVE_FT
+                and (p.want_expedite or getattr(v, "expedite", False))):
+            # Height first: slowed, it would come down slower (its rate follows its airspeed, most of all high up),
+            # so it keeps its speed until it is down to HEIGHT_FIRST_ABOVE_FT, and slows from there.
+            return None if own else speed.in_band(limits[1], limits)
         if p.stage == "inbound" and self.inbound_speed in ("keep", "own") and not p.holding and p.wait_s <= 0:
             if own:
                 return None  # above FL100 with nothing to wait for: left at the speed it was handed over at
@@ -1605,7 +1642,8 @@ class RulesController(Controller):
                 break
             s -= 10
         standard = speed.STANDARD_KT["downwind"]
-        if self.descent == "plan" and s > standard and v.cas_kt > 0:
+        if self.descent == "plan" and s > standard and v.cas_kt > 0 and self.descents != "by_speed":
+            # (not where descent rates follow the airspeed: there a faster aircraft comes down faster too)
             to = self._join_alt(p.d_join)
             expediting = p.want_expedite or getattr(v, "expedite", False)
             down_s = self._expedite_s(v, to, p) if expediting else self._descent_s(v, to, measured=True)
