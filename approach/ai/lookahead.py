@@ -530,7 +530,7 @@ class LookAhead:
         from approach.response import seen_descent_u
 
         views = world.views()
-        for v, u in zip(views, seen_descent_u(views, world.airport.icao)):
+        for v, u in zip(views, seen_descent_u(views, world.airport.icao, getattr(world, "descents", "by_height"))):
             if np.isfinite(u):
                 self.last_seen[v.cs] = (float(u), world.t)
         known = {}

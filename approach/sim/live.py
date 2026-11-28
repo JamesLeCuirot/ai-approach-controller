@@ -62,7 +62,7 @@ class LiveSession:
         self.log = log
         self.world = World(airport, scenario.runway, seed=seed, wind=wind, pilots=pilots, go_arounds=go_arounds,
                            descents=descents)
-        self.safety = SafetyCheck(airport, scenario.runway, lookahead) if use_safety else None
+        self.safety = SafetyCheck(airport, scenario.runway, lookahead, descents) if use_safety else None
         self.pending = sorted(scenario.arrivals, key=lambda a: a.release_s)
         self.released = 0
         self.t = 0

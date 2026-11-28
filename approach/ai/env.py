@@ -333,6 +333,8 @@ class SpeedEnv(gym.Env if gym else object):
         self.go_arounds = go_arounds
         self.descents = descents
         self.planner = {**({**PLANNER_1B} if base_turns else {"fixed_paths": True, "speeds": "none"}), **(planner or {})}
+        if descents != "by_height":
+            self.planner.setdefault("descents", descents)  # the planner plans for the pilots of its world
         self.turned: set[str] = set()  # aircraft turned onto base during the last step (for the head start's labels)
         self.rng = random.Random(seed)
         self._days: dict[str, dict] = {}

@@ -67,7 +67,7 @@ class Track:
 
 
 class SafetyCheck:
-    def __init__(self, airport: Airport, runway: str, lookahead: str = "old"):
+    def __init__(self, airport: Airport, runway: str, lookahead: str = "old", descents: str = "by_height"):
         if lookahead not in ("old", "model"):
             raise ValueError("lookahead must be 'old' or 'model'")
         self.airport = airport
@@ -77,7 +77,7 @@ class SafetyCheck:
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
-            self._model = ResponseModel(airport, runway)
+            self._model = ResponseModel(airport, runway, descents=descents)
             self._pilot = median_pilot(airport.icao)
 
     def _tracks(self, views) -> dict[str, Track]:
