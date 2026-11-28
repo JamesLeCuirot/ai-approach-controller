@@ -406,6 +406,83 @@
     "p75": 1993.275,
     "p90": 2544.826
    }
+  },
+  "by_speed": {
+   "note": "How the rate goes with indicated airspeed: across flights, in each height band, the rate follows the airspeed to the power given (a straight line through log rate against log airspeed), about the band's median airspeed cas_kt; at_median_speed_fpm is each flight's rate brought to that airspeed. short_*: the same while short of distance.",
+   "by_height_ft": {
+    "3500-7000": {
+     "flights": 15976,
+     "cas_kt": 206.4,
+     "power": 1.039,
+     "correlation": 0.361,
+     "at_median_speed_fpm": {
+      "p10": 577.353,
+      "p25": 666.206,
+      "p50": 789.522,
+      "p75": 941.194,
+      "p90": 1107.752
+     },
+     "short_flights": 7669,
+     "short_cas_kt": 183.2,
+     "short_power": 2.128,
+     "short_correlation": 0.515,
+     "short_at_median_speed_fpm": {
+      "p10": 479.908,
+      "p25": 573.433,
+      "p50": 703.618,
+      "p75": 839.714,
+      "p90": 984.343
+     }
+    },
+    "7000-11000": {
+     "flights": 15929,
+     "cas_kt": 227.0,
+     "power": 1.605,
+     "correlation": 0.406,
+     "at_median_speed_fpm": {
+      "p10": 629.708,
+      "p25": 793.395,
+      "p50": 985.903,
+      "p75": 1174.894,
+      "p90": 1364.772
+     },
+     "short_flights": 2221,
+     "short_cas_kt": 227.9,
+     "short_power": 1.824,
+     "short_correlation": 0.444,
+     "short_at_median_speed_fpm": {
+      "p10": 864.304,
+      "p25": 1066.546,
+      "p50": 1249.416,
+      "p75": 1439.121,
+      "p90": 1742.596
+     }
+    },
+    "11000-16000": {
+     "flights": 15480,
+     "cas_kt": 258.8,
+     "power": 1.99,
+     "correlation": 0.544,
+     "at_median_speed_fpm": {
+      "p10": 811.316,
+      "p25": 1023.793,
+      "p50": 1343.962,
+      "p75": 1585.499,
+      "p90": 1768.401
+     },
+     "short_flights": 1565,
+     "short_cas_kt": 264.4,
+     "short_power": 2.262,
+     "short_correlation": 0.618,
+     "short_at_median_speed_fpm": {
+      "p10": 1257.624,
+      "p25": 1497.042,
+      "p50": 1693.129,
+      "p75": 1912.227,
+      "p90": 2333.964
+     }
+    }
+   }
   }
  },
  "speed": {
@@ -467,6 +544,15 @@
     "p75": 0.364,
     "p90": 0.452
    }
+  },
+  "final_slowing_when_fast_kt_s": {
+   "note": "Slowing between 5 and 3 NM out of arrivals 40 kt or more above their approach speed at 5 NM: how hard crews slow down on final when they have to",
+   "flights": 231,
+   "p10": 0.351,
+   "p25": 0.521,
+   "p50": 0.65,
+   "p75": 0.753,
+   "p90": 0.858
   }
  }
 }

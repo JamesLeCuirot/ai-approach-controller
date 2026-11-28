@@ -141,6 +141,8 @@ STRAIGHT_MAX_OFF_DEG = 90.0  # and the aircraft heading no further than this fro
 # descent="plan": height planning for pilots who descend at real rates
 JOIN_ALT_FT = 3000  # the level given for the join (below the glide path there, which is 3,750 ft at 11 NM)
 BELOW_GLIDE_PATH_FT = 300  # plan to reach the join point this far below the glide path, to join it from below
+OWN_SPEED_ABOVE_FT = 10000.0  # inbound_speed="own": above this, an aircraft with nothing to wait for keeps its speed
+PLAN_LOW_FT, PLAN_LOW_KT = 4500.0, 190.0  # descents="by_speed": below this height, planned at no more than this speed
 PLAN_DESCENT_FPM = 800.0  # assumed until the aircraft is seen descending (real arrivals: median 900, slowest tenth 630)
 DESCENT_MARGIN_NM = 2.0  # time to start the descent, and a little to spare
 DESCENT_MARGIN_S = 35.0  # the same, as time (height_by="time"): about 2 NM at a downwind ground speed
@@ -204,7 +206,8 @@ class RulesController(Controller):
                  final_room: bool = False, margin_nm: float | None = None, cancel_missed: bool = False,
                  overshoot: str = "round", expedite_rate: str = "p50", downwind: str = "kept",
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
-                 release_share: float | None = None, fill: bool = False, release_turn: float | None = None):
+                 release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
+                 descents: str = "by_height"):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -251,7 +254,10 @@ class RulesController(Controller):
         that never hold fly 59.8 NM in 16.0 minutes, the planner's in the quietest hours 67.7 NM in 18.8. Tried on
         the same 120 sessions it gained nothing: 26.38 minutes per arrival against 26.19 (better in 57 sessions,
         worse in 47), and with height_by="time" 25.72 against that one's 25.85. Arriving at the stack sooner mostly
-        means holding longer there.
+        means holding longer there. "own": as "keep", and above FL100 no speed is given at all while there is
+        nothing to wait for: the aircraft keeps the speed it was handed over at (a median 270 kt), as real arrivals
+        do until they are slowed, and 250 kt below FL100. With descents that follow the airspeed
+        (descents="by_speed") a faster aircraft comes down faster too.
 
         ``stack_check`` is which aircraft a level in a stack is checked against before one is cleared down into it:
         "near" (every result before 16 Nov 2026), those below it within VACATE_NM; "stack", every aircraft below it
@@ -401,6 +407,11 @@ class RulesController(Controller):
         247 kt and 4,600 ft and went round, unstable at 1,000 ft. With the rule it stays on its way to its stack
         until the turn is no more than this, and its time to touchdown is by way of that place (``via``).
 
+        ``descents``: how the pilots it plans for descend (approach.sim.world.DESCENTS). "by_speed": the time it
+        allows an aircraft to get down (height_by="time") is at the measured rates times how the rate goes with the
+        airspeed it has been given: a real crew slowed to 220 kt at 13,000 ft comes down at about three-quarters of
+        its rate at the usual 259 kt. The world it flies in tells it (approach.ai.env).
+
         ``released_order``: an aircraft released from its stack (or on its way to it) lands behind every aircraft
         already released, rather than in the order of the landing times first estimated for each (``key``). Without
         it, an aircraft that held while one with a later first estimate was released from the other stack is put
@@ -459,8 +470,8 @@ class RulesController(Controller):
             raise ValueError(f"sequence must be arrival, soonest or skip, not {sequence!r}")
         if height_by not in ("distance", "time"):
             raise ValueError(f"height_by must be distance or time, not {height_by!r}")
-        if inbound_speed not in ("standard", "keep"):
-            raise ValueError(f"inbound_speed must be standard or keep, not {inbound_speed!r}")
+        if inbound_speed not in ("standard", "keep", "own"):
+            raise ValueError(f"inbound_speed must be standard, keep or own, not {inbound_speed!r}")
         if stack_check not in ("near", "stack", "zone", "holders"):
             raise ValueError(f"stack_check must be near, stack, zone or holders, not {stack_check!r}")
         self.stack_check = stack_check
@@ -505,6 +516,9 @@ class RulesController(Controller):
         self.release_share = release_share
         self.fill = fill
         self.release_turn = release_turn
+        if descents not in ("by_height", "by_speed"):
+            raise ValueError(f"descents must be by_height or by_speed, not {descents!r}")
+        self.descents = descents
         self.sequence = sequence
         self.height_by = height_by
         self.inbound_speed = inbound_speed
@@ -852,13 +866,34 @@ class RulesController(Controller):
         scale = 1.0
         if (p is not None and getattr(v, "expedite", False) and v.vs_fpm < -300
                 and self.now - p.expedite_t >= EXPEDITE_SETTLE_S):
-            scale = min(max(-v.vs_fpm / descent_rate_at(self.airport.icao, fast, v.alt_ft), 0.5), 2.0)
+            now = descent_rate_at(self.airport.icao, fast, v.alt_ft) * self._rate_factor(v, v.alt_ft, planned=False)
+            scale = min(max(-v.vs_fpm / now, 0.5), 2.0)
         t, alt = 0.0, v.alt_ft
         while alt > to_alt + 1.0:
             step = min(250.0, alt - to_alt)
-            t += step / max(400.0, scale * descent_rate_at(self.airport.icao, fast, alt - step / 2.0)) * 60.0
+            mid = alt - step / 2.0
+            rate = descent_rate_at(self.airport.icao, fast, mid) * self._rate_factor(v, mid)
+            t += step / max(400.0, scale * rate) * 60.0
             alt -= step
         return t + DESCENT_MARGIN_S
+
+    def _rate_factor(self, v, alt_ft: float, planned: bool = True) -> float:
+        """descents="by_speed": how much faster or slower than its rate for a height an aircraft descends there
+        (approach.sim.world.speed_factor): at the airspeed it is planned to hold then, or (``planned`` off) at the
+        one it has now. 1 otherwise."""
+        if self.descents != "by_speed":
+            return 1.0
+        from approach.sim.world import speed_factor
+
+        return speed_factor(self.airport.icao, alt_ft, self._planned_cas(v, alt_ft) if planned else v.cas_kt)
+
+    @staticmethod
+    def _planned_cas(v, alt_ft: float) -> float:
+        """descents="by_speed": the airspeed an aircraft is taken to hold at a height on its way down: the one it
+        has been given (its own until then), and no more than PLAN_LOW_KT below PLAN_LOW_FT, where it is on its
+        base leg or about to be."""
+        given = float(getattr(v, "target_spd", 0.0) or v.cas_kt)
+        return min(given, PLAN_LOW_KT) if alt_ft < PLAN_LOW_FT else given
 
     def _descent_s(self, v, to_alt: float, measured: bool = False) -> float:
         """Seconds needed to get down to `to_alt`: at the aircraft's own rate once it is descending, plus a margin.
@@ -873,12 +908,14 @@ class RulesController(Controller):
             bands = descent_by_height(self.airport.icao)
             if bands:
                 median = tuple(q["p50"] for _, q in bands)
-                at = lambda alt: descent_rate_at(self.airport.icao, median, alt)  # noqa: E731
-                scale = min(max(-v.vs_fpm / at(v.alt_ft), 0.5), 2.0) if v.vs_fpm < -300 else 1.0
+                at = lambda alt, planned: (descent_rate_at(self.airport.icao, median, alt)  # noqa: E731
+                                           * self._rate_factor(v, alt, planned))
+                scale = min(max(-v.vs_fpm / at(v.alt_ft, False), 0.5), 2.0) if v.vs_fpm < -300 else 1.0
                 t, alt = 0.0, v.alt_ft
                 while alt > to_alt + 1.0:
                     step = min(250.0, alt - to_alt)
-                    t += step / max(400.0, scale * at(alt - step / 2.0)) * 60.0
+                    mid = alt - step / 2.0
+                    t += step / max(400.0, scale * at(mid, True)) * 60.0
                     alt -= step
                 return t + DESCENT_MARGIN_S
         rate = min(-v.vs_fpm, 1100.0) if v.vs_fpm < -300 else PLAN_DESCENT_FPM
@@ -1494,14 +1531,18 @@ class RulesController(Controller):
         limits = speed.band(p.stage, v.along)
         if limits is None:
             return None
-        if p.stage == "inbound" and self.inbound_speed == "keep" and not p.holding and p.wait_s <= 0:
+        own = self.inbound_speed == "own" and v.alt_ft >= OWN_SPEED_ABOVE_FT and v.cas_kt > limits[1]
+        if p.stage == "inbound" and self.inbound_speed in ("keep", "own") and not p.holding and p.wait_s <= 0:
+            if own:
+                return None  # above FL100 with nothing to wait for: left at the speed it was handed over at
             return speed.in_band(limits[1], limits)  # nothing to wait for: on to the stack at the top of the band
         free_stages = {"fast": ("downwind", "cleared"), "downwind": ("downwind",),
                        "fast_safe": ("downwind", "cleared")}.get(self.free_speed, ())
         if p.stage in free_stages and p.spare_s > FREE_SPARE_S and (
                 self.free_speed != "fast_safe" or p.stage != "downwind" or self.descent != "plan"
                 or self._time_to_join(v, p) * min(1.0, v.cas_kt / limits[1]) >= self._descent_s(v, self._join_alt(p.d_join))):
-            return self._room_to_slow(v, p, speed.in_band(limits[1], limits), limits)  # nothing ahead: top of band
+            top = self._room_to_slow(v, p, speed.in_band(limits[1], limits), limits)  # nothing ahead: top of band
+            return None if own and p.stage == "downwind" and top >= limits[1] else top
         early = p.slot_t - p.landing_t  # seconds it must lose (positive) or gain (negative)
         if early > SLOT_DEADBAND_S:
             target = limits[0]

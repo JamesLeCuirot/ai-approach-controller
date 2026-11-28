@@ -31,7 +31,8 @@ import numpy as np
 from approach import wake
 from approach.airports.model import Airport
 from approach.data.response import G_KT_DEG, tas_from_cas
-from approach.sim.world import (_BOUNDS, BANK_PER_DEG, MAX_CAPTURE_TRACK_DEG, MIN_BANK_DEG, descent_by_height,
+from approach.sim.world import (_BOUNDS, BANK_PER_DEG, MAX_CAPTURE_TRACK_DEG, MIN_BANK_DEG, SPEED_FACTOR_BOUNDS,
+                                descent_by_height, descent_by_speed, speed_factor,
                                 descent_profile, draw, expedite_by_height, expedite_profile, response_quantiles)
 
 HORIZON_S = 120
@@ -95,11 +96,25 @@ def _profiles(airport_icao: str) -> tuple[np.ndarray, np.ndarray]:
     return usual, fast
 
 
-def seen_descent_u(views, airport_icao: str) -> np.ndarray:
+def speed_factors(airport_icao: str, alt: np.ndarray, cas: np.ndarray) -> np.ndarray:
+    """descents="by_speed": approach.sim.world.speed_factor for arrays of heights and indicated airspeeds."""
+    bands = descent_by_speed(airport_icao)
+    if not bands:
+        return np.ones(np.broadcast(alt, cas).shape)
+    fs = [(np.maximum(cas, 1.0) / c) ** power for _, c, power in bands]
+    out = np.broadcast_to(fs[0], np.broadcast(alt, cas).shape).copy()
+    for k in range(len(bands) - 1):
+        f = np.clip((alt - bands[k][0]) / (bands[k + 1][0] - bands[k][0]), 0.0, 1.0)
+        out = np.where(alt > bands[k][0], fs[k] + f * (fs[k + 1] - fs[k]), out)
+    return np.clip(out, *SPEED_FACTOR_BOUNDS)
+
+
+def seen_descent_u(views, airport_icao: str, descents: str = "by_height") -> np.ndarray:
     """Where each aircraft's descent rate lies in the measured spread (0 the slowest, 1 the fastest), from the
     vertical speed it is seen descending at now and its height (approach.sim.world.descent_profile; the expedited
     spread for one told to expedite). NaN where it isn't seen descending at its own rate. A controller sees each
-    aircraft's vertical speed on radar, and the live feed carries it."""
+    aircraft's vertical speed on radar, and the live feed carries it. With ``descents`` "by_speed" the rate seen is
+    first brought to the usual airspeed for its height (approach.sim.world.speed_factor)."""
     bands = descent_by_height(airport_icao)
     out = np.full(len(views), np.nan)
     if len(bands) < 2:
@@ -108,6 +123,8 @@ def seen_descent_u(views, airport_icao: str) -> np.ndarray:
     usual, fast = _profiles(airport_icao)
     for k, v in enumerate(views):
         rate = -float(v.vs_fpm)
+        if descents == "by_speed":
+            rate /= speed_factor(airport_icao, float(v.alt_ft), float(v.cas_kt))
         if (rate < SEEN_MIN_FPM or v.alt_ft < v.target_alt + SEEN_ABOVE_FT or v.gs
                 or getattr(v, "phase", "") == "go_around"):
             continue
@@ -202,8 +219,9 @@ def _wrap(deg: np.ndarray) -> np.ndarray:
 
 class ResponseModel:
     def __init__(self, airport: Airport, runway: str, horizon_s: int = HORIZON_S, out_step_s: int = OUT_STEP_S,
-                 dt_s: float = DT_S):
+                 dt_s: float = DT_S, descents: str = "by_height"):
         self.airport = airport
+        self.descents = descents  # as approach.sim.world.DESCENTS: "by_speed", descent rates follow the airspeed
         self.runway = airport.runways[runway]
         self.tx, self.ty = airport.xy(self.runway.threshold)
         c = math.radians(self.runway.course_true)
@@ -292,6 +310,8 @@ class ResponseModel:
                         expedite &= alt > talt + 200.0  # until it reaches its cleared level
                         fast = _rate_by_height(pilots.descent_mids, exp_profile, alt) / 60.0
                         desc = np.where(expedite, fast, desc)
+                    if self.descents == "by_speed":
+                        desc = desc * speed_factors(self.airport.icao, alt, cas)
                 # A holding aircraft stays near its fix but climbs and descends like any other.
                 alt = alt + np.clip(talt - alt, -desc * dt, desc * dt)
                 along, lateral = self._frame(x, y)
