@@ -1069,30 +1069,78 @@ class RulesController(Controller):
     def _straight_pass(self, t: float, views: dict) -> None:
         """straight_in: bring straight in each aircraft on its way in (not holding) that can be, in the order they were
         first planned. One brought straight in lands behind every aircraft already released and ahead of every one
-        still on its way in or holding, which wait one slot more, as when a real controller brings one straight in."""
+        still on its way in or holding, which wait one slot more, as when a real controller brings one straight in.
+        With ``fill`` it takes the earliest place among those released that delays nobody, as an aircraft leaving its
+        stack does: behind every aircraft released, an arrival from the south-west that could land in nine minutes
+        waited for one from the east eighteen minutes out (the fifth live hour, 28 Nov 2026)."""
         rank = {"cleared": 0, "base": 1, "downwind": 2}
         released = sorted((q for q in self.plans.values() if q.cs in views and q.stage != "inbound"),
                           key=lambda q: (rank.get(q.stage, 3), q.key))
         last = released[-1] if released else None
+        line: list[list] | None = None
+        if self.fill:
+            line = []
+            for q in released:
+                self._line_add(line, views, q, len(line))
         for p in sorted((q for q in self.plans.values() if q.cs in views and q.stage == "inbound" and not q.holding),
                         key=lambda q: q.key):
             v = views[p.cs]
-            need = t
-            if last is not None:
-                gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(last.actype, p.actype)) + self._margin()
-                need = max(last.slot_t, last.landing_t) + gap_nm / self._final_gs(v) * 3600.0
-            straight = self._straight_plan(t, v, p, need)
-            if straight is None:
-                continue
+            place = None
+            if line is not None:
+                got = self._straight_place(t, v, p, line, views)
+                if got is None:
+                    continue
+                straight, place, need = got
+            else:
+                need = t
+                if last is not None:
+                    gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(last.actype, p.actype)) + self._margin()
+                    need = max(last.slot_t, last.landing_t) + gap_nm / self._final_gs(v) * 3600.0
+                straight = self._straight_plan(t, v, p, need)
+                if straight is None:
+                    continue
             p.stage, p.side, p.d_join, p.straight = "downwind", straight.side, straight.d_join, True
             p.level, p.want_expedite = straight.level, straight.want_expedite
             p.alt_cmd = None
             p.hdg_cmd = None
-            self.behind_released(p, views)
+            if line is None or place >= len(line):
+                self.behind_released(p, views)
+            else:  # ahead of the released aircraft it has been placed in front of
+                after = line[place][2]
+                before = max((e[2].key for e in line[:place] if e[2].stage == "downwind"), default=after.key - 1.0)
+                p.key = (min(before, after.key - 1e-3) + after.key) / 2.0
             p.landing_t = t + self._eta(v, p)
             p.slot_t = max(p.landing_t, need)
+            if line is not None:
+                self._line_add(line, views, p, place)
             last = p
             self.notes.append(f"{p.cs} straight in, joining at {p.d_join:.1f} NM")
+
+    def _straight_place(self, t: float, v, p: Plan, line: list[list], views: dict):
+        """fill with straight_in: the plan that brings an aircraft straight in, its place in the landing order of
+        those released and the time it must not land before; None where it can't be brought straight in. The
+        earliest place where it lands its gap behind the one before without losing more time than speed can take,
+        and its gap (and FILL_MARGIN_S) ahead of the one after; never ahead of one on base or cleared."""
+        free = self._straight_plan(t, v, p, t)
+        if free is None:
+            return None
+        soon = t + self._eta(v, free)
+        start = 0
+        for i, e in enumerate(line):
+            if e[2].stage != "downwind":
+                start = i + 1
+        for i in range(start, len(line) + 1):
+            need = t if i == 0 else line[i - 1][0] + self._gap_s(line[i - 1][1], p, v)
+            lands = max(soon, need)
+            if lands - soon > SPEED_ABSORB_S:
+                return None  # its place is later than speed alone could make it, and every later place more so
+            if i < len(line):
+                when, _, q, _, room = line[i]
+                if lands + self._gap_s(p.actype, q, views[q.cs]) + FILL_MARGIN_S > when + room:
+                    continue
+            plan = self._straight_plan(t, v, p, need)
+            return (plan, i, need) if plan is not None else None
+        return None
 
     def _replan(self, t: float, views: dict) -> None:
         if self.straight_in and self.fixed_paths:
