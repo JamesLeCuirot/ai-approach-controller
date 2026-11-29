@@ -8,6 +8,7 @@ Milestone `stage3-01-first-trained-network` · 2026-11-29 · code `3f250f2` (che
 | --- | --- | --- | --- | --- | --- |
 | `planner_2026-05-30T12` | The teacher: the planner alone, as of 29 November (with the final director), with pilots who fly like real arrivals, on real traffic: Gatwick 2026-05-30, 12:00-13:00 UTC | [replay](planner_2026-05-30T12.html) | ![](planner_2026-05-30T12.png) | [video](planner_2026-05-30T12.mp4) | landed 28/28, separation losses 2, closest spacing at the runway 2.7 NM, safety blocks 101, instructions 617, go-arounds 2, 16.9 min per arrival, wind at 3,000 ft 194°/3 kt |
 | `pupil_2026-05-30T12` | The pupil: a trained network giving every instruction itself, one aircraft at a time, with no planner under it, on the same hour | [replay](pupil_2026-05-30T12.html) | ![](pupil_2026-05-30T12.png) | [video](pupil_2026-05-30T12.mp4) | landed 28/28, separation losses 1, closest spacing at the runway 2.8 NM, safety blocks 27, instructions 618, go-arounds 1, 16.3 min per arrival, wind at 3,000 ft 194°/3 kt |
+| `ai_2026-05-30T12` | The AI as tested on 29 November: a planner that proposes each instruction, and a look-ahead that tries each small change in copies of the simulator first, on real traffic: Gatwick 2026-05-30, 12:00-13:00 UTC | [replay](ai_2026-05-30T12.html) | ![](ai_2026-05-30T12.png) | [video](ai_2026-05-30T12.mp4) | landed 28/28, separation losses 0, closest spacing at the runway 3.0 NM, safety blocks 15, instructions 650, 16.2 min per arrival, wind at 3,000 ft 194°/3 kt |
 
 Open a replay file in a browser to watch it; it needs no server.
 
@@ -52,12 +53,13 @@ On the 48 practice sessions, flying alone (753 arrivals):
 
 With few aircraft about (12 arrivals or fewer in the session) it flies nearly as the planner does: none to 2 losses of separation and no go-arounds in 90 arrivals. In busy hours it still has about twice the planner's losses. More hours of recordings have stopped helping. It has only been flown on practice hours, and so far it is a copy of the planner: practice against the scores, where it can become better than its teacher, comes next.
 
-**The busy hour of 30 May, again** (the replays above): the planner alone, and the trained network alone (the one that speaks to one aircraft at a time and does not fidget), on the same traffic with the same crews.
+**The busy hour of 30 May, again** (the replays above): the planner alone, the trained network alone (the one that speaks to one aircraft at a time and does not fidget), and the AI as it flew the 120 test sessions (the planner with the look-ahead on top), on the same traffic with the same crews.
 
 | | Landed | Losses of separation | Go-arounds | Minutes per arrival | Instructions per arrival | Blocked by the safety check |
 | --- | --- | --- | --- | --- | --- | --- |
 | The planner alone | 28 of 28 | 2 | 2 | 16.9 | 22.0 | 101 |
 | The trained network alone | 28 of 28 | 1 | 1 | 16.3 | 22.1 | 27 |
+| The AI: the planner with the look-ahead | 28 of 28 | 0 | 0 | 16.2 | 23.2 | 15 |
 
 On this hour the network came out a little ahead of the planner it learnt from. One hour says little: over the 48 practice sessions it has twice the planner's losses of separation. The hour is from the test days, which the network has never learnt from.
 
