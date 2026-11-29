@@ -21,6 +21,7 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_07_busy_hours_go_arounds_caution0.5.csv` | The same pupil (before a slower speed was given at once), shown each gap 0.5 NM smaller | 752 | 62 | 45 | 17.76 |
 | `practice_07_busy_hours_go_arounds_caution1.0.csv` | Shown each gap 1.0 NM smaller | 752 | 61 | 46 | 18.07 |
 | `practice_08_practice_round_1.csv` | After one round of practice against the scores: the `practice_07` pupil learning from the best of four of its own flights of 48 training hours | 752 | 43 | 34 | 17.44 |
+| `practice_09_practice_round_2.csv` | After a second round, practised the same way from the `practice_08` pupil | 752 | 62 | 38 | 17.39 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
@@ -52,3 +53,13 @@ Real traffic: [adsb.lol](https://www.adsb.lol), ODbL 1.0.
 arrivals each handed over (`python -m approach.live.shadow refly`), three times each with different crews, by the pupil
 of `practice_08` alone and by the planner alone. The pupil landed all 201, with 15 losses of separation and 14
 go-arounds at 16.83 minutes per arrival; the planner alone 5 and 2 at 16.73.
+
+`fresh_busy_hours_*.csv` and `aside_busy_hours_*.csv`: two more measures of what practice did, each 48 busy training
+hours (13 or more real arrivals) flown alone by the pupil before practice (`07`), after one round (`08`) and after two
+(`09`). The fresh hours (seed 7002, 941 arrivals) had not been learnt from by the first two, and were practised on in
+the second round; the hours kept aside (seed 7999, 906 arrivals) are never practised on or learnt from.
+
+| Hours | Before practice | After one round | After two |
+| --- | --- | --- | --- |
+| Fresh: losses of separation / go-arounds / minutes per arrival | 142 / 82 / 17.93 | 129 / 63 / 17.74 | |
+| Kept aside | 105 / 62 / 17.63 | 67 / 44 / 17.39 | 86 / 50 / 17.51 |
