@@ -923,6 +923,7 @@ class Trying:
                  time_weight: float = 0.1, gaps: bool = False):
         from approach.ai.lookahead import LookAhead
 
+        torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
         self.env, self.flight, self.workers, self.draws = env, flight, workers, draws
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
         self.gaps = gaps

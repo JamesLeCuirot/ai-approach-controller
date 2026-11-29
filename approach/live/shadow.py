@@ -183,10 +183,12 @@ class Tail:
 
 
 def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int = 1, runway: str | None = None,
-        settle_min: float = SETTLE_MIN, log=print, planner: dict | None = None, pupil: Path | None = None) -> dict:
+        settle_min: float = SETTLE_MIN, log=print, planner: dict | None = None, pupil: Path | None = None,
+        trying: int = 0) -> dict:
     """``planner``: the planner's settings, PLANNER (those of the latest 120-session test) if not given.
     ``pupil``: a trained network (approach.ai.pupil) to give every instruction itself, in place of the planner
-    with the look-ahead."""
+    with the look-ahead. ``trying`` (with a pupil): it tries before it speaks (approach.ai.pupil.Trying), flying
+    its copies this many at a time."""
     from approach.data.gfs import fetch_for_airport
 
     planner = PLANNER if planner is None else planner
@@ -219,7 +221,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     title = f"Shadow mode: {who} on live Gatwick arrivals, {now_utc:%Y-%m-%d %H:%M} UTC"
     env = ShadowEnv(planner=planner)
     obs = env.start(runway, wind, wind.source, day, (minutes + settle_min) * 60, seed, title)
-    la, flight = None, None
+    la, flight, tries = None, None, None
     if pupil is None:
         la = LookAhead(workers=copy_workers, seed=seed, **LOOKAHEAD)
         la.reset()
@@ -228,9 +230,12 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
 
         flight = pupil_module.take_over(env, pupil_module.load_model(pupil), rng=random.Random(seed),
                                         steady=pupil_module.STEADY)
+        if trying:
+            tries = pupil_module.Trying(env, flight, workers=trying, seed=seed)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     log(f"{title}; runway {runway}; winds {wind.source}; planner {json.dumps(planner)}"
-        + (f"; trained network {pupil}" if pupil is not None else ""))
+        + (f"; trained network {pupil}" + ("; trying before speaking" if tries is not None else "")
+           if pupil is not None else ""))
 
     judged: list[dict] = []
     names: dict[str, int] = {}
@@ -257,6 +262,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         s = env.session
         if s.t + STEP_S <= now - t0:  # the simulator is behind the clock: catch up
             behind_max = max(behind_max, now - t0 - s.t)
+            if tries is not None:
+                tries.look()
             act = la.choose(env, obs) if la is not None else keep
             obs, r, done, _, info = env.step(act)
             total += float(r)
@@ -282,6 +289,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     else:
         summary.update({"trained_network": Path(pupil).name, "instructions": flight.spoken,
                         "blocked_by_the_safety_check": flight.blocked})
+        if tries is not None:
+            summary.update({"trying": dict(tries.stats), "changes_made_after_trying": tries.changes})
     (out / "judged.json").write_text(json.dumps(judged, indent=1))
     (out / "run.json").write_text(json.dumps(summary, indent=1, default=float))
     log(f"done: {summary['handed_over']} handed over, {env.counts['landed']} landed, "
@@ -291,12 +300,13 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
 
 
 def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | None = None,
-          save: Path | None = None, log=print) -> dict:
+          save: Path | None = None, log=print, trying: int = 0) -> dict:
     """A shadow-mode hour flown again, offline and as fast as the computer goes, from the arrivals it handed over
     (``out``/judged.json, run.json): each appears when it was handed over live, so nothing is known of an aircraft
     before then, as live. Flown by the planner alone, or by a trained network (``pupil``) giving every instruction
-    itself; ``seed`` draws the crews. Returns what landed, the losses of separation and go-arounds, and the minutes
-    from handover to touchdown, overall and for each aircraft. ``save``: where to keep the session, for a replay."""
+    itself (with ``trying``, trying before it speaks, its copies flown that many at a time); ``seed`` draws the
+    crews. Returns what landed, the losses of separation and go-arounds, and the minutes from handover to touchdown,
+    overall and for each aircraft. ``save``: where to keep the session, for a replay."""
     from approach.data.gfs import fetch_for_airport
 
     planner = PLANNER if planner is None else planner
@@ -313,12 +323,14 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     env = ShadowEnv(planner=planner)
     env.start(info["runway"], wind, wind.source, now_utc.date().isoformat(), (info["minutes"] + SETTLE_MIN) * 60,
               seed, f"Shadow mode flown again: {who} on the Gatwick arrivals of {now_utc:%Y-%m-%d %H:%M} UTC")
-    flight = None
+    flight, tries = None, None
     if pupil is not None:
         from approach.ai import pupil as pupil_module
 
         flight = pupil_module.take_over(env, pupil_module.load_model(pupil), rng=random.Random(seed),
                                         steady=pupil_module.STEADY)
+        if trying:
+            tries = pupil_module.Trying(env, flight, workers=trying, seed=seed)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     todo, handed = list(judged), {r["sim_callsign"]: r["t"] - t0 for r in judged}
     while True:
@@ -326,19 +338,26 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
         while todo and todo[0]["t"] - t0 <= s.t + STEP_S:
             r = todo.pop(0)
             env.add_arrival(r["sim_callsign"], r["type"] or "A320", r, r["t"] - t0)
+        if tries is not None:
+            tries.look()
         _, _, done, _, _ = env.step(keep)
         if done or (not todo and s.released == len(s.pending) and not s.world.pilots and s.t > 60):
             break
     sim_log = env.session.log if done else env.session.finish()
     landed = {e["cs"]: e["t"] for e in sim_log.events if e["kind"] == "landed"}
     mins = {cs: round((landed[cs] - handed[cs]) / 60, 1) for cs in landed if cs in handed}
-    result = {"hour": out.name, "flown_by": "planner" if pupil is None else Path(pupil).stem, "crews": seed,
+    result = {"hour": out.name,
+              "flown_by": "planner" if pupil is None else Path(pupil).stem + ("_trying" if tries is not None else ""),
+              "crews": seed,
               "runway": info["runway"], "handed_over": len(judged), "landed": len(landed),
               "separation_losses": env.counts["separation_losses"], "go_arounds": env.counts["go_arounds"],
               "minutes_per_arrival": round(float(np.mean([(landed[cs] - handed[cs]) / 60 for cs in mins])), 2)
               if mins else None,
               "instructions": env.counts["instructions"] if flight is None else flight.spoken,
-              "blocked": env.counts["blocked"] if flight is None else flight.blocked, "aircraft": mins}
+              "blocked": env.counts["blocked"] if flight is None else flight.blocked,
+              **({"looks": tries.stats["looks"], "changes_made_after_trying": tries.stats["changes"]}
+                 if tries is not None else {}),
+              "aircraft": mins}
     if save is not None:
         sim_log.meta.update({"t0_epoch": t0, "window_s": info["minutes"] * 60, "winds": wind.source})
         sim_log.save(Path(save))
@@ -433,18 +452,22 @@ def main() -> None:
     ap.add_argument("--pupil", default=None,
                     help="a trained network (approach.ai.pupil) to give every instruction itself, with no planner "
                          "or look-ahead under it")
+    ap.add_argument("--trying", type=int, default=0,
+                    help="with --pupil: the network tries before it speaks (approach.ai.pupil.Trying), flying its "
+                         "copies this many at a time")
     ap.add_argument("--save", default=None, help="refly: keep the session here, for a replay")
     args = ap.parse_args()
     if args.what == "refly":
         refly(Path(args.out), args.seed, json.loads(args.planner) if args.planner else None,
-              Path(args.pupil) if args.pupil else None, Path(args.save) if args.save else None)
+              Path(args.pupil) if args.pupil else None, Path(args.save) if args.save else None,
+              trying=args.trying)
         return
     if args.feed is None:
         ap.error("--feed is needed for run and compare")
     if args.what == "run":
         run(Path(args.feed), Path(args.out), args.minutes, args.copy_workers, args.seed, args.runway, args.settle,
             planner=json.loads(args.planner) if args.planner else None,
-            pupil=Path(args.pupil) if args.pupil else None)
+            pupil=Path(args.pupil) if args.pupil else None, trying=args.trying)
     else:
         compare(Path(args.feed), Path(args.out))
 
