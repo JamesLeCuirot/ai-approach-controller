@@ -1,3 +1,4 @@
+import random
 from types import SimpleNamespace
 
 import numpy as np
@@ -241,7 +242,7 @@ def test_small_changes_wait_until_the_pupil_is_surer_and_a_slower_speed_never_do
             out[k] = row
         return out
 
-    pick = lambda steady, **kw: P.Flight._pick(SimpleNamespace(steady=steady), logits(**kw), 0, told)  # noqa: E731
+    pick = lambda steady, **kw: P.Flight._pick(SimpleNamespace(steady=steady, explore=0.0), logits(**kw), 0, told)  # noqa: E731
     assert pick(1.0, hdg=31, alt=4, spd=8, lead=0.3) == [1, 31, 4, 8]  # whenever it is the likeliest
     assert pick(2.0, hdg=31, alt=4, spd=8, lead=0.3) == told  # not yet twice as likely: all three wait
     assert pick(2.0, hdg=31, alt=4, spd=8, lead=1.0) == [1, 31, 4, 8]
@@ -261,3 +262,38 @@ def test_caution_shows_the_gap_behind_the_aircraft_ahead_as_smaller_than_it_is()
     assert abs(float(plain[1, 11] - careful[1, 11]) * 10 - 1.0) < 1e-4  # and so its room to spare
     assert float(careful[0, 2]) == float(plain[0, 2])  # nobody ahead of the first: nothing to be careful of
     assert float(careful[1, 5]) >= float(plain[1, 5])  # landings reckoned further apart
+
+
+def test_practising_now_and_then_draws_an_answer_from_the_likely_ones():
+    told = [1, 30, 5, 7]
+    logits = {k: torch.full((1, 1, n), -20.0) for k, n in P.HEADS}
+    for (k, _), cur in zip(P.HEADS, told):
+        logits[k][0, 0, cur] = 0.0  # the pupil is sure of what stands
+    logits["spd"][0, 0, 3] = 0.0  # except between two speeds
+    flight = SimpleNamespace(steady=2.0, explore=1.0, rng=random.Random(4), torch_rng=torch.Generator().manual_seed(4))
+    seen = {tuple(P.Flight._pick(flight, logits, 0, told)) for _ in range(200)}
+    assert seen == {(1, 30, 5, 7), (1, 30, 5, 3)}  # only answers it thinks likely are ever drawn
+    flight.explore = 0.0
+    assert {tuple(P.Flight._pick(flight, logits, 0, told)) for _ in range(20)} <= {(1, 30, 5, 7), (1, 30, 5, 3)}
+
+
+def test_the_best_flight_of_each_session_is_kept_with_what_the_pupil_did_as_its_marks(tmp_path):
+    def flight(name, losses, did):
+        rows = [{"session": 40 + n, "arrivals": 10, "landed": 10, "separation_losses": lo, "go_arounds": 0,
+                 "gaps_inside_minimum": 0, "minutes_per_arrival_all": 16.0, "pupil_instructions": 0, "pupil_blocked": 0}
+                for n, lo in enumerate(losses)]
+        steps = {"x": np.zeros((4, P.N_MAX, P.N_FEATURES), dtype=np.float32), "m": np.ones((4, P.N_MAX), dtype=bool),
+                 "y": np.zeros((4, P.N_MAX, 4), dtype=np.int64), "prev": np.zeros((4, P.N_MAX, 4), dtype=np.int64),
+                 "did": np.full((4, P.N_MAX, 4), did, dtype=np.int64), "sid": np.array([0, 0, 1, 1])}
+        P.save_flight(tmp_path / name, rows, steps, 0.0)
+        return tmp_path / name
+
+    a, b = flight("a", [3, 0], 1), flight("b", [1, 2], 2)
+    result = P.best_of([a, b], tmp_path / "best.npz", log=lambda *_: None)
+    assert result["best_of_each_session"]["separation_losses"] == 1  # session 0 from b, session 1 from a
+    z = np.load(tmp_path / "best.npz")
+    assert len(z["x"]) == 4 and float(z["share"]) == 0.0
+    assert sorted(set(z["y"].ravel().tolist())) == [1, 2]  # its own flying, not the teacher's marks
+    assert {(int(s), int(y)) for s, y in zip(z["sid"], z["y"][:, 0, 0])} == {(0, 2), (1, 1)}
+    data, held = P.load([tmp_path / "best.npz"])
+    assert len(data["x"]) == 4 and not held  # all of it is learnt from

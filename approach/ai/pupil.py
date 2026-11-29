@@ -55,6 +55,17 @@ A copy drifts: a small slip takes it somewhere the teacher never showed it. Two 
     PYTHONPATH=. python -m approach.ai.pupil teach --sessions 60 --seed 6004 --noise 0.08 --pupil runs/pupil/i3.pt \
         --busy 20 --drill 0.008 --out runs/pupil/t4.npz    # busy hours only, with go-arounds called for practice
 
+Practice against the scores comes after the copying, and needs no teacher: the pupil flies the same training
+sessions several times, now and then drawing an answer from those it thinks likely instead of taking the likeliest,
+and learns from what it did in the best flight of each session (best_of). One round took it from 62 losses of
+separation on the practice sessions to 43.
+
+    for k in 1 2 3 4; do PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/i4.pt --sessions 48 \
+        --seed 7001 --busy 13 --explore 0.03 --try $k --out runs/pupil/try1_$k; done
+    PYTHONPATH=. python -m approach.ai.pupil best --tries runs/pupil/try1_{1,2,3,4} --out runs/pupil/best1.npz
+    PYTHONPATH=. python -m approach.ai.pupil fit --data runs/pupil/teacher.npz ... runs/pupil/best1.npz \
+        runs/pupil/best1.npz --start runs/pupil/i4.pt --epochs 6 --out runs/pupil/p1.pt
+
 Scored as the planner alone is scored. Sessions are training hours only: seed 2028's first 48 are the practice
 sessions every controller is compared on, and are never learnt from.
 """
@@ -231,6 +242,7 @@ def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
     return out
 
 
+TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
 TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
 TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
 TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
@@ -498,7 +510,7 @@ class Flight:
     name = "pupil"
 
     def __init__(self, model, teacher, runway: str, session, share: float, rng: random.Random, noise: float = 0.0,
-                 drill: float = 0.0, steady: float = 1.0, caution: float = 0.0):
+                 drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0):
         self.model, self.teacher, self.session, self.rng, self.noise = model, teacher, session, rng, noise
         self.share = 1.0 if model is None or noise else share  # (disturbed flights are the teacher's)
         self.geo = geometry(runway)
@@ -520,6 +532,12 @@ class Flight:
         # steady: a standing level, a faster speed, or a heading by 15 degrees or less, is given only when it is
         # this many times as likely as the one standing (1: whenever it is the likeliest)
         self.steady = steady
+        # explore (the pupil alone, practising): the chance, an aircraft a look, that one of its answers is drawn from
+        # the answers the pupil thinks likely instead of being the likeliest. Flights of the same session then differ,
+        # and the ones that score best can be learnt from.
+        self.explore = explore if not noise else 0.0
+        self.sid = -1  # the session's number, kept with every step
+        self.torch_rng = torch.Generator().manual_seed(rng.randrange(1 << 30)) if self.explore else None
         # caution (the pupil flying alone): it is shown each gap behind the aircraft ahead as this many miles less
         # than it is (see cues)
         if model is not None and not noise:
@@ -712,6 +730,10 @@ class Flight:
                 lp = torch.log_softmax(logits[h][0, i], -1)
                 if float(lp[want[j]] - lp[told[j]]) < math.log(self.steady):
                     want[j] = told[j]
+        if self.explore and self.rng.random() < self.explore:
+            j = self.rng.randrange(len(HEADS))
+            probs = torch.softmax(logits[HEADS[j][0]][0, i], -1)
+            want[j] = int(torch.multinomial(probs, 1, generator=self.torch_rng))
         return want
 
     def _one_at_a_time(self, k: dict, vs: list, logits, exp) -> list[Instruction]:
@@ -770,6 +792,7 @@ class Flight:
             for i, cs in enumerate(cs_list):
                 as_said = self.owner[cs] == "teacher" and not self.noise  # (the same as its answer when it alone flies)
                 k["y"][i] = self.want.get(cs) if as_said else self._answer(cs, k["prev"][i])
+                k["did"][i] = self.done.get(cs)  # what it had actually been told once the step was over
                 k["exp"][i] = float(self.expediting.get(cs, False))
             self.samples.append(k)
             self.open, self.said = None, {}
@@ -785,7 +808,8 @@ class Flight:
             k = {"x": np.zeros((N_MAX, N_FEATURES), dtype=np.float32), "m": np.zeros(N_MAX, dtype=bool),
                  "y": np.zeros((N_MAX, 4), dtype=np.int64), "prev": np.zeros((N_MAX, 4), dtype=np.int64),
                  "exp": np.zeros(N_MAX, dtype=np.float32), "stage": np.zeros(N_MAX, dtype=np.int64),
-                 "slot": np.full(N_MAX, -1.0, dtype=np.float32), "own": np.zeros(N_MAX, dtype=bool)}
+                 "slot": np.full(N_MAX, -1.0, dtype=np.float32), "did": np.zeros((N_MAX, 4), dtype=np.int64),
+                 "sid": np.int32(self.sid), "own": np.zeros(N_MAX, dtype=bool)}
             for i, v in enumerate(vs):
                 k["own"][i] = self.owned_by(v.cs) == "pupil"
                 self.done.seen(v.cs, v.phase)
@@ -846,7 +870,7 @@ def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3) -> list[di
 
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
-        caution: float = 0.0) -> tuple[list[dict], dict]:
+        caution: float = 0.0, explore: float = 0.0) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks."""
@@ -862,7 +886,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
         sess = env.session
         ctl = Flight(model, sess.controller, sess.log.meta.get("runway"), sess, share, rng, noise, drill, steady,
-                     caution)
+                     caution, explore)
         sess.controller = ctl
 
         def act(action, env=env, ctl=ctl):  # the training world's step, the planner's own instructions via the flight
@@ -909,6 +933,34 @@ def save_flight(prefix: Path, rows: list[dict], samples: dict, share: float, noi
         w.writeheader()
         w.writerows(rows)
     np.savez_compressed(f"{prefix}.npz", share=share, noise=noise, **samples)
+
+
+# ---- practice ------------------------------------------------------------------------------------------------
+def best_of(tries: list[Path], out: Path, log=print) -> dict:
+    """Practice against the scores, the simplest way. The pupil has flown the same sessions several times, each time
+    trying something a little different (fly --explore, --try). For each session the flight that scored best is kept
+    (all landed, then the fewest losses of separation, go-arounds and gaps inside the minimum, then the least time),
+    and what the pupil actually did in it becomes the marks to learn from: its own flying, kept where it scored
+    well. Nothing of it comes from the teacher."""
+    f = lambda r, k: float(r[k] or 0)  # noqa: E731
+    rows = [list(csv.DictReader(open(f"{t}.csv"))) for t in tries]
+    score = lambda r: (f(r, "arrivals") - f(r, "landed"), f(r, "separation_losses"), f(r, "go_arounds"),  # noqa: E731
+                       f(r, "gaps_inside_minimum"), f(r, "minutes_per_arrival_all"))
+    best = [min(range(len(tries)), key=lambda k: score(rows[k][n])) for n in range(len(rows[0]))]
+    kept = [rows[k][n] for n, k in enumerate(best)]
+    keep: dict[str, list] = {}
+    for k, t in enumerate(tries):
+        z = dict(np.load(f"{t}.npz"))
+        mine = np.array([best[int(n)] == k for n in z["sid"]])
+        z["y"] = z["did"]
+        for name, v in z.items():
+            if v.ndim:
+                keep.setdefault(name, []).append(v[mine])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out, share=0.0, noise=0.0, **{k: np.concatenate(v) for k, v in keep.items()})
+    result = {"sessions": len(best), "each_try": [totals(r) for r in rows], "best_of_each_session": totals(kept)}
+    log(result)
+    return result
 
 
 # ---- learning ------------------------------------------------------------------------------------------------
@@ -1049,6 +1101,13 @@ def main() -> None:
                         "when it is this many times as likely (1: whenever it is the likeliest)")
     a.add_argument("--caution", type=float, default=0.0,
                    help="show the pupil each gap behind the aircraft ahead as this many miles less than it is")
+    a.add_argument("--busy", type=int, default=3, help="only hours with at least this many real arrivals")
+    a.add_argument("--explore", type=float, default=0.0,
+                   help="practising: the chance, an aircraft a look, that an answer is drawn from the likely ones")
+    a.add_argument("--try", dest="attempt", type=int, default=0, help="practising: which go at these sessions this is")
+    a.add_argument("--out", type=Path, required=True)
+    a = sub.add_parser("best", help="practising: keep the best flight of each session from several tries")
+    a.add_argument("--tries", type=Path, nargs="+", required=True, help="the flights (fly --out), without .csv or .npz")
     a.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     torch.set_num_threads(1)
@@ -1062,14 +1121,19 @@ def main() -> None:
                             seed=args.seed, noise=args.noise, drill=args.drill)
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
+    elif args.cmd == "best":
+        best_of(args.tries, args.out)
     elif args.cmd == "fit":
         data, held = load(args.data)
         print(len(data["x"]), "steps,", int(data["m"].sum()), "aircraft-steps to learn from;", len(held.get("x", [])),
               "steps held out")
         fit(data, held, args.out, args.epochs, args.change_weight, args.start)
     else:
-        rows, samples = fly(load_model(args.model), sessions_of(args.seed, args.sessions, args.first), args.share,
-                            seed=args.seed * 7919 + args.first, steady=args.steady, caution=args.caution)
+        if args.explore and args.seed == PRACTICE_SEED:
+            raise SystemExit("the practice sessions are not learnt from: another seed to practise on")
+        rows, samples = fly(load_model(args.model), sessions_of(args.seed, args.sessions, args.first, args.busy),
+                            args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
+                            steady=args.steady, caution=args.caution, explore=args.explore)
         save_flight(args.out, rows, samples, args.share)
         print("TOTAL", totals(rows))
 
