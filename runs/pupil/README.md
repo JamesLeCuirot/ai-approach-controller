@@ -47,3 +47,8 @@ All of these were flown before the planner's rule against turning an aircraft in
 again now can differ a little from its row.
 
 Real traffic: [adsb.lol](https://www.adsb.lol), ODbL 1.0.
+
+`live_hours_flown_again.csv`: the five live hours shadowed so far (`runs/shadow`), flown again offline from the
+arrivals each handed over (`python -m approach.live.shadow refly`), three times each with different crews, by the pupil
+of `practice_08` alone and by the planner alone. The pupil landed all 201, with 15 losses of separation and 14
+go-arounds at 16.83 minutes per arrival; the planner alone 5 and 2 at 16.73.

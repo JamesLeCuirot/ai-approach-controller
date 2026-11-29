@@ -868,6 +868,30 @@ def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3) -> list[di
             for k in range(first + count)][first:]
 
 
+def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, noise: float = 0.0,
+              drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0) -> "Flight":
+    """Put a pupil in charge of the session a training world has just started (approach.ai.lookahead's world, or
+    shadow mode's): from here on every instruction of the session comes through the flight, and the world is stepped
+    with no choices of its own (zeros)."""
+    sess = env.session
+    ctl = Flight(model, sess.controller, sess.log.meta.get("runway"), sess, share, rng or random.Random(0), noise,
+                 drill, steady, caution, explore)
+    sess.controller = ctl
+
+    def act(action, env=env, ctl=ctl):  # the training world's step, the planner's own instructions via the flight
+        sn, vec = env.session, env.vector
+        sn.views = sn.world.views()
+        env._downwind = set()
+        vec.set_action(action, env.slots, sn.views)
+        for instr, own in vec.clearances(sn.t, sn.views):
+            ctl.teacher_says(instr)
+            vec.note_said(sn.t, instr, own)
+        return 0.0
+
+    env._act = act
+    return ctl
+
+
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0) -> tuple[list[dict], dict]:
@@ -884,22 +908,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     for n, s in enumerate(sessions):
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
-        sess = env.session
-        ctl = Flight(model, sess.controller, sess.log.meta.get("runway"), sess, share, rng, noise, drill, steady,
-                     caution, explore)
-        sess.controller = ctl
-
-        def act(action, env=env, ctl=ctl):  # the training world's step, the planner's own instructions via the flight
-            sn, vec = env.session, env.vector
-            sn.views = sn.world.views()
-            env._downwind = set()
-            vec.set_action(action, env.slots, sn.views)
-            for instr, own in vec.clearances(sn.t, sn.views):
-                ctl.teacher_says(instr)
-                vec.note_said(sn.t, instr, own)
-            return 0.0
-
-        env._act = act
+        ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore)
         done = False
         while not done:
             _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
