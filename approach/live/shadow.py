@@ -64,10 +64,14 @@ SETTLE_MIN = 40.0  # after the last handover, how long to keep going while the a
 # the room slowing down has on the aircraft's own path (release_share 0.8), and a waiting aircraft taking the earliest
 # place in the landing order that delays nobody (fill). On 48 training sessions with the look-ahead: no losses of
 # separation against 2, 1 go-around against 3 and 17.35 minutes per arrival against 18.29.
+# From 29 November, an aircraft on its way to its stack is not turned towards a downwind's end it would have to
+# reverse at (release_turn: the fifth live hour's go-around). The 120 test sessions were flown with it: 17.32 minutes
+# per arrival against the real controllers' 17.74, 1 loss of separation, no go-arounds.
 PLANNER = {"height_by": "time", "free_speed": "fast", "expedite": True, "straight_in": True, "released_order": True,
            "slow_room": True, "stack_check": "holders", "final_room": True, "release_where": "first_near",
            "margin_nm": 0.5, "cancel_missed": True, "overshoot": "rejoin", "expedite_rate": "p75",
-           "downwind": "fresh", "absorb_s": 20, "eta": "speeds", "release_share": 0.8, "fill": True}
+           "downwind": "fresh", "absorb_s": 20, "eta": "speeds", "release_share": 0.8, "fill": True,
+           "release_turn": 120}
 # From 26 November, the look-ahead's copies start each crew from what has been seen of it (its rate on radar or at
 # handover, moved on as a drifting crew's would be since): on 48 training sessions, 2 losses of separation against 7
 # and 3 go-arounds against 4, with the same minutes per arrival.

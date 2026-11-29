@@ -17,7 +17,7 @@ Open a replay file in a browser to watch it; it needs no server.
 
 **A final director for the planner** (28 November). Tracing practice sessions aircraft by aircraft found four faults in how the planner timed and ordered landings. A downwind once lengthened was never shortened again. Its estimate of each aircraft's landing time ignored slowing down, height and the first turn, and was about half a minute out. Aircraft left the holding stacks by a flat allowance instead of what their own path could absorb. And an aircraft still to be released always went behind every aircraft already released, even with the runway standing empty. With all four put right, on the 48 practice sessions the planner alone went from 81 losses of separation to 37, and to 29 with expedited descents planned on a quicker crew; the AI on top of it took 17.35 minutes per arrival against 18.29, with no losses of separation.
 
-**A fifth live hour** (28 November, 16:05 to 17:05 UTC). Twelve arrivals, all landed, no losses of separation, one go-around. Gatwick changed runway half-way through, which shadow mode cannot yet follow. The go-around was a planner fault: an aircraft was turned in from the far side of the final approach line, towards a downwind it would have had to reverse onto. A fix is on a branch, and the test below was flown with it.
+**A fifth live hour** (28 November, 16:05 to 17:05 UTC). Twelve arrivals, all landed, no losses of separation, one go-around. Gatwick changed runway half-way through, which shadow mode cannot yet follow. The go-around was a planner fault: an aircraft was turned in from the far side of the final approach line, towards a downwind it would have had to reverse onto. The test below was flown with the fix, which was merged after it.
 
 **The 120 test sessions with the final director** (29 November):
 
@@ -63,7 +63,7 @@ On this hour the network came out a little ahead of the planner it learnt from. 
 
 ## What went wrong and how it was fixed
 
-- The live go-around: the planner turned an aircraft in from where it would have had to reverse at the end of its downwind. It now keeps such an aircraft on its way to its stack until the turn is one it can fly. That fix waits for a decision on merging; the test was flown with it.
+- The live go-around: the planner turned an aircraft in from where it would have had to reverse at the end of its downwind. It now keeps such an aircraft on its way to its stack until the turn is one it can fly. The test was flown with that fix, and it was merged afterwards.
 - A planner rule added for direct arrivals (keep the speed up until the height is lost) was applied to every aircraft, and where descent rates follow airspeed it nearly trebled the planner's losses of separation: aircraft kept fast landed before their places and closed on the one ahead. Found by tracing three sessions; the rule now applies only to aircraft brought straight in.
 - An arrival given up on its way straight in, by then below its stack, was counted as the lowest aircraft of a queue it was not at the front of, and nothing left that stack for 40 minutes. It is now kept out of the stack.
 - Letting the network fly and having the planner mark its flights, as the plan said, made the network far worse: 2,691 losses of separation in 50 sessions. First the marks were stale (the planner says nothing where the right instruction has already been given). With that put right the deeper problem showed: once the network's order of aircraft differs from the planner's, the planner's answers are for a different situation. The planner now flies and is disturbed instead, with the network's own slips as the disturbances, so that the recordings show it putting them right.
@@ -77,7 +77,6 @@ On this hour the network came out a little ahead of the planner it learnt from. 
 
 ## Next
 
-- The decision on merging the fix for the live go-around, which the test was flown with.
 - For the network: practice against the scores, where it meets what its own slips cost.
 - The AI in the simulator where crews come down and slow down as real ones do, with the direct routes.
 - Shadow mode following a change of runway.

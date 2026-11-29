@@ -41,4 +41,8 @@ What they learnt from (not kept here: about 70 MB of recordings, made again by t
 (seed 6002, noise 0.08) and 60 more (seed 6003), all from training hours; and for the second, 60 busy hours more
 (seed 6004, 20 or more real arrivals in the hour, about one arrival in six made to go around for practice).
 
+All of these were flown before the planner's rule against turning an aircraft in where it would have to reverse
+(`release_turn`) was merged on 29 November. The first minutes of each session are the planner's, so a flight made
+again now can differ a little from its row.
+
 Real traffic: [adsb.lol](https://www.adsb.lol), ODbL 1.0.
