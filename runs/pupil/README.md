@@ -20,6 +20,7 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_07_busy_hours_go_arounds_slower_at_once.csv` | The same pupil, a slower speed given at once | 753 | 62 | 43 | 17.62 |
 | `practice_07_busy_hours_go_arounds_caution0.5.csv` | The same pupil (before a slower speed was given at once), shown each gap 0.5 NM smaller | 752 | 62 | 45 | 17.76 |
 | `practice_07_busy_hours_go_arounds_caution1.0.csv` | Shown each gap 1.0 NM smaller | 752 | 61 | 46 | 18.07 |
+| `practice_08_practice_round_1.csv` | After one round of practice against the scores: the `practice_07` pupil learning from the best of four of its own flights of 48 training hours | 752 | 43 | 34 | 17.44 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
@@ -31,7 +32,7 @@ go-arounds, 17.68 minutes per arrival. Nothing about the pupil was chosen on tho
 them.
 
 `pupil_06_one_at_a_time.pt` is the network of the `practice_06` rows and `pupil_07_busy_hours_go_arounds.pt` that
-of the `practice_07` rows (17 cues; 436,849 weights each). To fly one as in the row "a slower speed given at once"
+of the `practice_07` rows, and `pupil_08_practice_round_1.pt` that of the `practice_08` row (17 cues; 436,849 weights each). To fly one as in the row "a slower speed given at once"
 (the code's way of flying now; the rows above it were flown before that):
 
     PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/pupil_07_busy_hours_go_arounds.pt --sessions 48 --out runs/pupil/again
