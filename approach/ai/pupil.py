@@ -171,6 +171,12 @@ def instructions(want: list[int], expedite: bool, s: list[int], v, geo: dict) ->
     return out
 
 
+def slot_of(seconds) -> float:
+    """The time to an aircraft's landing slot in the teacher's plan, as the pupil is asked to guess it: in tens of
+    minutes, up to 30 minutes; -1 where it is not known."""
+    return -1.0 if seconds is None else min(max(float(seconds), 0.0), 1800.0) / 600.0
+
+
 # ---- what the pupil sees -------------------------------------------------------------------------------------
 def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
     """One aircraft's row. ``a``: what a controller sees of it (AircraftView's fields, and ``holding``: whether its
@@ -230,7 +236,8 @@ def cues(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
 class Pupil(nn.Module):
     """A row for each aircraft in (and the order cues worked out from them), attention between the rows, and for
     each aircraft out: what it should be doing (mode, heading, level, speed), whether to expedite, and (to help it
-    learn) the teacher's stage for it."""
+    learn: neither is used when it flies) the teacher's stage for it and the time to its landing slot in the
+    teacher's plan."""
 
     def __init__(self, d: int = 128, layers: int = 3, heads: int = 4, with_cues: bool = True):
         super().__init__()
@@ -241,12 +248,15 @@ class Pupil(nn.Module):
         self.out = nn.ModuleDict({k: nn.Linear(d, n) for k, n in HEADS})
         self.exp = nn.Linear(d, 1)
         self.stage = nn.Linear(d, len(STAGES))
+        self.slot = nn.Linear(d, 1)
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
         if self.with_cues:
             x = torch.cat([x, cues(x, mask)], -1)
         h = self.enc(self.inp(x), src_key_padding_mask=~mask)
-        return {k: head(h) for k, head in self.out.items()}, self.exp(h).squeeze(-1), self.stage(h)
+        out = {k: head(h) for k, head in self.out.items()}
+        out["slot"] = self.slot(h).squeeze(-1)
+        return out, self.exp(h).squeeze(-1), self.stage(h)
 
 
 # ---- flying --------------------------------------------------------------------------------------------------
@@ -389,7 +399,7 @@ class Flight:
             k = {"x": np.zeros((N_MAX, N_FEATURES), dtype=np.float32), "m": np.zeros(N_MAX, dtype=bool),
                  "y": np.zeros((N_MAX, 4), dtype=np.int64), "prev": np.zeros((N_MAX, 4), dtype=np.int64),
                  "exp": np.zeros(N_MAX, dtype=np.float32), "stage": np.zeros(N_MAX, dtype=np.int64),
-                 "own": np.zeros(N_MAX, dtype=bool)}
+                 "slot": np.full(N_MAX, -1.0, dtype=np.float32), "own": np.zeros(N_MAX, dtype=bool)}
             for i, v in enumerate(vs):
                 k["own"][i] = self.owned_by(v.cs) == "pupil"
                 self.done.seen(v.cs, v.phase)
@@ -400,6 +410,7 @@ class Flight:
                 k["x"][i], k["m"][i], k["prev"][i] = features(a, t, self.geo, s), True, s
                 plan = self.teacher.plans.get(v.cs)
                 k["stage"][i] = STAGES.index(plan.stage) if plan is not None and plan.stage in STAGES else 0
+                k["slot"][i] = slot_of(plan.slot_t - t if plan is not None else None)
                 level = plan.alt_cmd if plan is not None and plan.alt_cmd else v.target_alt
                 if self.expediting.get(v.cs) and v.alt_ft <= level + 300:
                     self.expediting[v.cs] = False  # down at the level the teacher wants it at
@@ -511,6 +522,7 @@ def load(paths: list[Path]) -> tuple[dict, dict]:
     for p in paths:
         z = dict(np.load(p))
         share, noise = float(z.pop("share", 0.0)), float(z.pop("noise", 0.0))
+        z.setdefault("slot", np.full(z["m"].shape, -1.0, dtype=np.float32))
         out = (z["sid"] % 10 == 0) if share >= 1.0 and not noise else np.zeros(len(z["sid"]), dtype=bool)
         train.append({k: v[~out] for k, v in z.items()})
         if out.any():
@@ -543,7 +555,12 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
             w = (1.0 + (change_weight - 1.0) * (y[..., i] != prev[..., i]).float())[m]
             total = total + (nn.functional.cross_entropy(logits[k][m], y[..., i][m], reduction="none") * w).sum() / w.sum()
         total = total + nn.functional.binary_cross_entropy_with_logits(exp[m], T(d["exp"][idx])[m])
-        return total + 0.3 * nn.functional.cross_entropy(stage[m], T(d["stage"][idx])[m]), logits
+        total = total + 0.3 * nn.functional.cross_entropy(stage[m], T(d["stage"][idx])[m])
+        slot = T(d["slot"][idx])
+        known = m & (slot >= 0)
+        if known.any():
+            total = total + 0.5 * nn.functional.smooth_l1_loss(logits["slot"][known], slot[known], beta=0.1)
+        return total, logits
 
     for ep in range(epochs):
         perm, tot, t0 = np.random.permutation(n), 0.0, time.time()
@@ -587,7 +604,7 @@ def load_model(path: Path) -> Pupil:
     """A saved pupil, with or without the order cues (told from the width of its first layer)."""
     state = torch.load(path)
     model = Pupil(with_cues=state["inp.0.weight"].shape[1] > N_FEATURES)
-    model.load_state_dict(state)
+    model.load_state_dict(state, strict=False)  # (an older pupil has no slot head; it is not used flying)
     model.eval()
     return model
 

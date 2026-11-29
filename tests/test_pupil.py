@@ -100,7 +100,9 @@ def test_a_row_and_the_network():
     m = torch.zeros(2, P.N_MAX, dtype=torch.bool)
     m[0, 0] = m[1, :3] = True
     logits, exp, stage = P.Pupil()(x, m)
-    assert {k: tuple(v.shape) for k, v in logits.items()} == {k: (2, P.N_MAX, n) for k, n in P.HEADS}
+    assert {k: tuple(logits[k].shape) for k, _ in P.HEADS} == {k: (2, P.N_MAX, n) for k, n in P.HEADS}
+    assert tuple(logits["slot"].shape) == (2, P.N_MAX)
+    assert P.slot_of(None) == -1.0 and P.slot_of(-5) == 0.0 and P.slot_of(600) == 1.0 and P.slot_of(4000) == 3.0
     assert tuple(exp.shape) == (2, P.N_MAX) and tuple(stage.shape) == (2, P.N_MAX, len(P.STAGES))
 
 
