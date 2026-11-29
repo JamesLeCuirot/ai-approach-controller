@@ -942,6 +942,10 @@ class RulesController(Controller):
             # back on its way to its stack, to be turned in from there as any other arrival (with the height check)
             p.stage, p.straight, p.side, p.holding = "inbound", False, self.south, False
             p.direct_sent, p.alt_cmd, p.hdg_cmd, p.d_join = False, None, None, D_JOIN_MIN_NM
+            # Cleared below the stack by now, it is kept out of it (as a go-around back below it is): counted as the
+            # lowest in a stack whose queue it is not at the front of, nothing left TIMBA for 40 minutes (the lowest
+            # leaves first, and it was waiting its turn: training session 6).
+            p.below_stack = v.target_alt < STACK_BASE_FT
             self.last_plan_t = -1e9
             why = "too high" if short > STRAIGHT_SHORT_S else "too early for its place"
             self.notes.append(f"{p.cs} {why} to be brought straight in: on to {p.hold_fix}")
