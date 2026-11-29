@@ -569,12 +569,13 @@ class Flight:
         return out
 
 
-def sessions_of(seed: int, count: int, first: int = 0) -> list[dict]:
+def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3) -> list[dict]:
     """Training sessions drawn as every other run draws them (approach.ai.lookahead): an hour of real traffic, where
-    in it to start, and the crews."""
+    in it to start, and the crews. ``busy``: only hours with at least that many real arrivals (a pupil's losses are
+    in busy hours, in the holding stacks and on a full final, and a random hour seldom has either)."""
     from approach.ai.env import training_hours
 
-    rng, hours = random.Random(seed), training_hours()
+    rng, hours = random.Random(seed), training_hours(min_arrivals=busy)
     return [{"id": k, "hour": rng.choice(hours), "offset_s": rng.uniform(0, 3600), "pilot_seed": rng.randrange(1 << 30)}
             for k in range(first + count)][first:]
 
@@ -749,6 +750,7 @@ def main() -> None:
     a.add_argument("--first", type=int, default=0)
     a.add_argument("--noise", type=float, default=0.0, help="the chance of a disturbance, an aircraft a step")
     a.add_argument("--pupil", type=Path, default=None, help="with --noise: a pupil aboard, the disturbances its own")
+    a.add_argument("--busy", type=int, default=3, help="only hours with at least this many real arrivals")
     a.add_argument("--out", type=Path, required=True)
     a = sub.add_parser("fit", help="teach the pupil the marks")
     a.add_argument("--data", type=Path, nargs="+", required=True)
@@ -771,8 +773,8 @@ def main() -> None:
         if args.pupil is not None and not args.noise:
             raise SystemExit("--pupil goes with --noise: without it the pupil aboard does nothing")
         aboard = None if args.pupil is None else load_model(args.pupil)
-        rows, samples = fly(aboard, sessions_of(args.seed, args.sessions, args.first), 1.0, seed=args.seed,
-                            noise=args.noise)
+        rows, samples = fly(aboard, sessions_of(args.seed, args.sessions, args.first, args.busy), 1.0,
+                            seed=args.seed, noise=args.noise)
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
     elif args.cmd == "fit":
