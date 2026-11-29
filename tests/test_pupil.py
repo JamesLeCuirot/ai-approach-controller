@@ -297,3 +297,55 @@ def test_the_best_flight_of_each_session_is_kept_with_what_the_pupil_did_as_its_
     assert {(int(s), int(y)) for s, y in zip(z["sid"], z["y"][:, 0, 0])} == {(0, 2), (1, 1)}
     data, held = P.load([tmp_path / "best.npz"])
     assert len(data["x"]) == 4 and not held  # all of it is learnt from
+
+
+def _trying(standing, base, outcome):
+    """A Trying with stand-ins around it: two aircraft, copies that come out as ``base`` with nothing changed and as
+    ``outcome(change)`` with a change."""
+    forced = []
+    flight = SimpleNamespace(owner={"AAA1": "pupil", "BBB2": "pupil"}, done=SimpleNamespace(get=standing.get),
+                             force=lambda cs, kind, answer, until: forced.append((cs, kind, answer, until)))
+    world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1"), SimpleNamespace(cs="BBB2")])
+    tries = object.__new__(P.Trying)
+    tries.env, tries.flight = SimpleNamespace(session=SimpleNamespace(t=600.0, world=world)), flight
+    tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
+    tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
+    tries.stats, tries.changes = P.Counter(), []
+    tries._fly = lambda jobs: [dict(base if change is None else outcome(change)) for _, change in jobs]
+    return tries, forced
+
+
+def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
+    tries, _ = _trying({"AAA1": [1, 10, 3, 5], "BBB2": [4, 0, 6, 1]}, {}, None)
+    assert tries.alternatives("AAA1") == [("AAA1", 3, 4), ("AAA1", 3, 3), ("AAA1", 3, 6),  # slower, slower still, faster
+                                          ("AAA1", 2, 4),  # a level higher
+                                          ("AAA1", 1, 8), ("AAA1", 1, 12),  # ten degrees either side
+                                          ("AAA1", 0, 1)]  # what it is doing, left as it is
+    assert tries.alternatives("BBB2") == [("BBB2", 3, 2), ("BBB2", 2, 7), ("BBB2", 0, 4)]  # holding, at the slowest speed
+
+
+def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_show_no_trouble():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    trouble = {**quiet, "losses": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+    slower_behind = lambda change: quiet if change == ("BBB2", 3, 5) else trouble  # noqa: E731
+    tries, forced = _trying(standing, trouble, slower_behind)
+    tries.look()
+    assert forced == [("BBB2", 3, 5, 660.0)]  # the one change that cleared it, held for a minute
+    assert tries.changes[0]["aircraft"] == "BBB2" and tries.changes[0]["kind"] == "spd" and tries.changes[0]["gain"] == 5.0
+    tries.look()
+    assert len(forced) == 1  # no second look until LOOK_EVERY_S has passed
+    tries, forced = _trying(standing, quiet, slower_behind)
+    tries.look()
+    assert not forced and tries.stats["looks"] == 1 and not tries.stats["looks_with_trouble"]
+    tries, forced = _trying(standing, trouble, lambda change: {**trouble, "aircraft_minutes": 49.0})
+    tries.look()
+    assert not forced  # a change that saves a little time and no trouble is not worth making
+    close = {**quiet, "gaps": [["AAA1", "BBB2"]]}
+    tries, forced = _trying(standing, close, slower_behind)
+    tries.look()
+    assert not forced  # a close landing gap alone is not trouble to try changes for, unless asked
+    tries, forced = _trying(standing, close, slower_behind)
+    tries.gaps = True
+    tries.look()
+    assert forced == [("BBB2", 3, 5, 660.0)]

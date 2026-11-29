@@ -75,9 +75,12 @@ from __future__ import annotations
 import argparse
 import csv
 import dataclasses
+import json
 import math
+import os
 import random
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -242,11 +245,6 @@ def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
     return out
 
 
-TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
-TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
-TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
-TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
-TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
 TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
 N_CUES = 17  # the cues added inside the network (see cues); 4, 6, 11 and 13 in earlier pupils
 
@@ -516,6 +514,7 @@ class Flight:
         self.geo = geometry(runway)
         self.done, self.want = Standing(self.geo), Standing(self.geo)  # as told; as the teacher has said
         self.owner: dict[str, str] = {}
+        self.forced: dict[str, dict[int, tuple[int, float]]] = {}  # Trying: cs -> kind of answer -> (answer, until)
         self.expediting: dict[str, bool] = {}
         self.marked: dict[int, tuple] = {}  # an instruction of the teacher's this look -> what it changed in its marks
         self.undo: dict[int, tuple] = {}  # instruction sent this look -> what its aircraft had been told before
@@ -714,6 +713,11 @@ class Flight:
                     self.session.log.add_event(t, e["kind"], e["cs"], e["text"], reason=e["reason"])
                     self.on_event({**e, "t": t})
 
+    def force(self, cs: str, kind: int, answer: int, until: float) -> None:
+        """Hold one of the pupil's answers for an aircraft (``kind``: 0 what it is doing, 1 heading, 2 level,
+        3 speed) at ``answer`` until the session's time ``until``; the pupil answers freely again after."""
+        self.forced.setdefault(cs, {})[kind] = (answer, until)
+
     def _pick(self, logits, i: int, told: list[int]) -> list[int]:
         """What the pupil wants of aircraft i: the likeliest answer of each kind; with ``steady``, a small change to
         what stands waits until the pupil is surer of it (a change of what the aircraft is doing, a real turn and a
@@ -753,7 +757,11 @@ class Flight:
                 with torch.no_grad():
                     state["logits"], state["exp"], _ = self.model(x, m)
                 state["fresh"] = True
-            return self._pick(state["logits"], i, told[i])
+            want = self._pick(state["logits"], i, told[i])
+            for kind, (answer, until) in self.forced.get(vs[i].cs, {}).items():
+                if self.session.world.t < until:
+                    want[kind] = answer
+            return want
 
         def say(i, want):
             v = vs[i]
@@ -868,6 +876,158 @@ def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3) -> list[di
             for k in range(first + count)][first:]
 
 
+# ---- trying before speaking ----------------------------------------------------------------------------------
+LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
+TRY_HORIZON_S = 300  # how far each copy is flown
+TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
+TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
+TRY_MIN_GAIN = 1.0  # a change must score this much better than none (a loss of separation costs 5)
+
+
+def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float) -> dict:
+    """In a forked child: fly on for horizon_s with fresh crews, the pupil flying, with ``change`` (an aircraft, a
+    kind of answer and the answer) held for hold_s; what trouble there was, and the aircraft-minutes flown."""
+    from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
+
+    quick_copy(env)
+    redraw_pilots(env.session.world, seed)
+    flight.explore = 0.0
+    log = {"losses": [], "go_arounds": [], "gaps": []}
+    _instrument(env, log)
+    if change is not None:
+        flight.force(change[0], change[1], change[2], env.session.t + hold_s)
+    keep = np.zeros(env.action_space.shape, dtype=np.int64)
+    t_end, minutes, done = env.session.t + horizon_s, 0.0, False
+    while not done and env.session.t < t_end:
+        t0 = env.session.t
+        _, _, done, _, _ = env.step(keep)
+        minutes += len(env.session.world.views()) * (env.session.t - t0) / 60.0
+    return {"aircraft_minutes": minutes, **log}
+
+
+class Trying:
+    """The pupil tries before it speaks. Every LOOK_EVERY_S its flight is flown on in a copy of the simulator, made
+    as the planner's look-ahead makes them (a fork; fresh crews, each drawn from what has been seen of it), with the
+    pupil itself flying the copy. Where the copy runs into trouble (a loss of separation or a go-around; with
+    ``gaps``, a landing gap inside the minimum too), small changes to what the pupil tells the aircraft involved are
+    tried in copies, each with TRY_DRAWS sets of crews: a slower or faster speed, a level higher, a heading ten
+    degrees to either side, or leaving what the aircraft is doing as it is. Each is held for TRY_HOLD_S, the pupil
+    answering freely again after. The one that comes out best is made, if it beats doing nothing by TRY_MIN_GAIN.
+
+    What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
+    learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
+    found by trying, where practice by whole flights (fly --explore) can only say which flight came out best."""
+
+    def __init__(self, env, flight: "Flight", workers: int = 1, draws: int = TRY_DRAWS, seed: int = 0,
+                 horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
+                 time_weight: float = 0.1, gaps: bool = False):
+        from approach.ai.lookahead import LookAhead
+
+        self.env, self.flight, self.workers, self.draws = env, flight, workers, draws
+        self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
+        self.gaps = gaps
+        self.crews = LookAhead(known_copies=True, seed=seed)  # (only for what has been seen of each crew: know)
+        self.rng = random.Random(seed)
+        self.last_look = -1e9
+        self.stats: Counter = Counter()
+        self.changes: list[dict] = []
+
+    def score(self, copy: dict) -> float:
+        return -(5.0 * len(copy["losses"]) + 3.0 * len(copy["go_arounds"]) + 3.0 * len(copy["gaps"])
+                 + self.time_weight * copy["aircraft_minutes"])
+
+    def alternatives(self, cs: str) -> list[tuple[str, int, int]]:
+        """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer)."""
+        mode, hdg, alt, spd = self.flight.done.get(cs)
+        out = []
+        if spd:
+            out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
+        if alt and alt + 1 < N_ALT:
+            out.append((cs, 2, alt + 1))
+        if mode == 1 and hdg:
+            out += [(cs, 1, (hdg - 1 + d) % 72 + 1) for d in (-2, 2)]
+        if mode:
+            out.append((cs, 0, mode))  # whatever the pupil would have it do next, not yet
+        return out
+
+    def _fly(self, jobs: list[tuple[int, tuple | None]]) -> list[dict]:
+        """Each (crews, change) flown on in its own forked copy, ``workers`` at a time."""
+        out, running, queue = [None] * len(jobs), {}, list(enumerate(jobs))
+        while queue or running:
+            while queue and len(running) < self.workers:
+                i, (seed, change) = queue.pop(0)
+                r, w = os.pipe()
+                pid = os.fork()
+                if pid == 0:  # the copy
+                    os.close(r)
+                    try:
+                        res = _try_copy(self.env, self.flight, seed, change, self.horizon_s, self.hold_s)
+                    except Exception as e:  # noqa: BLE001
+                        res = {"error": repr(e)}
+                    with os.fdopen(w, "w") as f:
+                        json.dump(res, f)
+                    os._exit(0)
+                os.close(w)
+                running[pid] = (i, r)
+            pid, _ = os.wait()
+            i, r = running.pop(pid)
+            with os.fdopen(r) as f:
+                text = f.read()
+            out[i] = json.loads(text) if text else {"error": "no result"}
+        self.stats["copies"] += len(jobs)
+        return out
+
+    def look(self) -> None:
+        """Call before each step of the session: at a look, fly the copies, and make at most one change."""
+        env, flight = self.env, self.flight
+        world = env.session.world
+        t = env.session.t
+        if t - self.last_look < LOOK_EVERY_S:
+            return
+        self.last_look = t
+        here = {v.cs for v in world.views() if flight.owner.get(v.cs) == "pupil"}
+        if not here:
+            return
+        self.crews.know(world)
+        seeds = [self.rng.randrange(1 << 30) for _ in range(self.draws)]
+        base = self._fly([(seeds[0], None)])  # the first copy: is there trouble ahead at all?
+        self.stats["looks"] += 1
+        if "error" in base[0]:
+            self.stats["errors"] += 1
+            return
+        involved = set()
+        for pair in base[0]["losses"] + (base[0]["gaps"] if self.gaps else []):
+            involved.update(pair)
+        involved.update(base[0]["go_arounds"])
+        involved &= here
+        if not involved:
+            return
+        self.stats["looks_with_trouble"] += 1
+        cands = [c for cs in sorted(involved) for c in self.alternatives(cs)]
+        if not cands:
+            return
+        res = self._fly([(s, None) for s in seeds[1:]] + [(s, c) for c in cands for s in seeds])
+        base, res = base + res[:len(seeds) - 1], res[len(seeds) - 1:]
+        if any("error" in b for b in base):
+            self.stats["errors"] += 1
+            return
+        base_score = float(np.mean([self.score(b) for b in base]))
+        best, best_gain = None, None
+        for k, cand in enumerate(cands):
+            mine = res[k * len(seeds):(k + 1) * len(seeds)]
+            if any("error" in r for r in mine):
+                continue
+            gain = float(np.mean([self.score(r) for r in mine])) - base_score
+            if gain >= self.min_gain and (best_gain is None or gain > best_gain):
+                best, best_gain = cand, gain
+        if best is None:
+            return
+        flight.force(best[0], best[1], best[2], t + self.hold_s)
+        self.stats["changes"] += 1
+        self.changes.append({"t": round(t), "aircraft": best[0], "kind": HEADS[best[1]][0], "answer": best[2],
+                             "gain": round(best_gain, 2)})
+
+
 def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, noise: float = 0.0,
               drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0) -> "Flight":
     """Put a pupil in charge of the session a training world has just started (approach.ai.lookahead's world, or
@@ -894,7 +1054,7 @@ def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, 
 
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
-        caution: float = 0.0, explore: float = 0.0) -> tuple[list[dict], dict]:
+        caution: float = 0.0, explore: float = 0.0, trying: int = 0) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks."""
@@ -909,8 +1069,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore)
+        tries = Trying(env, ctl, workers=trying, seed=seed * 31 + n) if trying and model is not None else None
         done = False
         while not done:
+            if tries is not None:
+                tries.look()
             _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
         row = episode_row(info)
         rows.append({"session": s["id"], "runway": ctl.geo["runway"],
@@ -918,11 +1081,16 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
-                     "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled)})
+                     "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
+                     **({"looks": tries.stats["looks"], "looks_with_trouble": tries.stats["looks_with_trouble"],
+                         "changes_tried_and_made": tries.stats["changes"], "copies": tries.stats["copies"]}
+                        if tries is not None else {})})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
         samples += ctl.samples
         log(rows[-1], f"{time.time() - t0:.0f} s")
+        if tries is not None:
+            log("changes made after trying:", tries.changes)
     return rows, {k: np.stack([s[k] for s in samples]) for k in samples[0]}
 
 
@@ -1114,6 +1282,8 @@ def main() -> None:
     a.add_argument("--explore", type=float, default=0.0,
                    help="practising: the chance, an aircraft a look, that an answer is drawn from the likely ones")
     a.add_argument("--try", dest="attempt", type=int, default=0, help="practising: which go at these sessions this is")
+    a.add_argument("--trying", type=int, default=0,
+                   help="try before speaking (Trying): fly the copies this many at a time (0: no trying)")
     a.add_argument("--out", type=Path, required=True)
     a = sub.add_parser("best", help="practising: keep the best flight of each session from several tries")
     a.add_argument("--tries", type=Path, nargs="+", required=True, help="the flights (fly --out), without .csv or .npz")
@@ -1142,7 +1312,7 @@ def main() -> None:
             raise SystemExit("the practice sessions are not learnt from: another seed to practise on")
         rows, samples = fly(load_model(args.model), sessions_of(args.seed, args.sessions, args.first, args.busy),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
-                            steady=args.steady, caution=args.caution, explore=args.explore)
+                            steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying)
         save_flight(args.out, rows, samples, args.share)
         print("TOTAL", totals(rows))
 
