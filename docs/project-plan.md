@@ -1445,6 +1445,46 @@ The simulator's pilots descend at a rate drawn for their height, whatever their 
 
 **A simulator option, measured from those flights** (`descents="by_speed"`, branch `descent-speed`): a pilot's rate for its height times how the rate goes with its airspeed. The planner as it is, alone on the 48 training sessions in that world: 41 losses of separation, 16 go-arounds, 25 close landing gaps and 17.78 minutes per arrival, against 37, 14, 25 and 17.52 in today's. So today's planner leans on the easy descents a little, not much. Still to do before it can be the standard world: the planner's own height estimates, the safety check's look-ahead and the look-ahead's copies must follow the airspeed too; then keeping the speed up on the way in, pilots that slow down on final as real ones do, and the direct routes themselves, with the longer finals real controllers use on 08R.
 
+### The planner where crews come down and slow down as real ones do, and its direct routes (29 November)
+
+The two simulator options [measured from real flights](#how-real-crews-come-down-and-slow-down-when-brought-in-direct-28-november) are now complete on a working branch (`next`: the branches `descent-speed` and `release-turn` and the direct routes together), and the planner has flown its first hours where both are on. Both are off unless asked for, and with them off nothing changes: the planner alone on the 48 training sessions gives the same 20 losses of separation, 7 go-arounds, 18 close landing gaps and 17.34 minutes per arrival on the branch as before it.
+
+- **Descent rates that follow the airspeed** (`descents="by_speed"`) now reach everything that reckons a descent: the planner's height estimates, the safety check's model and the look-ahead's copies. The planner plans each descent at the speed the aircraft will be flying (never more than 250 kt below FL100, and no more than 190 kt below 4,500 ft, where it is on its base leg or about to be).
+- **Crews that slow down on the glide path as hard as they need to** (`slowing="needed"`): a simulated pilot still slows at its own drawn rate, but harder if it would otherwise be more than 10 kt over its approach speed at 3.3 NM, up to a limit drawn for each crew from what real crews did when they were 40 kt or more over it at 5 NM (0.35 kt/s for the tenth that slowed least, 0.65 for the median, 0.86 for the tenth that slowed most; 231 flights).
+
+**The planner alone in that world** (48 training sessions, 753 arrivals, the same crews):
+
+| World, and the planner's rules | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival (08R / 26L) |
+| --- | --- | --- | --- | --- | --- |
+| Today's world | 753 | 20 | 7 | 18 | 17.34 (18.17 / 17.07) |
+| Slowing as needed only | 753 | 21 | 5 | 26 | 17.45 (18.71 / 17.05) |
+| Both, with a planner rule that was wrong (below) | 753 | 56 | 23 | 45 | 17.47 (18.65 / 17.09) |
+| **Both, the rule put right** | 753 | **24** | 10 | 19 | **17.30** (18.56 / 16.90) |
+| Both, with its own speed above FL100 and the direct routes | 753 | 33 | 10 | 36 | 17.02 (18.13 / 16.66) |
+
+So the planner is about as good where crews behave as real ones do as it is in today's world: 4 more losses of separation and 3 more go-arounds in 753 arrivals, at the same minutes. That was not so at first.
+
+**The rule that was wrong.** With descent rates following airspeed, an aircraft slowed down comes down more slowly, so the planner was made to leave an aircraft that is expediting its descent above 7,000 ft at its speed until it is down ("height first"). Meant for aircraft brought straight in, it applied to every aircraft on a downwind, and the losses of separation nearly trebled (20 to 56). Traced in sessions 3, 9 and 20, they were all of one kind: two aircraft on the final 2.4 to 2.9 NM apart, the one behind having landed before its place. Kept fast for its height, it could not be slowed for its place; in the first ten sessions one aircraft in ten landed 97 seconds or more before the planner's estimate of two minutes into its downwind, against 70 in today's world. Kept to aircraft brought straight in, which have no downwind to lengthen, the first 24 sessions went from 36 losses and 18 go-arounds to 11 and 5 (today's world: 6 and 3), and the 48 as in the table.
+
+**The direct routes** (`straight_reach="wide"`, with `inbound_speed="own"`: no speed given above FL100 while there is nothing to wait for). As [decided](#decisions), the planner may now bring an arrival in direct from outside the radar manoeuvring area, as real controllers do from the south-west on 08R. What it does:
+
+- an arrival up to 25 NM either side of the final approach line is turned straight towards a base leg, on a track up to 75 degrees off the final (from outside the RMA only on a track that closes on it, as the safety check requires);
+- it takes the earliest place among the aircraft already released that delays nobody, and only one it can make: its join is moved further out to land later, it is given a place only if it can lose the time by slowing (an aircraft that must keep its speed to get down can lose very little), and it goes ahead of a released aircraft only with 30 seconds to spare;
+- watched on its way down, it is sent on to its stack after all if its crew turns out too slow to get down, or it turns out too early for its place.
+
+Each of those came from flying the [fifth live hour](#the-fifth-live-hour-28-november) again with the planner alone and tracing what went wrong. An arrival given a place 87 seconds later than it could land kept 300 kt to get down, reached its base leg first, and the aircraft it was to follow went around behind it. One brought back to a nearer join when its place came free was still 7,000 ft up when cleared for the approach, 14 NM out, and went around. One turned in on a track square to the final at 300 kt flew on past its turn. And in training session 6, an arrival given up at 4,000 ft went to hold under its stack, where it counted as the lowest aircraft of a queue it was not at the front of: nothing left TIMBA for 40 minutes, and 10 of 28 arrivals were still holding at the end. It is now kept out of the stack, as a go-around returning below it is.
+
+**The fifth live hour flown again** in that world, planner alone, three draws of the crews (minutes per arrival; no losses of separation in any):
+
+| | Crews 1 | Crews 2 | Crews 3 | RYR9DA, from the north-west | AEA38MB | The four from the south-west |
+| --- | --- | --- | --- | --- | --- | --- |
+| With the direct routes | 15.07 | 14.81 | 15.89 (one go-around) | 10.7 to 11.0 | 14.4 to 14.9 | 12.7 to 15.2 |
+| Without | 15.96 | 15.92 | 15.94 | 18.2 to 18.3 | 17.2 to 17.8 | 13.3 to 15.5 |
+
+About a minute per arrival quicker with two of the three sets of crews. RYR9DA, the aircraft that went around on the live hour, comes in on a base leg from the north in under 11 minutes instead of 18. The go-around with the third crews was an aircraft 7 seconds short of its gap at the runway behind one that had been brought in direct ahead of it. The four from the south-west are the disappointment: the real controllers landed them in 9.3 to 10.0 minutes and the planner still takes 13 to 15. It does turn the first of them straight in at once, with nothing ahead of it, and gives it up 45 seconds later: from FL129, 32 NM out, the drawn crew is not coming down fast enough to make the join, where the real crew came down at 1,840 ft/min. Giving it a minute to settle into its descent before judging was tried and was worse (it was given up later and landed in 17.7 minutes). So what is left there is the descent: how fast the simulator's crews come down at 300 kt when asked, and how soon the planner can tell.
+
+**On the 48 training sessions** the direct routes and own speed together save 0.28 minutes per arrival (0.43 on 08R), for 9 more losses of separation and 17 more close landing gaps with the planner alone. That is the look-ahead's kind of trouble to remove: it tries each direct route in copies of the simulator before making it. It has not flown in this world yet, because the 120 test sessions have had the machine; that run is the next one, and it decides whether these become the standard world and the standard planner.
+
 ### The training stage: a network that gives the instructions (plan, 29 November)
 
 The aim of the project is an agent that has been trained to control aircraft. What flies today is not that yet: it is a planner written by hand, a look-ahead that tries small changes in copies of the simulator before making them, and a fixed safety check. They are the teacher. This is the plan for the pupil.
