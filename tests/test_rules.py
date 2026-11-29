@@ -476,3 +476,32 @@ def test_fill_gives_a_waiting_aircraft_the_earliest_place_that_delays_nobody():
     assert c._line_place([on_base, ahead], 0.0, views, p) == 2  # its own stack keeps its order
     ahead[2].holding = False  # still on its way to the stack: passed by one already holding in it
     assert c._line_place([on_base, ahead], 0.0, views, p) == 1
+
+
+def test_release_turn_keeps_an_aircraft_on_its_way_in_until_it_need_not_reverse_at_its_downwinds_end():
+    """With release_turn an aircraft north of the 08R final approach line is not turned towards its downwind's end
+    south of it (it would have to reverse there): it has a place on its way to its stack to be turned in from, and
+    its time to touchdown is by way of that place. South of the line, east of the base leg, it is turned in at
+    once; and an aircraft holding always may leave."""
+    from approach.airports import egkk
+    from approach.controllers.rules import D_JOIN_FIXED_NM, Plan, RulesController
+
+    ap = egkk.load()
+    kw = dict(fixed_paths=True, speeds="slot", wind_aware=True, stretch=True, release="eager", descent="plan",
+              height_by="time", eta="speeds")
+    c = RulesController(ap, "08R", release_turn=120.0, **kw)
+    free = RulesController(ap, "08R", **kw)
+    north = _fd_view(ap, "08R", 16.0, -13.0 * c.south, 145.0, alt=7000.0)  # 13 NM north of the line, heading for WILLO
+    p = Plan("NW1", "B38M", 0.0, c.south, stage="inbound", hold_fix="WILLO")
+    via = c._release_via(north, p)
+    assert via is not None
+    along, lateral = ap.runway_frame("08R", *via)
+    assert lateral * c.south > 0 and along < D_JOIN_FIXED_NM  # south of the line, short of the base leg
+    probe = Plan(**{**vars(p), "stage": "downwind"})
+    direct = free._eta(north, probe, D_JOIN_FIXED_NM)
+    round_by = c._eta(north, Plan(**{**vars(probe), "via": via}), D_JOIN_FIXED_NM)
+    assert round_by > direct + 120.0  # minutes more than the straight line and a corner cut short
+    assert c._track_to_join(north, Plan(**{**vars(probe), "via": via})) > free._track_to_join(north, probe) + 5.0
+    south = _fd_view(ap, "08R", 4.0, 6.0 * c.south, 250.0, alt=7000.0)  # on the downwind's line, east of its end
+    assert c._release_via(south, p) is None
+    assert c._release_via(north, Plan(**{**vars(p), "holding": True})) is None

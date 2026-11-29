@@ -188,6 +188,7 @@ class Plan:
     rejoin_side: float = 0.0  # overshoot="rejoin": turned back onto the localiser from this side (0: not)
     rejoin_blocked: bool = False  # ... and the turn back was blocked by the safety check
     min_join: float = 0.0  # downwind="fresh": the shortest final the look-ahead has asked for (extend_downwind)
+    via: tuple | None = None  # release_turn: on its way in, the place on its way to its stack it can be turned in from
 
 
 class RulesController(Controller):
@@ -203,7 +204,7 @@ class RulesController(Controller):
                  final_room: bool = False, margin_nm: float | None = None, cancel_missed: bool = False,
                  overshoot: str = "round", expedite_rate: str = "p50", downwind: str = "kept",
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
-                 release_share: float | None = None, fill: bool = False):
+                 release_share: float | None = None, fill: bool = False, release_turn: float | None = None):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -391,6 +392,15 @@ class RulesController(Controller):
         29 and 17.5 minutes per arrival against 19.0 (08R 18.5 against 21.2); with the look-ahead no losses against
         2, 1 go-around against 3 and 17.35 minutes against 18.29 (train48_sim5_director).
 
+        ``release_turn``: the greatest turn (degrees) an aircraft may be left to make at the end of its downwind,
+        from its way there onto the base leg, when it is turned off its way to its stack; None (every result before
+        29 Nov 2026), any. An aircraft north of the final approach line, turned towards a downwind's end south of
+        it, would have to reverse there: the turn is started so early that it is cut short at the final approach
+        line, with the speed and height of an aircraft still miles from its base leg. In the fifth live hour (28 Nov
+        2026, 08R) an arrival from the north-west taken ahead of one further away (``fill``) joined the final at
+        247 kt and 4,600 ft and went round, unstable at 1,000 ft. With the rule it stays on its way to its stack
+        until the turn is no more than this, and its time to touchdown is by way of that place (``via``).
+
         ``released_order``: an aircraft released from its stack (or on its way to it) lands behind every aircraft
         already released, rather than in the order of the landing times first estimated for each (``key``). Without
         it, an aircraft that held while one with a later first estimate was released from the other stack is put
@@ -494,6 +504,7 @@ class RulesController(Controller):
             raise ValueError("release_share needs eta=\"speeds\"")
         self.release_share = release_share
         self.fill = fill
+        self.release_turn = release_turn
         self.sequence = sequence
         self.height_by = height_by
         self.inbound_speed = inbound_speed
@@ -639,11 +650,11 @@ class RulesController(Controller):
         on_final = kt["cleared"]
         legs = []  # (distance, indicated airspeed, height for the true airspeed, track)
         if q.stage in ("downwind", "inbound"):
-            to_d = bearing_xy(v.x, v.y, *pts["D"])
             low = min(v.alt_ft, 4000.0)
-            legs += [(distance_xy(v.x, v.y, *pts["D"]) - self._corner_saving(to_d, base_hdg, max(v.tas_kt, 200.0))
-                      + self._first_turn_nm(v, to_d), given, (v.alt_ft + low) / 2.0, to_d),
-                     (distance_xy(*pts["D"], *pts["B"]) - self._corner_saving(base_hdg, icpt, GS_BASE),
+            way = self._way_to_d(v, q, pts, base_hdg)
+            legs += [(dist + (self._first_turn_nm(v, trk) if i == 0 else 0.0), given, (v.alt_ft + low) / 2.0, trk)
+                     for i, (dist, trk) in enumerate(way)]
+            legs += [(distance_xy(*pts["D"], *pts["B"]) - self._corner_saving(base_hdg, icpt, GS_BASE),
                       kt["base"], min(v.alt_ft, ETA_BASE_FT), base_hdg)]
         elif q.stage == "base":
             to_b = bearing_xy(v.x, v.y, *pts["B"])
@@ -694,9 +705,8 @@ class RulesController(Controller):
         base_hdg = bearing_xy(*pts["D"], *pts["B"])
         if q.stage in ("downwind", "inbound"):
             downwind_kt = max(v.tas_kt, 200.0)  # true airspeed is faster than indicated at altitude
-            to_d = bearing_xy(v.x, v.y, *pts["D"])
+            legs += [(dist, downwind_kt, trk) for dist, trk in self._way_to_d(v, q, pts, base_hdg)]
             legs += [
-                (distance_xy(v.x, v.y, *pts["D"]) - self._corner_saving(to_d, base_hdg, downwind_kt), downwind_kt, to_d),
                 (distance_xy(*pts["D"], *pts["B"]) - self._corner_saving(base_hdg, icpt, GS_BASE), GS_BASE, base_hdg),
             ]
         elif q.stage == "base":
@@ -761,7 +771,10 @@ class RulesController(Controller):
         q = Plan(**{**vars(p), "d_join": d_join if d_join is not None else p.d_join})
         pts = self._points(q)
         if q.stage in ("downwind", "inbound"):
-            return distance_xy(v.x, v.y, *pts["D"]) + distance_xy(*pts["D"], *pts["B"]) + INTERCEPT_LEG_NM
+            to_d = distance_xy(v.x, v.y, *pts["D"])
+            if q.via is not None:  # by way of the place it can be turned in from
+                to_d = distance_xy(v.x, v.y, *q.via) + distance_xy(*q.via, *pts["D"])
+            return to_d + distance_xy(*pts["D"], *pts["B"]) + INTERCEPT_LEG_NM
         if q.stage == "base":
             return distance_xy(v.x, v.y, *pts["B"]) + INTERCEPT_LEG_NM
         return 0.0
@@ -877,9 +890,11 @@ class RulesController(Controller):
         pts = self._points(q)
         icpt = self._intercept_heading(q)
         if q.stage in ("downwind", "inbound"):
-            to_d = bearing_xy(v.x, v.y, *pts["D"])
-            legs = [(distance_xy(v.x, v.y, *pts["D"]), max(v.tas_kt, 200.0), to_d),
-                    (distance_xy(*pts["D"], *pts["B"]), GS_BASE, bearing_xy(*pts["D"], *pts["B"]))]
+            legs = [(distance_xy(v.x, v.y, *pts["D"]), max(v.tas_kt, 200.0), bearing_xy(v.x, v.y, *pts["D"]))]
+            if q.via is not None:  # by way of the place it can be turned in from
+                legs = [(distance_xy(v.x, v.y, *q.via), max(v.tas_kt, 200.0), bearing_xy(v.x, v.y, *q.via)),
+                        (distance_xy(*q.via, *pts["D"]), max(v.tas_kt, 200.0), bearing_xy(*q.via, *pts["D"]))]
+            legs.append((distance_xy(*pts["D"], *pts["B"]), GS_BASE, bearing_xy(*pts["D"], *pts["B"])))
         elif q.stage == "base":
             legs = [(distance_xy(v.x, v.y, *pts["B"]), GS_BASE, bearing_xy(v.x, v.y, *pts["B"]))]
         else:
@@ -1010,6 +1025,10 @@ class RulesController(Controller):
         for p in order:
             v = views[p.cs]
             nobody_waiting = waiting_ahead == 0
+            turn_ok = True
+            if p.stage == "inbound" and self.release_turn is not None:
+                p.via = self._release_via(v, p)
+                turn_ok = p.via is None
             if self.fill:
                 if placed is not None:
                     self._line_add(line, views, *placed)
@@ -1042,6 +1061,7 @@ class RulesController(Controller):
                     can_go = (longest >= D_JOIN_MIN_NM and self._may_release_at(v, nobody_waiting)
                               and t + self._eta(v, probe, longest) >= need)
                     height_reach = longest
+                can_go = can_go and turn_ok  # release_turn: not where it would have to reverse at its downwind's end
                 if (can_go and self.release_where == "first" and not self._inside(v.x, v.y)
                         and not self._outside_ok(v, probe, height_reach)):
                     can_go = False  # outside the RMA: only if slow enough, low enough and on its downwind's side
@@ -1072,6 +1092,7 @@ class RulesController(Controller):
                                          default=after.key - 1.0)
                             p.key = (min(before, after.key - 1e-3) + after.key) / 2.0
                     p.stage, p.side, p.holding = "downwind", side, False
+                    p.via = None
                     p.level = level
                     p.alt_cmd = None
                     p.hdg_cmd = None
@@ -1262,6 +1283,40 @@ class RulesController(Controller):
                 break
             line[j][0] += push
             line[j][4] = max(0.0, line[j][4] - push)
+
+    def _release_via(self, v, p: Plan) -> tuple | None:
+        """release_turn: None if an aircraft on its way in may be turned towards its downwind's end from where it is
+        (the turn it would make there, onto the base leg, is no more than release_turn); if not, the first place on
+        its way to its stack where it may (the stack's fix if nowhere before it)."""
+        q = Plan(**{**vars(p), "side": self._side(v), "stage": "downwind", "straight": False,
+                    "d_join": D_JOIN_FIXED_NM if self.fixed_paths else D_JOIN_MIN_NM})
+        pts = self._points(q)
+        base_hdg = bearing_xy(*pts["D"], *pts["B"])
+
+        def turn(x: float, y: float) -> float:
+            return abs(heading_difference(base_hdg, bearing_xy(x, y, *pts["D"])))
+
+        if p.holding or turn(v.x, v.y) <= self.release_turn:  # an aircraft holding leaves from where it holds
+            return None
+        fx, fy = self.airport.xy(self.airport.holds[p.hold_fix].position)
+        steps = max(int(distance_xy(v.x, v.y, fx, fy) * 2), 1)  # every half mile on its way to the fix
+        for k in range(1, steps + 1):
+            x, y = v.x + (fx - v.x) * k / steps, v.y + (fy - v.y) * k / steps
+            if turn(x, y) <= self.release_turn:
+                return (x, y)
+        return (fx, fy)
+
+    def _way_to_d(self, v, q: Plan, pts: dict, base_hdg: float) -> list[tuple[float, float]]:
+        """The way from the aircraft to its downwind's end, as (miles, track) legs: straight there, or by way of the
+        place it can be turned in from (release_turn); less what turning early onto the base leg saves."""
+        speed_kt = max(v.tas_kt, 200.0)
+        real = self.plans.get(q.cs)
+        if q.via is None or (real is not None and real.stage != "inbound"):  # only while it is still on its way in
+            to_d = bearing_xy(v.x, v.y, *pts["D"])
+            return [(distance_xy(v.x, v.y, *pts["D"]) - self._corner_saving(to_d, base_hdg, speed_kt), to_d)]
+        on = bearing_xy(*q.via, *pts["D"])
+        return [(distance_xy(v.x, v.y, *q.via), bearing_xy(v.x, v.y, *q.via)),
+                (distance_xy(*q.via, *pts["D"]) - self._corner_saving(on, base_hdg, min(speed_kt, 260.0)), on)]
 
     def _shortest_join_now(self, v, p: Plan) -> float:
         """downwind="fresh": the shortest final still open to an aircraft on the downwind: the one it would have if it

@@ -174,6 +174,8 @@ class LookAheadController(VectorController):
         longest = rules.max_join(side)
         if longest < 0:
             return None
+        if rules.release_turn is not None and rules._release_via(v, p) is not None:
+            return None  # it would have to reverse at its downwind's end (the planner's own rule)
         if rules.descent == "plan":  # the planner's own height check: it must be able to get down on some path
             from approach.controllers.rules import Plan
 
@@ -203,6 +205,7 @@ class LookAheadController(VectorController):
         if rules.released_order:
             rules.behind_released(p, by_cs)
         p.stage, p.side, p.holding = "downwind", side, False
+        p.via = None
         ahead = sum(1 for q in rules.plans.values() if q.stage == "downwind" and q.cs in by_cs)
         p.level = min(6000, 4000 + 1000 * ahead)
         p.alt_cmd = None
