@@ -125,3 +125,103 @@ def test_the_order_cues_come_from_the_rows_alone():
     assert abs(float(c[1, 4])) < 1e-6
     third = max(18.0 * (9.6 + 4.61 + 14.0), 207.0 + 84.0)
     assert abs(lands[2] - third) < 1e-1
+
+
+def _ac(geo, fix=0, d_along=0.0, d_lat=0.0, **kw):
+    """An aircraft's fields, placed relative to a stack's fix."""
+    fa, fl = geo["fixes"][fix]
+    a = {"along": fa + d_along, "lateral": fl + d_lat, "alt_ft": 12000.0, "vs_fpm": 0.0, "cas_kt": 220.0,
+         "gs_kt": 240.0, "hdg": 270.0, "trk": 270.0, "target_hdg": 270.0, "target_alt": 12000.0, "target_spd": 220.0,
+         "cleared": None, "loc": False, "gs": False, "expedite": False, "phase": "vectoring", "released_t": 0.0,
+         "wind_e_kt": 0.0, "wind_n_kt": 0.0, "actype": "A320", "wake": "M", "holding": False}
+    a.update(kw)
+    return a
+
+
+def _picture(geo, acs):
+    """Rows for (fields, told) pairs, and the cues worked out from them."""
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    for i, (a, told) in enumerate(acs):
+        x[0, i], m[0, i] = torch.tensor(P.features(a, 100.0, geo, told)), True
+    return x, m, P.cues(x, m)[0]
+
+
+def test_the_levels_of_a_stack_as_they_have_been_given_out():
+    geo = P.geometry("26L")
+    step = lambda c, i: round(float(c[i, 13]) * 5000)  # noqa: E731  how far down it could go
+    free = lambda c, i: round(float(c[i, 14]) * 15000)  # noqa: E731
+    lv = P.alt_class
+    to_willo, hold_willo = 2, 4
+    # two on their way to WILLO with 7,000 and 8,000 ft, far apart, and a third not yet told anything
+    first = (_ac(geo, d_along=20.0, alt_ft=12000.0, target_alt=7000.0), [to_willo, 0, lv(7000), 0])
+    second = (_ac(geo, d_lat=30.0, alt_ft=13000.0, target_alt=8000.0), [to_willo, 0, lv(8000), 0])
+    new = (_ac(geo, d_along=-25.0, alt_ft=14000.0, target_alt=14000.0), [0, 0, 0, 0])
+    _, _, c = _picture(geo, [first, second, new])
+    assert [free(c, i) for i in range(3)] == [7000, 8000, 9000]
+    assert [step(c, i) for i in range(2)] == [0, 0] and float(c[:3, 16].sum()) == 0.0
+    # the first is sent off on a heading: the level below the second is free from that moment
+    gone = (dict(first[0], target_alt=5000.0), [1, 10, lv(5000), 0])
+    _, _, c = _picture(geo, [gone, second, new])
+    assert free(c, 1) == 7000 and step(c, 1) == 1000 and free(c, 2) == 8000
+    # two holding one above the other: the lower one leaves on a heading, and the upper one's level below is free
+    # only once it has left it by 950 ft
+    lower = _ac(geo, alt_ft=7000.0, target_alt=7000.0, holding=True)
+    upper = (_ac(geo, d_along=2.0, alt_ft=8000.0, target_alt=8000.0, holding=True), [hold_willo, 0, lv(8000), 0])
+    _, _, c = _picture(geo, [(lower, [hold_willo, 0, lv(7000), 0]), upper])
+    assert free(c, 1) == 8000 and step(c, 1) == 0
+    leaving = dict(lower, holding=False, target_alt=5000.0)
+    _, _, c = _picture(geo, [(leaving, [1, 10, lv(5000), 0]), upper])
+    assert free(c, 1) == 8000 and step(c, 1) == 0  # still at 7,000 ft, 2 NM away
+    _, _, c = _picture(geo, [(dict(leaving, alt_ft=6000.0), [1, 10, lv(5000), 0]), upper])
+    assert free(c, 1) == 7000 and step(c, 1) == 1000
+    # two of a stack given the same level: each is shown it, and only one of them is shown the way out
+    same = (_ac(geo, d_along=3.0, alt_ft=8000.0, target_alt=8000.0, holding=True), [hold_willo, 0, lv(8000), 0])
+    _, _, c = _picture(geo, [upper, same])
+    assert c[:2, 16].tolist() == [1.0, 1.0]
+    assert sorted(free(c, i) for i in range(2)) == [7000, 8000]
+
+
+def test_a_row_retold_is_the_row_the_aircraft_has_once_it_has_the_instruction():
+    off = P.heading_offsets()
+    for runway in ("26L", "08R"):
+        geo = P.geometry(runway)
+        a = _ac(geo, alt_ft=9000.0, target_alt=9000.0, holding=True)
+        told = [4, 0, P.alt_class(9000), P.spd_class(220)]
+        after = [1, 14, P.alt_class(5000), P.spd_class(180)]  # off the hold on a heading, down, slower
+        row = np.array(P.features(a, 100.0, geo, told), dtype=np.float32)
+        P.retold(row, told, after, off)
+        b = dict(a, holding=False, target_alt=5000.0, target_spd=180.0, target_hdg=P.hdg_value(14, geo))
+        assert np.allclose(row, np.array(P.features(b, 100.0, geo, after), dtype=np.float32), atol=1e-5)
+        ils = [6, 14, P.alt_class(5000), P.spd_class(180)]
+        P.retold(row, after, ils, off)
+        b = dict(b, cleared=runway)
+        assert np.allclose(row, np.array(P.features(b, 100.0, geo, ils), dtype=np.float32), atol=1e-5)
+
+
+def test_each_answer_is_learnt_from_the_picture_as_it_stands_at_its_turn():
+    geo = P.geometry("26L")
+    lv = P.alt_class
+    # one holding at 7,000 ft is released on a heading; the one above it on its way to the stack is given its level
+    # in the same step; a third far away is told nothing
+    acs = [(_ac(geo, d_lat=25.0, alt_ft=13000.0, target_alt=8000.0), [2, 0, lv(8000), 0]),
+           (_ac(geo, alt_ft=7000.0, target_alt=7000.0, holding=True), [4, 0, lv(7000), 0]),
+           (_ac(geo, fix=1, alt_ft=9000.0, target_alt=7000.0), [3, 0, lv(7000), 0])]
+    x, m, _ = _picture(geo, acs)
+    prev = np.zeros((1, P.N_MAX, 4), dtype=np.int64)
+    for i, (_, told) in enumerate(acs):
+        prev[0, i] = told
+    y = prev.copy()
+    y[0, 1] = [1, 10, lv(5000), 0]
+    y[0, 0, 2] = lv(7000)
+    d = {"x": x.numpy(), "m": m.numpy(), "y": y, "prev": prev, "sid": np.array([7])}
+    e = P.in_turn(d)
+    n = len(e["x"])  # the step as it was, as it is after the release, and (if anyone is still to be asked) after the level
+    assert n in (2, 3) and e["sid"].tolist() == [7] * n
+    assert int(e["w"].sum()) == int(e["wm"].sum()) == 3  # each aircraft learns each answer once
+    assert not e["w"][0, 0]  # the one given the level is not asked for it before the release
+    k = next(k for k in range(n) if e["w"][k, 0])
+    assert e["prev"][k, 1].tolist() == y[0, 1].tolist() and e["x"][k, 1, P.N_SEEN + 1] == 1.0  # it sees the release
+    c = P.cues(torch.from_numpy(e["x"]), torch.from_numpy(e["m"]))
+    assert round(float(c[k, 0, 13]) * 5000) == 1000 and abs(float(c[0, 0, 13])) < 1e-6  # and so the free level below it
+    assert np.array_equal(e["x"][0], d["x"][0])  # the first picture is the step as it was
