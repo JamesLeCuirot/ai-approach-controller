@@ -25,6 +25,11 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
 minutes per arrival.
 
+`test120_07_busy_hours_go_arounds_slower_at_once.csv`: the pupil of the `practice_07` rows flown once, alone, on the
+120 test sessions (seed 2026, test hours; 1,785 arrivals), to report: 1,780 landed, 172 losses of separation, 99
+go-arounds, 17.68 minutes per arrival. Nothing about the pupil was chosen on those hours and nothing is learnt from
+them.
+
 `pupil_06_one_at_a_time.pt` is the network of the `practice_06` rows and `pupil_07_busy_hours_go_arounds.pt` that
 of the `practice_07` rows (17 cues; 436,849 weights each). To fly one as in the row "a slower speed given at once"
 (the code's way of flying now; the rows above it were flown before that):
