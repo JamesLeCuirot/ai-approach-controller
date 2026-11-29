@@ -1696,10 +1696,13 @@ class RulesController(Controller):
         if limits is None:
             return None
         own = self.inbound_speed == "own" and v.alt_ft >= OWN_SPEED_ABOVE_FT and v.cas_kt > limits[1]
-        if (self.descents == "by_speed" and p.stage == "downwind" and v.alt_ft > HEIGHT_FIRST_ABOVE_FT
+        if (self.descents == "by_speed" and p.stage == "downwind" and p.straight and v.alt_ft > HEIGHT_FIRST_ABOVE_FT
                 and (p.want_expedite or getattr(v, "expedite", False))):
-            # Height first: slowed, it would come down slower (its rate follows its airspeed, most of all high up),
-            # so it keeps its speed until it is down to HEIGHT_FIRST_ABOVE_FT, and slows from there.
+            # Height first, for an aircraft brought straight in (it has no downwind to lengthen): slowed, it would
+            # come down slower (its rate follows its airspeed, most of all high up), so it keeps its speed until it
+            # is down to HEIGHT_FIRST_ABOVE_FT, and slows from there. Not for one on a downwind: kept fast, it lands
+            # before its place and closes on the aircraft ahead (the planner alone had 42 losses of separation on
+            # the 48 training sessions where descent rates follow airspeed, against 20 where they don't).
             return None if own else speed.in_band(limits[1], limits)
         if p.stage == "inbound" and self.inbound_speed in ("keep", "own") and not p.holding and p.wait_s <= 0:
             if own:
