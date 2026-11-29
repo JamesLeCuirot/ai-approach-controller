@@ -1072,7 +1072,8 @@ def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, 
 
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
-        caution: float = 0.0, explore: float = 0.0, trying: int = 0) -> tuple[list[dict], dict]:
+        caution: float = 0.0, explore: float = 0.0, trying: int = 0,
+        trying_gaps: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks."""
@@ -1087,7 +1088,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore)
-        tries = Trying(env, ctl, workers=trying, seed=seed * 31 + n) if trying and model is not None else None
+        tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps)
+                 if trying and model is not None else None)
         done = False
         while not done:
             if tries is not None:
@@ -1302,6 +1304,8 @@ def main() -> None:
     a.add_argument("--try", dest="attempt", type=int, default=0, help="practising: which go at these sessions this is")
     a.add_argument("--trying", type=int, default=0,
                    help="try before speaking (Trying): fly the copies this many at a time (0: no trying)")
+    a.add_argument("--gaps", action="store_true",
+                   help="with --trying: a landing gap inside the minimum is trouble to try changes for as well")
     a.add_argument("--out", type=Path, required=True)
     a = sub.add_parser("best", help="practising: keep the best flight of each session from several tries")
     a.add_argument("--tries", type=Path, nargs="+", required=True, help="the flights (fly --out), without .csv or .npz")
@@ -1330,7 +1334,8 @@ def main() -> None:
             raise SystemExit("the practice sessions are not learnt from: another seed to practise on")
         rows, samples = fly(load_model(args.model), sessions_of(args.seed, args.sessions, args.first, args.busy),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
-                            steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying)
+                            steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
+                            trying_gaps=args.gaps)
         save_flight(args.out, rows, samples, args.share)
         print("TOTAL", totals(rows))
 
