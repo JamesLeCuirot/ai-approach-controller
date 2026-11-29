@@ -216,7 +216,8 @@ def test_each_answer_is_learnt_from_the_picture_as_it_stands_at_its_turn():
     y[0, 0, 2] = lv(7000)
     d = {"x": x.numpy(), "m": m.numpy(), "y": y, "prev": prev, "sid": np.array([7])}
     e = P.in_turn(d)
-    n = len(e["x"])  # the step as it was, as it is after the release, and (if anyone is still to be asked) after the level
+    # the step as it was, as it is after the release, and (if anyone is still to be asked) after the level
+    n = len(e["x"])
     assert n in (2, 3) and e["sid"].tolist() == [7] * n
     assert int(e["w"].sum()) == int(e["wm"].sum()) == 3  # each aircraft learns each answer once
     assert not e["w"][0, 0]  # the one given the level is not asked for it before the release
@@ -225,3 +226,38 @@ def test_each_answer_is_learnt_from_the_picture_as_it_stands_at_its_turn():
     c = P.cues(torch.from_numpy(e["x"]), torch.from_numpy(e["m"]))
     assert round(float(c[k, 0, 13]) * 5000) == 1000 and abs(float(c[0, 0, 13])) < 1e-6  # and so the free level below it
     assert np.array_equal(e["x"][0], d["x"][0])  # the first picture is the step as it was
+
+
+def test_small_changes_wait_until_the_pupil_is_surer_and_a_slower_speed_never_does():
+    told = [1, 30, 5, 7]  # on a heading, a level and a speed
+
+    def logits(mode=1, hdg=30, alt=5, spd=7, lead=3.0):
+        """The pupil's answers for one aircraft: each as given, ``lead`` ahead of what stands (in log likelihood)."""
+        out = {}
+        for (k, n), want, cur in zip(P.HEADS, (mode, hdg, alt, spd), told):
+            row = torch.full((1, 1, n), -10.0)
+            row[0, 0, cur] = 0.0
+            row[0, 0, want] = lead if want != cur else 0.0
+            out[k] = row
+        return out
+
+    pick = lambda steady, **kw: P.Flight._pick(SimpleNamespace(steady=steady), logits(**kw), 0, told)  # noqa: E731
+    assert pick(1.0, hdg=31, alt=4, spd=8, lead=0.3) == [1, 31, 4, 8]  # whenever it is the likeliest
+    assert pick(2.0, hdg=31, alt=4, spd=8, lead=0.3) == told  # not yet twice as likely: all three wait
+    assert pick(2.0, hdg=31, alt=4, spd=8, lead=1.0) == [1, 31, 4, 8]
+    assert pick(2.0, hdg=40, lead=0.3) == [1, 40, 5, 7]  # a real turn (50 degrees) never waits
+    assert pick(2.0, spd=6, lead=0.3) == [1, 30, 5, 6]  # nor a slower speed
+    # nor anything given with a change of what it is doing
+    assert pick(2.0, mode=6, hdg=31, alt=4, spd=8, lead=0.3) == [6, 31, 4, 8]
+
+
+def test_caution_shows_the_gap_behind_the_aircraft_ahead_as_smaller_than_it_is():
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    for i, along in enumerate((4.0, 9.0)):  # two on the final, 5 NM apart
+        x[0, i, 0], x[0, i, 16], m[0, i] = along / 40.0, 1.0, True
+    plain, careful = P.cues(x, m)[0], P.cues(x, m, caution=1.0)[0]
+    assert abs(float(plain[1, 2]) * 10 - 5.0) < 1e-4 and abs(float(careful[1, 2]) * 10 - 4.0) < 1e-4
+    assert abs(float(plain[1, 11] - careful[1, 11]) * 10 - 1.0) < 1e-4  # and so its room to spare
+    assert float(careful[0, 2]) == float(plain[0, 2])  # nobody ahead of the first: nothing to be careful of
+    assert float(careful[1, 5]) >= float(plain[1, 5])  # landings reckoned further apart
