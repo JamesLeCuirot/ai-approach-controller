@@ -11,9 +11,9 @@ moments an instruction is given. Flying, it speaks whenever what it wants an air
 that aircraft has been told. So a turn it gives one step late is still the right answer one step later.
 
 What it sees: one row for each aircraft a controller can see (place relative to the runway and the two stacks,
-height, speeds, what it has been told, flags) and six order cues worked out from the rows (cues: distance to go, how
-many have less, the gaps ahead and behind, and a landing time and wait as an arrival manager would reckon them),
-with attention between the rows. Nothing of the teacher's plan.
+height, speeds, what it has been told, flags) and eleven cues worked out from the rows (cues: distance to go, how
+many have less, the gaps ahead and behind, a landing time and wait as an arrival manager would reckon them, and the
+levels in use in its stack), with attention between the rows. Nothing of the teacher's plan.
 
 A copy drifts: a small slip takes it somewhere the teacher never showed it. Two ways to show it more were built:
 
@@ -211,7 +211,7 @@ def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
     return out
 
 
-N_CUES = 6  # the order cues added inside the network (see cues); 4 in the first pupils with cues
+N_CUES = 11  # the cues added inside the network (see cues); 4 and then 6 in the first pupils with cues
 
 
 def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES) -> torch.Tensor:
@@ -223,7 +223,8 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES) -> torch.Tensor:
     With ``n`` 6, a landing time for each too, as a controller's arrival manager would reckon it: the aircraft
     taken in the order of their distance to go, each landing no sooner than it can fly there (18 s a mile, 23 on the
     final) and no sooner than 84 s behind the one before (124 behind a heavy): how long it will have to wait, and
-    how long until it lands."""
+    how long until it lands. With ``n`` 11, its stack too: how many aircraft are in it, the highest level in use
+    there, the height to the nearest of them below and above it, and whether one of them is at its own level."""
     along, lat, on_loc = x[..., 0] * 40.0, x[..., 1] * 40.0, x[..., 16] > 0.5
     side = torch.where(lat >= 0, 1.0, -1.0)
     via_d = torch.hypot(along - 14.6, lat - 6.0 * side) + 4.61 + 14.0
@@ -257,6 +258,26 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES) -> torch.Tensor:
         slot_s = torch.stack(slots, -1)
         slot = torch.zeros_like(eta).scatter(-1, order, slot_s)
         out += [((slot - eta) / 300.0).clamp(max=4.0), (slot / 600.0).clamp(max=4.0)]
+    if n >= 11:
+        # Its stack (the nearer of the two): how many aircraft are in it (within 8 NM of the fix, at 6,500 ft or
+        # above), the highest level in use there, and the height to the nearest of them below it and above it. The
+        # levels in a stack are what keeps the aircraft in it apart; a pupil without these put two at one level.
+        alt = x[..., 2] * 15000.0
+        d1, d2 = x[..., N_SEEN - 10] * 40.0, x[..., N_SEEN - 7] * 40.0
+        fix = (d2 < d1).long()  # which stack is its own
+        near = torch.minimum(d1, d2)
+        zone = mask & (near < 8.0) & (alt >= 6500.0) & ~on_loc
+        same = (fix.unsqueeze(-1) == fix.unsqueeze(-2)) & zone.unsqueeze(-2)  # [.., i, j]: j is in i's stack
+        not_me = ~torch.eye(x.shape[-2], dtype=torch.bool, device=x.device)
+        same = same & not_me
+        count = same.sum(-1).float()
+        top = torch.where(same, alt.unsqueeze(-2).expand_as(diff), torch.zeros_like(diff)).amax(-1)
+        dz = alt.unsqueeze(-1) - alt.unsqueeze(-2)  # how much higher i is than j
+        far_ft = torch.full_like(dz, 9000.0)
+        below = torch.where(same & (dz > 300.0), dz, far_ft).amin(-1).clamp(max=5000.0)
+        above = torch.where(same & (dz < -300.0), -dz, far_ft).amin(-1).clamp(max=5000.0)
+        shared = (same & (dz.abs() <= 300.0)).any(-1).float()  # another aircraft of its stack at its own level
+        out += [count / 5.0, top / 15000.0, below / 5000.0, above / 5000.0, shared]
     out = torch.stack(out, -1)
     return torch.where(mask.unsqueeze(-1), out, torch.zeros_like(out))
 
