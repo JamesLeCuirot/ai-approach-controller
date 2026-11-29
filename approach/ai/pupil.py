@@ -11,15 +11,19 @@ moments an instruction is given. Flying, it speaks whenever what it wants an air
 that aircraft has been told. So a turn it gives one step late is still the right answer one step later.
 
 What it sees: one row for each aircraft a controller can see (place relative to the runway and the two stacks,
-height, speeds, what it has been told, flags) and four order cues worked out from the places (cues), with attention
-between the rows. Nothing of the teacher's plan.
+height, speeds, what it has been told, flags) and six order cues worked out from the rows (cues: distance to go, how
+many have less, the gaps ahead and behind, and a landing time and wait as an arrival manager would reckon them),
+with attention between the rows. Nothing of the teacher's plan.
 
 A copy drifts: a small slip takes it somewhere the teacher never showed it. Two ways to show it more were built:
 
 * disturbed teacher flights (teach --noise): the teacher flies, and now and then its next heading, level or speed
-  for an aircraft is kept back for up to 40 s, half the time with a wrong one given first. The teacher asks again at
-  every look until the aircraft has what it wants, so the marks show it putting things right, and its plan stays
-  its own;
+  for an aircraft is kept back for up to 40 s, half the time with a wrong one given first; and the steps that
+  can't be taken back (leaving a stack, a turn of 45 degrees or more) are sometimes given 10 to 30 s late. The
+  teacher asks again at every look until the aircraft has what it wants, so the marks show it putting things right,
+  and its plan stays its own. With a pupil aboard (--pupil) the disturbances are the pupil's own: where it wants
+  an aircraft doing something else than it has been told, that is given for 10 to 40 s, so what the teacher is seen
+  putting right is the pupil's kind of slip;
 * the pupil flying with the teacher marking (fly). The marks there are the teacher's answer to how things stand
   (Flight._answer), which is sound for headings, levels and speeds while the pupil's order of aircraft is still the
   teacher's, and not once it isn't: the teacher wants an aircraft the pupil has already brought in back in its
@@ -29,6 +33,8 @@ A copy drifts: a small slip takes it somewhere the teacher never showed it. Two 
     PYTHONPATH=. python -m approach.ai.pupil teach --sessions 100 --seed 6001 --noise 0.05 --out runs/pupil/t1.npz
     PYTHONPATH=. python -m approach.ai.pupil fit --data runs/pupil/teacher.npz runs/pupil/t1.npz --out runs/pupil/d1.pt
     PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/d1.pt --sessions 48 --out runs/pupil/d1_practice
+    PYTHONPATH=. python -m approach.ai.pupil teach --sessions 60 --seed 6002 --noise 0.08 --pupil runs/pupil/d1.pt \
+        --out runs/pupil/t2.npz        # and fit again (--start runs/pupil/d1.pt), fly again, and so on
 
 Scored as the planner alone is scored. Sessions are training hours only: seed 2028's first 48 are the practice
 sessions every controller is compared on, and are never learnt from.
@@ -205,31 +211,53 @@ def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
     return out
 
 
-N_CUES = 4
+N_CUES = 6  # the order cues added inside the network (see cues); 4 in the first pupils with cues
 
 
-def cues(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    """Four more numbers for each aircraft, worked out from the places in the rows alone (nothing of the teacher's
-    plan): its distance to go to the runway by the usual way round (along the final if it is on it; else to the end
-    of a downwind 6 NM out on its side, the base leg and an 11 NM final, or straight to the base leg from beyond it);
-    how many aircraft have less to go; and the gap in miles to go to the one ahead of it and to the one behind.
-    A controller reads the order and the gaps off the screen; without them the first copy turned aircraft in too
-    close behind one another (242 go-arounds on the 48 practice sessions, 119 with them)."""
+def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES) -> torch.Tensor:
+    """More numbers for each aircraft, worked out from the rows alone (nothing of the teacher's plan): its distance
+    to go to the runway by the usual way round (along the final if it is on it; else to the end of a downwind 6 NM
+    out on its side, the base leg and an 11 NM final, or straight to the base leg from beyond it); how many aircraft
+    have less to go; and the gap in miles to go to the one ahead of it and to the one behind.
+
+    With ``n`` 6, a landing time for each too, as a controller's arrival manager would reckon it: the aircraft
+    taken in the order of their distance to go, each landing no sooner than it can fly there (18 s a mile, 23 on the
+    final) and no sooner than 84 s behind the one before (124 behind a heavy): how long it will have to wait, and
+    how long until it lands."""
     along, lat, on_loc = x[..., 0] * 40.0, x[..., 1] * 40.0, x[..., 16] > 0.5
     side = torch.where(lat >= 0, 1.0, -1.0)
     via_d = torch.hypot(along - 14.6, lat - 6.0 * side) + 4.61 + 14.0
     via_b = torch.hypot(along - 13.6, lat - 1.5 * side) + 14.0
     togo = torch.where(along >= 13.6, torch.minimum(via_d, via_b), via_d)
     togo = torch.where(on_loc, along.clamp(min=0.0), togo)
+    if n >= 6:  # nearly on the final and pointing along it (about to catch it): the miles along it
+        closing = (x[..., 7] > 0.5) & (lat.abs() < 3.0) & (along > 0.0) & (along < 20.0) & ~on_loc
+        togo = torch.where(closing, along + lat.abs(), togo)
     big = torch.full_like(togo, 1e6)
     t = torch.where(mask, togo, big)
     diff = t.unsqueeze(-1) - t.unsqueeze(-2)  # [.., i, j]: how much further i has to go than j
     valid = mask.unsqueeze(-1) & mask.unsqueeze(-2)
-    ahead, behind = (diff > 0) & valid, (diff < 0) & valid
-    far = big.unsqueeze(-1).expand_as(diff)
-    out = torch.stack([togo / 50.0, ahead.sum(-1).float() / 10.0,
-                       torch.where(ahead, diff, far).amin(-1).clamp(max=20.0) / 10.0,
-                       torch.where(behind, -diff, far).amin(-1).clamp(max=20.0) / 10.0], -1)
+    ahead = (diff > 0) & valid
+    rank = ahead.sum(-1).float()
+    gap_ahead = torch.where(ahead, diff, big.unsqueeze(-1).expand_as(diff)).amin(-1).clamp(max=20.0)
+    behind = (diff < 0) & valid
+    gap_behind = torch.where(behind, -diff, big.unsqueeze(-1).expand_as(diff)).amin(-1).clamp(max=20.0)
+    out = [togo / 50.0, rank / 10.0, gap_ahead / 10.0, gap_behind / 10.0]
+    if n >= 6:
+        eta = torch.where(on_loc, 23.0, 18.0) * togo  # seconds to fly there
+        heavy = x[..., N_SEEN - 1] > 0.5
+        order = torch.argsort(t, dim=-1)  # nearest first; those not there last
+        eta_s, heavy_s, mask_s = eta.gather(-1, order), heavy.gather(-1, order), mask.gather(-1, order)
+        slots = []
+        last = torch.full_like(eta_s[..., 0], -1e6)
+        for k in range(eta_s.shape[-1]):
+            slot_k = torch.maximum(eta_s[..., k], last)
+            slots.append(slot_k)
+            last = torch.where(mask_s[..., k], slot_k + torch.where(heavy_s[..., k], 124.0, 84.0), last)
+        slot_s = torch.stack(slots, -1)
+        slot = torch.zeros_like(eta).scatter(-1, order, slot_s)
+        out += [((slot - eta) / 300.0).clamp(max=4.0), (slot / 600.0).clamp(max=4.0)]
+    out = torch.stack(out, -1)
     return torch.where(mask.unsqueeze(-1), out, torch.zeros_like(out))
 
 
@@ -239,20 +267,20 @@ class Pupil(nn.Module):
     learn: neither is used when it flies) the teacher's stage for it and the time to its landing slot in the
     teacher's plan."""
 
-    def __init__(self, d: int = 128, layers: int = 3, heads: int = 4, with_cues: bool = True):
+    def __init__(self, d: int = 128, layers: int = 3, heads: int = 4, n_cues: int = N_CUES):
         super().__init__()
-        self.with_cues = with_cues
-        self.inp = nn.Sequential(nn.Linear(N_FEATURES + (N_CUES if with_cues else 0), d), nn.ReLU(), nn.Linear(d, d))
+        self.seq = n_cues  # how many order cues
+        self.inp = nn.Sequential(nn.Linear(N_FEATURES + self.seq, d), nn.ReLU(), nn.Linear(d, d))
         layer = nn.TransformerEncoderLayer(d, heads, 2 * d, dropout=0.0, batch_first=True, norm_first=True)
         self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
         self.out = nn.ModuleDict({k: nn.Linear(d, n) for k, n in HEADS})
         self.exp = nn.Linear(d, 1)
         self.stage = nn.Linear(d, len(STAGES))
-        self.slot = nn.Linear(d, 1)
+        self.slot = nn.Linear(d, 1)  # the time to its landing slot in the teacher's plan: something more to learn from
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
-        if self.with_cues:
-            x = torch.cat([x, cues(x, mask)], -1)
+        if self.seq:
+            x = torch.cat([x, cues(x, mask, self.seq)], -1)
         h = self.enc(self.inp(x), src_key_padding_mask=~mask)
         out = {k: head(h) for k, head in self.out.items()}
         out["slot"] = self.slot(h).squeeze(-1)
@@ -270,7 +298,7 @@ class Flight:
 
     def __init__(self, model, teacher, runway: str, session, share: float, rng: random.Random, noise: float = 0.0):
         self.model, self.teacher, self.session, self.rng, self.noise = model, teacher, session, rng, noise
-        self.share = 1.0 if model is None else share
+        self.share = 1.0 if model is None or noise else share  # (disturbed flights are the teacher's)
         self.geo = geometry(runway)
         self.done, self.want = Standing(self.geo), Standing(self.geo)  # as told; as the teacher has said
         self.owner: dict[str, str] = {}
@@ -284,6 +312,11 @@ class Flight:
         self.noisy: dict[int, tuple] = {}  # a disturbance sent this look -> (aircraft, kind)
         self.samples: list[dict] = []
         self.blocked = self.spoken = self.disturbed = 0
+        self.late = 0.3 if noise else 0.0  # noise: the chance that a step that can't be taken back is given late
+        self.late_done: set[str] = set()
+        self.pupil_want: dict[str, list[int]] = {}  # what the pupil wants each aircraft doing, this step
+        self.restore: dict[str, float] = {}  # aircraft the pupil has had a turn with -> when the teacher takes it back
+        self.pupil_disturbed = 0
         for e in session.log.events:  # a session's first minutes are the planner's (until an aircraft is in the
             if e.get("kind") == "instruction":  # sequence): what it told the aircraft then is standing too
                 self.done.apply(e["cs"], e["instr"], e["value"])
@@ -303,7 +336,29 @@ class Flight:
             self.said.setdefault(instr.callsign, {})[instr.kind] = instr.value
         if instr.kind == "expedite":
             self.expediting[instr.callsign] = True
-        return self.owned_by(instr.callsign) == "teacher" and t >= self.withheld.get((instr.callsign, instr.kind), -1e9)
+        if self.owned_by(instr.callsign) != "teacher":
+            return False
+        cs = instr.callsign
+        if (self.noise and instr.kind == "heading" and t >= self.withheld.get((cs, "heading"), -1e9)
+                and cs not in self.late_done):
+            # Noise: the steps that can't be taken back, given late. Leaving a stack (or the way to it) and a turn of
+            # 45 degrees or more are now and then kept back 10 to 30 s, with the level and speed that go with them:
+            # the marks meanwhile say what the teacher wants, so the pupil is shown that a step it has missed is
+            # still to be taken.
+            s = self.done.get(cs)
+            h = hdg_class(instr.value, self.geo)
+            leaving = s[0] != 1
+            big = s[0] == 1 and s[1] and min((h - s[1]) % 72, (s[1] - h) % 72) >= 9
+            if (leaving or big) and self.rng.random() < self.late:
+                until = t + self.rng.choice((10, 20, 30))
+                for kind in ("heading", "altitude", "speed"):
+                    self.withheld[(cs, kind)] = until
+                self.disturbed += 1
+            if leaving or big:
+                self.late_done.add(cs)  # (decided once for this step: it asks again at every look)
+        elif instr.kind == "heading" and cs in self.late_done and t >= self.withheld.get((cs, "heading"), -1e9):
+            self.late_done.discard(cs)
+        return t >= self.withheld.get((cs, instr.kind), -1e9)
 
     def teacher_says(self, instr: Instruction) -> None:
         """An instruction of the teacher's given outside its looks (the training world gives the planner's headings,
@@ -356,11 +411,35 @@ class Flight:
         self.teacher.on_event(event)
 
     def _disturb(self, t: float, v) -> Instruction | None:
-        """Noise: perhaps a disturbance for this aircraft now."""
+        """Noise: perhaps a disturbance for this aircraft now. With a pupil aboard (the teacher controlling every
+        aircraft), the disturbance is the pupil's own: where it wants an aircraft doing something else than it has
+        been told, that is given, and the teacher's kept back for 10 to 40 s; so what the teacher is seen putting
+        right is the pupil's kind of slip. Otherwise (or where the pupil wants nothing else) as before: the teacher's
+        next heading, level or speed kept back, half the time with a wrong one given first."""
         s = self.done.get(v.cs)
-        if (self.rng.random() >= self.noise or self.owner[v.cs] != "teacher" or s[0] != 1 or v.loc
-                or v.cleared is not None or v.phase != "vectoring"
+        plan = self.teacher.plans.get(v.cs)
+        if (self.rng.random() >= self.noise or self.owner[v.cs] != "teacher" or v.loc or v.cleared is not None
+                or v.phase not in ("vectoring", "holding") or plan is None or plan.stage == "cleared"
                 or any(t < self.withheld.get((v.cs, k), -1e9) for k in ("heading", "altitude", "speed"))):
+            return None
+        until = t + self.rng.choice((10, 20, 30, 40))
+        want = self.pupil_want.get(v.cs)
+        if want is not None:
+            cand = [(k, val) for k, val in instructions(want, False, s, v, self.geo)
+                    if k in ("heading", "direct", "hold", "altitude", "speed")]
+            lateral = [c for c in cand if c[0] in ("heading", "direct", "hold")]
+            pick = lateral[0] if lateral else (self.rng.choice(cand) if cand else None)
+            if pick is not None:
+                instr = Instruction(v.cs, pick[0], pick[1])
+                key = "heading" if pick[0] in ("heading", "direct", "hold") else pick[0]
+                self.noisy[id(instr)] = (v.cs, key)
+                self.withheld[(v.cs, key)] = until
+                if key == "heading":
+                    self.restore[v.cs] = until
+                self.disturbed += 1
+                self.pupil_disturbed += 1
+                return instr
+        if s[0] != 1 or v.phase != "vectoring":
             return None
         kind = self.rng.choice(("heading", "heading", "speed", "speed", "altitude"))
         instr = None
@@ -376,9 +455,19 @@ class Flight:
             if instr is None:
                 return None
             self.noisy[id(instr)] = (v.cs, kind)
-        self.withheld[(v.cs, kind)] = t + self.rng.choice((10, 20, 30, 40))
+        self.withheld[(v.cs, kind)] = until
         self.disturbed += 1
         return instr
+
+    def _restore(self, t: float) -> None:
+        """After the pupil's own turn with an aircraft that the teacher has on its way to a stack or holding: the
+        teacher sends it there again (it would not by itself: it has said so once already)."""
+        for cs, until in list(self.restore.items()):
+            if t >= until:
+                del self.restore[cs]
+                plan = self.teacher.plans.get(cs)
+                if plan is not None and plan.stage == "inbound":
+                    plan.direct_sent, plan.holding = False, False
 
     def decide(self, t: float, views: list) -> list[Instruction]:
         step = int(t) % 10 == 0
@@ -390,6 +479,7 @@ class Flight:
                 k["exp"][i] = float(self.expediting.get(cs, False))
             self.samples.append(k)
             self.open, self.said = None, {}
+        self._restore(t)
         told = self.teacher.decide(t, views)
         out = []
         self.undo, self.mine, self.marked, self.noisy = {}, set(), {}, {}
@@ -417,10 +507,12 @@ class Flight:
             if self.model is not None:
                 with torch.no_grad():
                     logits, exp, _ = self.model(torch.from_numpy(k["x"][None]), torch.from_numpy(k["m"][None]))
+                self.pupil_want = {}
                 for i, v in enumerate(vs):
-                    if self.owner[v.cs] != "pupil":
-                        continue
                     want = [int(logits[h][0, i].argmax()) for h, _ in HEADS]
+                    if self.owner[v.cs] != "pupil":
+                        self.pupil_want[v.cs] = want
+                        continue
                     for kind, value in instructions(want, bool(exp[0, i] > 0), self.done.get(v.cs), v, self.geo):
                         instr = Instruction(v.cs, kind, value)
                         out.append(instr)
@@ -488,7 +580,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
-                     "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed})
+                     "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
+                     "pupil_disturbed": ctl.pupil_disturbed})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
         samples += ctl.samples
@@ -601,9 +694,9 @@ def measure(model: Pupil, d: dict) -> dict:
 
 
 def load_model(path: Path) -> Pupil:
-    """A saved pupil, with or without the order cues (told from the width of its first layer)."""
+    """A saved pupil, with however many order cues it was taught with (told from the width of its first layer)."""
     state = torch.load(path)
-    model = Pupil(with_cues=state["inp.0.weight"].shape[1] > N_FEATURES)
+    model = Pupil(n_cues=state["inp.0.weight"].shape[1] - N_FEATURES)
     model.load_state_dict(state, strict=False)  # (an older pupil has no slot head; it is not used flying)
     model.eval()
     return model
@@ -618,6 +711,7 @@ def main() -> None:
     a.add_argument("--seed", type=int, default=3001)
     a.add_argument("--first", type=int, default=0)
     a.add_argument("--noise", type=float, default=0.0, help="the chance of a disturbance, an aircraft a step")
+    a.add_argument("--pupil", type=Path, default=None, help="with --noise: a pupil aboard, the disturbances its own")
     a.add_argument("--out", type=Path, required=True)
     a = sub.add_parser("fit", help="teach the pupil the marks")
     a.add_argument("--data", type=Path, nargs="+", required=True)
@@ -637,7 +731,11 @@ def main() -> None:
     if args.cmd == "teach":
         if args.seed == PRACTICE_SEED:
             raise SystemExit("the practice sessions are not learnt from: another seed")
-        rows, samples = fly(None, sessions_of(args.seed, args.sessions, args.first), seed=args.seed, noise=args.noise)
+        if args.pupil is not None and not args.noise:
+            raise SystemExit("--pupil goes with --noise: without it the pupil aboard does nothing")
+        aboard = None if args.pupil is None else load_model(args.pupil)
+        rows, samples = fly(aboard, sessions_of(args.seed, args.sessions, args.first), 1.0, seed=args.seed,
+                            noise=args.noise)
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
     elif args.cmd == "fit":

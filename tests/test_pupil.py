@@ -106,7 +106,7 @@ def test_a_row_and_the_network():
     assert tuple(exp.shape) == (2, P.N_MAX) and tuple(stage.shape) == (2, P.N_MAX, len(P.STAGES))
 
 
-def test_the_order_cues_come_from_the_places_alone():
+def test_the_order_cues_come_from_the_rows_alone():
     x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
     m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
     for i, (along, lat, loc) in enumerate(((4.0, 0.0, 1.0), (9.0, 0.0, 1.0), (5.0, -6.0, 0.0), (30.0, 12.0, 0.0))):
@@ -119,3 +119,9 @@ def test_the_order_cues_come_from_the_places_alone():
     assert abs(float(c[1, 2]) * 10 - 5.0) < 1e-4 and abs(float(c[0, 3]) * 10 - 5.0) < 1e-4  # the gaps ahead and behind
     assert float(c[0, 2]) * 10 == 20.0  # nobody ahead of the first
     assert torch.all(c[4:] == 0)
+    # the landing times an arrival manager would reckon: 23 s a mile on the final, 84 s behind the one before
+    lands = (c[:4, 5] * 600.0).tolist()
+    assert abs(lands[0] - 92.0) < 1e-2 and abs(lands[1] - 207.0) < 1e-2  # 4 and 9 NM out: neither waits
+    assert abs(float(c[1, 4])) < 1e-6
+    third = max(18.0 * (9.6 + 4.61 + 14.0), 207.0 + 84.0)
+    assert abs(lands[2] - third) < 1e-1
