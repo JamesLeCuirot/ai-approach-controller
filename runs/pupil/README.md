@@ -16,16 +16,24 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_06_one_at_a_time_steady2.csv` | The same pupil, leaving a standing instruction alone until the new one is twice as likely | 751 | 59 | 48 | 17.86 |
 | `practice_06_one_at_a_time_steady3.csv` | Three times as likely | 751 | 60 | 44 | 17.72 |
 | `practice_06_one_at_a_time_steady5.csv` | Five times as likely | 738 | 184 | 63 | 18.82 |
+| `practice_07_busy_hours_go_arounds.csv` | With 60 busy hours more, go-arounds called for practice (twice as likely, as all below) | 752 | 61 | 50 | 17.76 |
+| `practice_07_busy_hours_go_arounds_slower_at_once.csv` | The same pupil, a slower speed given at once | 753 | 62 | 43 | 17.62 |
+| `practice_07_busy_hours_go_arounds_caution0.5.csv` | The same pupil (before a slower speed was given at once), shown each gap 0.5 NM smaller | 752 | 62 | 45 | 17.76 |
+| `practice_07_busy_hours_go_arounds_caution1.0.csv` | Shown each gap 1.0 NM smaller | 752 | 61 | 46 | 18.07 |
+| `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
 minutes per arrival.
 
-`pupil_06_one_at_a_time.pt` is the network of the last four rows (17 cues; 436,849 weights). To fly it:
+`pupil_06_one_at_a_time.pt` is the network of the `practice_06` rows and `pupil_07_busy_hours_go_arounds.pt` that
+of the `practice_07` rows (17 cues; 436,849 weights each). To fly one as in the row "a slower speed given at once"
+(the code's way of flying now; the rows above it were flown before that):
 
-    PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/pupil_06_one_at_a_time.pt --sessions 48 --out runs/pupil/again
+    PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/pupil_07_busy_hours_go_arounds.pt --sessions 48 --out runs/pupil/again
 
-What it learnt from (not kept here: about 60 MB of recordings, made again by the commands in the module's notes):
+What they learnt from (not kept here: about 70 MB of recordings, made again by the commands in the module's notes):
 100 hours of the teacher alone (seed 3001), 100 disturbed (seed 6001, noise 0.05), 60 disturbed with a pupil aboard
-(seed 6002, noise 0.08) and 60 more (seed 6003), all from training hours.
+(seed 6002, noise 0.08) and 60 more (seed 6003), all from training hours; and for the second, 60 busy hours more
+(seed 6004, 20 or more real arrivals in the hour, about one arrival in six made to go around for practice).
 
 Real traffic: [adsb.lol](https://www.adsb.lol), ODbL 1.0.
