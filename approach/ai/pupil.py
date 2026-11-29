@@ -11,9 +11,10 @@ moments an instruction is given. Flying, it speaks whenever what it wants an air
 that aircraft has been told. So a turn it gives one step late is still the right answer one step later.
 
 What it sees: one row for each aircraft a controller can see (place relative to the runway and the two stacks,
-height, speeds, what it has been told, flags) and eleven cues worked out from the rows (cues: distance to go, how
-many have less, the gaps ahead and behind, a landing time and wait as an arrival manager would reckon them, and the
-levels in use in its stack), with attention between the rows. Nothing of the teacher's plan.
+height, speeds, what it has been told, flags) and thirteen cues worked out from the rows (cues: distance to go, how
+many have less, the gaps ahead and behind, a landing time and wait as an arrival manager would reckon them, the
+levels in use in its stack, and its room to spare behind the aircraft ahead and how fast it is closing), with
+attention between the rows. Nothing of the teacher's plan.
 
 A copy drifts: a small slip takes it somewhere the teacher never showed it. Two ways to show it more were built:
 
@@ -211,7 +212,7 @@ def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
     return out
 
 
-N_CUES = 11  # the cues added inside the network (see cues); 4 and then 6 in the first pupils with cues
+N_CUES = 13  # the cues added inside the network (see cues); 4, 6 and 11 in earlier pupils
 
 
 def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES) -> torch.Tensor:
@@ -224,7 +225,8 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES) -> torch.Tensor:
     taken in the order of their distance to go, each landing no sooner than it can fly there (18 s a mile, 23 on the
     final) and no sooner than 84 s behind the one before (124 behind a heavy): how long it will have to wait, and
     how long until it lands. With ``n`` 11, its stack too: how many aircraft are in it, the highest level in use
-    there, the height to the nearest of them below and above it, and whether one of them is at its own level."""
+    there, the height to the nearest of them below and above it, and whether one of them is at its own level. With
+    ``n`` 13, the aircraft just ahead of it too: the room to spare behind it and how fast it is closing."""
     along, lat, on_loc = x[..., 0] * 40.0, x[..., 1] * 40.0, x[..., 16] > 0.5
     side = torch.where(lat >= 0, 1.0, -1.0)
     via_d = torch.hypot(along - 14.6, lat - 6.0 * side) + 4.61 + 14.0
@@ -278,6 +280,20 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES) -> torch.Tensor:
         above = torch.where(same & (dz < -300.0), -dz, far_ft).amin(-1).clamp(max=5000.0)
         shared = (same & (dz.abs() <= 300.0)).any(-1).float()  # another aircraft of its stack at its own level
         out += [count / 5.0, top / 15000.0, below / 5000.0, above / 5000.0, shared]
+    if n >= 13:
+        # The aircraft just ahead of it in miles to go: the room it has to spare behind it (the gap less the spacing
+        # it needs: 3 NM, 5 behind a heavy if it is not one itself, 4 if it is; and half a mile) and how fast it is
+        # closing on it (its ground speed less the other's). On the final that is the spacing itself; a pupil without
+        # these lost most of what it still lost between two aircraft on the final or one being turned onto it.
+        lead = torch.where(ahead, diff, big.unsqueeze(-1).expand_as(diff)).argmin(-1)  # the one just ahead
+        has = ahead.any(-1)
+        heavy = x[..., N_SEEN - 1] > 0.5
+        lead_heavy = heavy.gather(-1, lead)
+        need = 3.5 + torch.where(lead_heavy, torch.where(heavy, 1.0, 2.0), torch.zeros_like(togo))
+        gs = x[..., 5] * 400.0
+        spare = torch.where(has, (gap_ahead - need).clamp(-10.0, 10.0), torch.full_like(togo, 10.0))
+        closing_kt = torch.where(has, (gs - gs.gather(-1, lead)).clamp(-200.0, 200.0), torch.zeros_like(togo))
+        out += [spare / 10.0, closing_kt / 100.0]
     out = torch.stack(out, -1)
     return torch.where(mask.unsqueeze(-1), out, torch.zeros_like(out))
 
