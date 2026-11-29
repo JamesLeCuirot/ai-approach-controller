@@ -23,6 +23,7 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_08_practice_round_1.csv` | After one round of practice against the scores: the `practice_07` pupil learning from the best of four of its own flights of 48 training hours | 752 | 43 | 34 | 17.44 |
 | `practice_09_practice_round_2.csv` | After a second round, practised the same way from the `practice_08` pupil | 752 | 62 | 38 | 17.39 |
 | `practice_10_trying_before_speaking.csv` | The `practice_08` pupil trying before it speaks (`fly --trying 2`): its flight flown on in a copy of the simulator every 30 seconds, and small changes tried where the copy shows a loss of separation or a go-around | 752 | 2 | 8 | 17.24 |
+| `practice_11_learnt_from_trying_flights.csv` | The `practice_08` pupil after learning on from 48 busy training hours it flew trying before it spoke, flown alone again: no better | 751 | 56 | 34 | 17.41 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
@@ -64,3 +65,5 @@ the second round; the hours kept aside (seed 7999, 906 arrivals) are never pract
 | --- | --- | --- | --- |
 | Fresh: losses of separation / go-arounds / minutes per arrival | 142 / 82 / 17.93 | 129 / 63 / 17.74 | |
 | Kept aside | 105 / 62 / 17.63 | 67 / 44 / 17.39 | 86 / 50 / 17.51 |
+
+`aside_busy_hours_11_learnt_from_trying_flights.csv`: the hours kept aside flown alone by the pupil of `practice_11`: 77 losses of separation, 41 go-arounds, 17.34 minutes per arrival.
