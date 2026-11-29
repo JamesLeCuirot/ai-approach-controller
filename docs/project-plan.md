@@ -1460,6 +1460,7 @@ The two simulator options [measured from real flights](#how-real-crews-come-down
 | Slowing as needed only | 753 | 21 | 5 | 26 | 17.45 (18.71 / 17.05) |
 | Both, with a planner rule that was wrong (below) | 753 | 56 | 23 | 45 | 17.47 (18.65 / 17.09) |
 | **Both, the rule put right** | 753 | **24** | 10 | 19 | **17.30** (18.56 / 16.90) |
+| Both, with its own speed above FL100 | 753 | 31 | 10 | 28 | 16.99 (18.39 / 16.54) |
 | Both, with its own speed above FL100 and the direct routes | 753 | 33 | 10 | 36 | 17.02 (18.13 / 16.66) |
 
 So the planner is about as good where crews behave as real ones do as it is in today's world: 4 more losses of separation and 3 more go-arounds in 753 arrivals, at the same minutes. That was not so at first.
@@ -1483,7 +1484,7 @@ Each of those came from flying the [fifth live hour](#the-fifth-live-hour-28-nov
 
 About a minute per arrival quicker with two of the three sets of crews. RYR9DA, the aircraft that went around on the live hour, comes in on a base leg from the north in under 11 minutes instead of 18. The go-around with the third crews was an aircraft 7 seconds short of its gap at the runway behind one that had been brought in direct ahead of it. The four from the south-west are the disappointment: the real controllers landed them in 9.3 to 10.0 minutes and the planner still takes 13 to 15. It does turn the first of them straight in at once, with nothing ahead of it, and gives it up 45 seconds later: from FL129, 32 NM out, the drawn crew is not coming down fast enough to make the join, where the real crew came down at 1,840 ft/min. Giving it a minute to settle into its descent before judging was tried and was worse (it was given up later and landed in 17.7 minutes). So what is left there is the descent: how fast the simulator's crews come down at 300 kt when asked, and how soon the planner can tell.
 
-**On the 48 training sessions** the direct routes and own speed together save 0.28 minutes per arrival (0.43 on 08R), for 9 more losses of separation and 17 more close landing gaps with the planner alone. That is the look-ahead's kind of trouble to remove: it tries each direct route in copies of the simulator before making it. It has not flown in this world yet, because the 120 test sessions have had the machine; that run is the next one, and it decides whether these become the standard world and the standard planner.
+**On the 48 training sessions** it is leaving an arrival at its own speed above FL100 that saves the time: 0.31 minutes per arrival, for 7 more losses of separation and 9 more close landing gaps with the planner alone. The direct routes on top of it save another quarter of a minute on 08R (18.13 against 18.39), where they were wanted, and lose an eighth on 26L, with 2 more losses and 8 more close gaps: no gain over all 48. So the live hour, quiet and on 08R, flatters them; on busier hours an arrival brought in direct takes a place others then have to make room for. Both are the look-ahead's kind of trouble to remove (it tries each direct route in copies of the simulator before making it), and it has not flown in this world yet, because the 120 test sessions have had the machine. That run is the next one, and it decides whether these become the standard world and the standard planner.
 
 ### The training stage: a network that gives the instructions (plan, 29 November)
 
@@ -1504,6 +1505,47 @@ The aim of the project is an agent that has been trained to control aircraft. Wh
 - **Where it is likely to be hard.** The planner's instructions follow from a landing order and landing times it keeps in its head; the network has to work those out for itself. It will be given the planner's landing order as an input at first, and that will then be taken away. Turns onto base and onto the final are a matter of seconds, and a copy is least exact where exactness matters most; being corrected while flying is the answer to that. Everything runs on four processors, so the network stays small (a row for each aircraft, with attention between the rows).
 
 **First things to build**: a recorder of the picture and the teacher's instruction at each step; the network; and a scorer that flies a network through the benchmark's sessions exactly as the look-ahead is flown. The simulator's crews are being made more like real ones first ([above](#how-real-crews-come-down-and-slow-down-when-brought-in-direct-28-november)), because a pupil copies whatever habits the teacher has in the world it was taught in, and slowing every arrival at once is one that real crews would not thank it for.
+
+### The first trained network (29 November)
+
+The [plan for the training stage](#the-training-stage-a-network-that-gives-the-instructions-plan-29-november) asked first for a recorder, a network and a scorer. They are built ([`approach/ai/pupil.py`](../approach/ai/pupil.py)), and a network that gives every instruction itself, with no planner under it, has flown the practice sessions. It lands nearly everything and is safe in quiet hours; in busy hours it is still far from its teacher. This is where it stands, and what was learnt getting there.
+
+**What it learns.** Not the moments an instruction is given, but each aircraft's standing instructions: what the teacher has it doing after each 10 second step (on a heading, direct to a stack, holding, cleared for the approach; its level; its speed). Flying, the pupil speaks whenever what it wants an aircraft to be doing differs from what that aircraft has been told. A turn it gives one step late is then still the right answer one step later.
+
+**What it sees.** A row of 47 numbers for each aircraft: its place along and beside the final approach line and relative to the two stacks, height, vertical speed, speeds, heading and track, what it has been told, the wind, its type's approach speed. And six order cues worked out from the rows, as a controller reads them off the screen: its miles to go by the usual way round, how many aircraft have less to go, the gaps ahead and behind, and a landing time and wait reckoned as an arrival manager would (each aircraft landing no sooner than it can fly there and no sooner than 84 seconds behind the one before). Attention between the rows. Nothing of the teacher's plan, and not its landing order, which the plan had expected to lend it at first.
+
+**The teacher** is the planner alone (the look-ahead is too slow to record thousands of hours from): 100 training hours, 1,594 arrivals, 21.7 instructions an arrival (12,906 headings, 12,189 speeds, 4,311 levels, 1,840 approach clearances, 1,775 expedites, 1,209 directs to a stack, 293 holds). It changes what an aircraft is doing in 7 of every 100 aircraft-steps for headings and for speeds, and 2 for levels and for modes. Recording takes 20 seconds an hour; the first copy trains in 8 minutes on one processor.
+
+**Flying the 48 practice sessions alone** (753 arrivals, scored as the planner alone is; the first minutes of each session, until an aircraft is in the landing sequence, are the planner's for every controller):
+
+| | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival | Sessions with no loss and no go-around |
+| --- | --- | --- | --- | --- | --- | --- |
+| The teacher (the planner alone) | 753 | 29 | 14 | 31 | 17.25 | 30 of 48 |
+| First copy: 100 teacher hours | 747 | 248 | 242 | 85 | 20.22 | 9 |
+| With the order cues | 741 | 256 | 119 | 66 | 19.51 | 15 |
+| With 100 disturbed teacher hours as well (below) | 751 | **168** | **103** | 72 | **18.96** | 16 |
+
+By traffic, the latest of those against the teacher (losses of separation / go-arounds / minutes per arrival):
+
+| Arrivals in the session | Arrivals | The pupil | The teacher |
+| --- | --- | --- | --- |
+| 12 or fewer | 90 | 4 / 4 / 16.57 | 0 / 0 / 15.78 |
+| 13 to 18 | 243 | 36 / 35 / 17.78 | 7 / 3 / 16.35 |
+| 19 or more | 420 | 128 / 64 / 20.15 | 22 / 11 / 18.08 |
+
+- **Where it fails is spacing in busy hours.** Its losses of separation are between aircraft low down on the downwind and base legs and on the final, turned in too close behind one another; its go-arounds are aircraft too close to the one ahead, or never properly on the final. With few aircraft about it flies much as its teacher does, three quarters of a minute slower.
+- **The order cues halved the go-arounds** (242 to 119) at the same losses of separation: the order and the gaps are what a controller reads first, and the network was not working them out for itself from the places alone.
+- **More hours help the copy directly.** On teacher hours held back, the copy taught on 200 hours gives the teacher's change of level at the very step in 80% of cases against 72% on 100, of speed 72% against 64%, of heading (to 5 degrees) 54% against 47%.
+- **Making it wait for a second look made it worse.** Since every look is another chance to take a step too soon, the pupil was made to want a release, a big turn or an approach clearance at two looks running before giving it: 337 losses of separation against 256. Late is worse than early for it, because the teacher is never late, so the pupil has never been shown what to do when it is.
+
+**Correction while flying, and why the plan's version of it made things worse.** A copy drifts: one slip takes it somewhere the teacher never went. The plan was to let the pupil fly, have the teacher mark each step with what it would have done, and learn from the marks. After one round of that the pupil had 2,691 losses of separation in 50 sessions against 163 the round before, and landed 477 of 804. Two things were wrong, and the second is not a bug:
+
+- *The marks were stale.* The teacher only speaks where an aircraft's clearance differs from what it wants. Where the pupil had already given the right instruction the teacher said nothing, the mark stayed at what the teacher had last said, and the pupil was taught to take a right instruction back. Put right: the mark is now the teacher's answer to how things actually stand.
+- *The teacher can only answer from inside its own plan.* Once the pupil's order of aircraft differs from the teacher's, the teacher's answers are for a different situation: in three sessions it wanted another level than the aircraft had in 31% of aircraft-steps and another speed in 40%, mostly aircraft the pupil had already brought in, which the teacher still had waiting in a stack at 7,000 ft and wanted back there. A planner whose plan is a history cannot be asked what it would do from somewhere it would never have been.
+
+**Disturbed teacher flights instead.** The teacher flies, so the plan is always its own, and it is knocked off it a little: now and then its next heading, level or speed for an aircraft is kept back for up to 40 seconds, half the time with a wrong one given first, and the steps that can't be taken back (leaving a stack, a turn of 45 degrees or more) are sometimes given 10 to 30 seconds late. The teacher asks again at every look until the aircraft has what it wants, so the recording shows it putting things right, which is exactly what the pupil had never seen. The teacher copes: 81 losses of separation in 1,683 arrivals disturbed, against 78 in 1,594 undisturbed. Taught on 100 such hours with the first 100, the pupil's losses of separation fell from 256 to 168. From the second round on the disturbances are the pupil's own: it rides along, and where it wants an aircraft doing something else than it has been told, that is given for 10 to 40 seconds before the teacher takes the aircraft back, so what the teacher is seen putting right is the pupil's kind of slip. Those rounds are running; each ends with the pupil flying the 48 practice sessions alone.
+
+**What it says so far.** A network can give every instruction and land the traffic; copying alone does not make it safe in a queue. The gap to the teacher is the landing order and the spacing that follows from it, and each thing that has closed some of it has been about that: the order cues, more hours, and being shown recoveries. It is not yet a controller to set beside the planner, let alone the look-ahead (0 to 2 losses of separation on these sessions), and it has only been flown on practice hours. Next: the rounds of disturbed flights with the pupil aboard; then, since the teacher cannot mark the pupil's own flights, practice on the benchmark's own score from this start, which is where it can become better than its teacher rather than a copy of it.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
