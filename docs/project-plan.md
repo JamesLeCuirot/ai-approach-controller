@@ -1508,7 +1508,7 @@ The aim of the project is an agent that has been trained to control aircraft. Wh
 
 ### The first trained network (29 November)
 
-The [plan for the training stage](#the-training-stage-a-network-that-gives-the-instructions-plan-29-november) asked first for a recorder, a network and a scorer. They are built ([`approach/ai/pupil.py`](../approach/ai/pupil.py)), and a network that gives every instruction itself, with no planner under it, has flown the practice sessions. It lands nearly everything and is safe in quiet hours; in busy hours it is still far from its teacher. This is where it stands, and what was learnt getting there.
+The [plan for the training stage](#the-training-stage-a-network-that-gives-the-instructions-plan-29-november) asked first for a recorder, a network and a scorer. They are built ([`approach/ai/pupil.py`](../approach/ai/pupil.py)), and a network that gives every instruction itself, with no planner under it, has flown the practice sessions. It lands nearly everything and in quiet hours is not far from its teacher; in busy hours it is still a long way off. This is where it stands, and what was learnt getting there.
 
 **What it learns.** Not the moments an instruction is given, but each aircraft's standing instructions: what the teacher has it doing after each 10 second step (on a heading, direct to a stack, holding, cleared for the approach; its level; its speed). Flying, the pupil speaks whenever what it wants an aircraft to be doing differs from what that aircraft has been told. A turn it gives one step late is then still the right answer one step later.
 
@@ -1533,7 +1533,7 @@ By traffic, the latest of those against the teacher (losses of separation / go-a
 | 13 to 18 | 243 | 36 / 35 / 17.78 | 7 / 3 / 16.35 |
 | 19 or more | 420 | 128 / 64 / 20.15 | 22 / 11 / 18.08 |
 
-- **Where it fails is spacing in busy hours.** Its losses of separation are between aircraft low down on the downwind and base legs and on the final, turned in too close behind one another; its go-arounds are aircraft too close to the one ahead, or never properly on the final. With few aircraft about it flies much as its teacher does, three quarters of a minute slower.
+- **Where it fails is spacing in busy hours.** Its losses of separation are between aircraft low down on the downwind and base legs and on the final, turned in too close behind one another; its go-arounds are aircraft too close to the one ahead, or never properly on the final. With few aircraft about it is nearer its teacher: 4 losses of separation and 4 go-arounds in 90 arrivals where the teacher has none, three quarters of a minute per arrival slower.
 - **The order cues halved the go-arounds** (242 to 119) at the same losses of separation: the order and the gaps are what a controller reads first, and the network was not working them out for itself from the places alone.
 - **More hours help the copy directly.** On teacher hours held back, the copy taught on 200 hours gives the teacher's change of level at the very step in 80% of cases against 72% on 100, of speed 72% against 64%, of heading (to 5 degrees) 54% against 47%.
 - **Making it wait for a second look made it worse.** Since every look is another chance to take a step too soon, the pupil was made to want a release, a big turn or an approach clearance at two looks running before giving it: 337 losses of separation against 256. Late is worse than early for it, because the teacher is never late, so the pupil has never been shown what to do when it is.
