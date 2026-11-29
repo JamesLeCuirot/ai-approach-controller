@@ -377,10 +377,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
 
 
 def totals(rows: list[dict]) -> dict:
-    a = sum(r["arrivals"] for r in rows)
-    out = {k: sum(r[k] for r in rows) for k in ("arrivals", "landed", "separation_losses", "go_arounds",
-                                                  "gaps_inside_minimum", "pupil_instructions", "pupil_blocked")}
-    out["minutes_per_arrival"] = round(sum(r["minutes_per_arrival_all"] * r["arrivals"] for r in rows) / max(a, 1), 2)
+    a = sum(int(r["arrivals"] or 0) for r in rows)  # (a session with no arrivals has no minutes per arrival)
+    out = {k: sum(int(r[k] or 0) for r in rows) for k in ("arrivals", "landed", "separation_losses", "go_arounds",
+                                                            "gaps_inside_minimum", "pupil_instructions", "pupil_blocked")}
+    out["minutes_per_arrival"] = round(sum(float(r["minutes_per_arrival_all"] or 0) * int(r["arrivals"] or 0)
+                                           for r in rows) / max(a, 1), 2)
     return out
 
 
