@@ -341,6 +341,13 @@ def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_s
     tries, forced = _trying(standing, trouble, lambda change: {**trouble, "aircraft_minutes": 49.0})
     tries.look()
     assert not forced  # a change that saves a little time and no trouble is not worth making
+    around = {**quiet, "go_arounds": ["BBB2"]}
+    tries, forced = _trying(standing, around, lambda change: {**quiet, "left_area": ["BBB2"]})
+    tries.look()
+    assert not forced  # a go-around is not worth taking an aircraft out of the radar manoeuvring area for
+    tries, forced = _trying(standing, trouble, lambda change: {**quiet, "left_area": ["BBB2"]})
+    tries.look()
+    assert len(forced) == 1 and tries.changes[0]["gain"] == 2.0  # a loss of separation is
     close = {**quiet, "gaps": [["AAA1", "BBB2"]]}
     tries, forced = _trying(standing, close, slower_behind)
     tries.look()

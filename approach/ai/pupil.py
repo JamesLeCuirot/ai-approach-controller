@@ -886,23 +886,38 @@ TRY_MIN_GAIN = 1.0  # a change must score this much better than none (a loss of 
 
 def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float) -> dict:
     """In a forked child: fly on for horizon_s with fresh crews, the pupil flying, with ``change`` (an aircraft, a
-    kind of answer and the answer) held for hold_s; what trouble there was, and the aircraft-minutes flown."""
+    kind of answer and the answer) held for hold_s; what trouble there was, the aircraft that left the radar
+    manoeuvring area (as the scoring counts them: more than a mile outside, having been inside, and not on the
+    final or going around), and the aircraft-minutes flown."""
     from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
+    from approach.scoring import RMA_TOLERANCE_NM
 
     quick_copy(env)
-    redraw_pilots(env.session.world, seed)
+    world = env.session.world
+    redraw_pilots(world, seed)
     flight.explore = 0.0
     log = {"losses": [], "go_arounds": [], "gaps": []}
     _instrument(env, log)
     if change is not None:
         flight.force(change[0], change[1], change[2], env.session.t + hold_s)
+    rma = world.airport.rma(env.session.log.meta.get("runway"))
+    inside = {v.cs for v in world.views() if rma is not None and rma.contains(v.x, v.y)}
+    left = set()
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     t_end, minutes, done = env.session.t + horizon_s, 0.0, False
     while not done and env.session.t < t_end:
         t0 = env.session.t
         _, _, done, _, _ = env.step(keep)
-        minutes += len(env.session.world.views()) * (env.session.t - t0) / 60.0
-    return {"aircraft_minutes": minutes, **log}
+        views = world.views()
+        minutes += len(views) * (env.session.t - t0) / 60.0
+        for v in views if rma is not None else ():
+            if v.phase in ("established", "go_around"):
+                continue
+            if rma.contains(v.x, v.y):
+                inside.add(v.cs)
+            elif v.cs in inside and rma.distance_nm(v.x, v.y) > RMA_TOLERANCE_NM:
+                left.add(v.cs)
+    return {"aircraft_minutes": minutes, "left_area": sorted(left), **log}
 
 
 class Trying:
@@ -912,7 +927,9 @@ class Trying:
     ``gaps``, a landing gap inside the minimum too), small changes to what the pupil tells the aircraft involved are
     tried in copies, each with TRY_DRAWS sets of crews: a slower or faster speed, a level higher, a heading ten
     degrees to either side, or leaving what the aircraft is doing as it is. Each is held for TRY_HOLD_S, the pupil
-    answering freely again after. The one that comes out best is made, if it beats doing nothing by TRY_MIN_GAIN.
+    answering freely again after. The one that comes out best is made, if it beats doing nothing by TRY_MIN_GAIN
+    (a loss of separation costs 5; a go-around, a close landing gap or an aircraft taken out of the radar
+    manoeuvring area 3; an aircraft-minute ``time_weight``).
 
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
@@ -935,7 +952,7 @@ class Trying:
 
     def score(self, copy: dict) -> float:
         return -(5.0 * len(copy["losses"]) + 3.0 * len(copy["go_arounds"]) + 3.0 * len(copy["gaps"])
-                 + self.time_weight * copy["aircraft_minutes"])
+                 + 3.0 * len(copy.get("left_area", ())) + self.time_weight * copy["aircraft_minutes"])
 
     def alternatives(self, cs: str) -> list[tuple[str, int, int]]:
         """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer)."""
