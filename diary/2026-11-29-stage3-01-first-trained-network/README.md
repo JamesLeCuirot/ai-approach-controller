@@ -21,17 +21,17 @@ Open a replay file in a browser to watch it; it needs no server.
 
 **The 120 test sessions with the final director** (29 November):
 
-The test takes about twelve hours and was still being flown when this entry was written. After 76 of the 120 sessions (1,127 arrivals), on hours none of its settings were chosen on:
+On hours none of its settings were chosen on (1,785 arrivals):
 
-| So far | Minutes per arrival | Losses of separation | Go-arounds |
-| --- | --- | --- | --- |
-| The AI (look-ahead on the planner) | 17.1 | 1 | 0 |
-| The last test, same sessions | 17.8 | 1 | 1 |
-| The planner under it, alone | 17.3 | 46 | 12 |
-| The planner alone in the last test | 19.0 | 119 | 51 |
-| Real controllers | 18.1 | 2 | 11 |
+| | Minutes per arrival | Landed | Losses of separation | Go-arounds | Gaps inside the minimum |
+| --- | --- | --- | --- | --- | --- |
+| The AI (look-ahead on the planner), 29 November | **17.32** | 1,785 | **1** | **0** | 0 |
+| The planner under it, alone | 17.50 | 1,785 | 62 | 15 | 47 |
+| Real controllers | 17.74 | 1,776 | 4 | 14 | 0 |
+| The AI on 27 November | 18.04 | 1,785 | 5 | 4 | 0 |
+| The planner alone on 27 November | 19.28 | 1,778 | 164 | 65 | 112 |
 
-The full result goes in the [project plan](../../docs/project-plan.md) when it finishes.
+For the first time the AI is quicker than the real controllers overall (by 0.42 minutes per arrival, within chance), with fewer losses of separation (within chance) and fewer go-arounds (beyond chance). In the busiest hours it is a minute and a half per arrival quicker than them; in the quietest still 2 minutes slower, and on the easterly runway, 08R, 0.9 slower. Most of the gain is the planner's own: the AI on top now has little left to put right. The one loss of separation was two aircraft joining the final approach together, one coming down onto the other, kept apart by height alone. The test takes about twelve hours; the machine restarted half-way and it went on from the 66 sessions already flown.
 
 **Crews that come down and slow down as real ones do** (28 and 29 November). Measured from about 16,000 real arrivals: real descent rates follow the airspeed, and real crews slow down on final as hard as they need to. Both are now simulator options, off unless asked for. The planner alone is about as good where crews behave that way as in today's simulator (24 losses of separation against 20 on the 48 practice sessions, the same minutes per arrival), after one of its own rules was traced and put right. It can now bring arrivals in direct from outside the radar manoeuvring area, as real controllers do: the fifth live hour flown again was about a minute per arrival quicker with two of three sets of crews. On the 48 practice sessions the direct routes gain a quarter of a minute on 08R and nothing overall.
 
@@ -47,11 +47,12 @@ On the 48 practice sessions, flying alone (753 arrivals):
 | With recordings of the planner recovering from disturbances | 751 | 168 | 103 | 18.96 |
 | With the network's own slips as the disturbances, and cues for the stacks | 752 | 102 | 76 | 18.26 |
 | With cues for the room behind the aircraft ahead | 753 | 113 | 59 | 17.94 |
-| Speaking to one aircraft at a time, and not fidgeting | 751 | **59** | **48** | **17.86** |
+| Speaking to one aircraft at a time, and not fidgeting | 751 | **59** | 48 | 17.86 |
+| With 60 busy hours more and go-arounds for practice, a slower speed given at once | **753** | 62 | **43** | **17.62** |
 
-With few aircraft about (12 arrivals or fewer in the session) it has no losses of separation and no go-arounds, like the planner. In busy hours it still has about twice the planner's. It has only been flown on practice hours, and so far it is a copy of the planner: practice against the scores, where it can become better than its teacher, comes next.
+With few aircraft about (12 arrivals or fewer in the session) it flies nearly as the planner does: none to 2 losses of separation and no go-arounds in 90 arrivals. In busy hours it still has about twice the planner's losses. More hours of recordings have stopped helping. It has only been flown on practice hours, and so far it is a copy of the planner: practice against the scores, where it can become better than its teacher, comes next.
 
-**The busy hour of 30 May, again** (the replays above): the planner alone, and the trained network alone, on the same traffic with the same crews.
+**The busy hour of 30 May, again** (the replays above): the planner alone, and the trained network alone (the one that speaks to one aircraft at a time and does not fidget), on the same traffic with the same crews.
 
 | | Landed | Losses of separation | Go-arounds | Minutes per arrival | Instructions per arrival | Blocked by the safety check |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -70,12 +71,13 @@ On this hour the network came out a little ahead of the planner it learnt from. 
 - In a full holding stack the network gave the same level to two or three aircraft in the same 10 seconds. It could not see which levels had been given out, only where the aircraft were; and it answered for every aircraft at once, where the planner's instructions follow from one another (it releases one aircraft from a stack, then brings the next one down). It now sees the levels as given out and speaks to one aircraft at a time. On the same recordings, 82 losses of separation against 113.
 - That network fidgeted: 31 instructions an arrival where the planner gives 22, taking levels back and nudging speeds on the final. It now leaves a standing level, speed or small heading alone until it is clearly surer of the new one: 59 losses of separation and 48 go-arounds against 82 and 73, with nothing learnt afresh.
 - It had seldom been shown a go-around. The only aircraft of one quiet practice session went around and was then flown three times round a tight circuit over the runway and never landed. In the recordings it now learns from, about one aircraft in ten on the final approach is made to go around, for the planner to be seen bringing it back.
+- Then the losses of separation stopped falling, at about 60. Three more things were tried on them and none moved them: showing the network less room than there is (fewer close landing gaps, the same losses), two networks answering together (worse), and a memory of the landing time it had in mind for each aircraft (the same). About half of what is left is two aircraft turned towards the same gap: the planner has a plan it keeps to from one look to the next, and the network decides afresh every 10 seconds.
 - The machine restarted half-way through the night and stopped everything; the test picked up from the 66 sessions it had finished.
 - Several side jobs were run beside the test at first and slowed it to a crawl; from then on only one or two light ones ran beside it.
 
 ## Next
 
-- The full result of the 120 test sessions, and the decision on merging the fix for the live go-around.
-- More rounds for the network: recordings from busy hours, with go-arounds called for practice; then practice against the scores.
+- The decision on merging the fix for the live go-around, which the test was flown with.
+- For the network: practice against the scores, where it meets what its own slips cost.
 - The AI in the simulator where crews come down and slow down as real ones do, with the direct routes.
 - Shadow mode following a change of runway.
