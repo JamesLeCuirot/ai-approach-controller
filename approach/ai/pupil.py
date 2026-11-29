@@ -191,13 +191,43 @@ def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
     return out
 
 
-class Pupil(nn.Module):
-    """A row for each aircraft in, attention between the rows, and for each aircraft out: what it should be doing
-    (mode, heading, level, speed), whether to expedite, and (to help it learn) the teacher's stage for it."""
+N_CUES = 4
 
-    def __init__(self, d: int = 128, layers: int = 3, heads: int = 4):
+
+def cues(x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Four more numbers for each aircraft, worked out from the places in the rows alone (nothing of the teacher's
+    plan): its distance to go to the runway by the usual way round (along the final if it is on it; else to the end
+    of a downwind 6 NM out on its side, the base leg and an 11 NM final, or straight to the base leg from beyond it);
+    how many aircraft have less to go; and the gap in miles to go to the one ahead of it and to the one behind.
+    A controller reads the order and the gaps off the screen; without them the first copy turned aircraft in too
+    close behind one another (242 go-arounds on the 48 practice sessions, 119 with them)."""
+    along, lat, on_loc = x[..., 0] * 40.0, x[..., 1] * 40.0, x[..., 16] > 0.5
+    side = torch.where(lat >= 0, 1.0, -1.0)
+    via_d = torch.hypot(along - 14.6, lat - 6.0 * side) + 4.61 + 14.0
+    via_b = torch.hypot(along - 13.6, lat - 1.5 * side) + 14.0
+    togo = torch.where(along >= 13.6, torch.minimum(via_d, via_b), via_d)
+    togo = torch.where(on_loc, along.clamp(min=0.0), togo)
+    big = torch.full_like(togo, 1e6)
+    t = torch.where(mask, togo, big)
+    diff = t.unsqueeze(-1) - t.unsqueeze(-2)  # [.., i, j]: how much further i has to go than j
+    valid = mask.unsqueeze(-1) & mask.unsqueeze(-2)
+    ahead, behind = (diff > 0) & valid, (diff < 0) & valid
+    far = big.unsqueeze(-1).expand_as(diff)
+    out = torch.stack([togo / 50.0, ahead.sum(-1).float() / 10.0,
+                       torch.where(ahead, diff, far).amin(-1).clamp(max=20.0) / 10.0,
+                       torch.where(behind, -diff, far).amin(-1).clamp(max=20.0) / 10.0], -1)
+    return torch.where(mask.unsqueeze(-1), out, torch.zeros_like(out))
+
+
+class Pupil(nn.Module):
+    """A row for each aircraft in (and the order cues worked out from them), attention between the rows, and for
+    each aircraft out: what it should be doing (mode, heading, level, speed), whether to expedite, and (to help it
+    learn) the teacher's stage for it."""
+
+    def __init__(self, d: int = 128, layers: int = 3, heads: int = 4, with_cues: bool = True):
         super().__init__()
-        self.inp = nn.Sequential(nn.Linear(N_FEATURES, d), nn.ReLU(), nn.Linear(d, d))
+        self.with_cues = with_cues
+        self.inp = nn.Sequential(nn.Linear(N_FEATURES + (N_CUES if with_cues else 0), d), nn.ReLU(), nn.Linear(d, d))
         layer = nn.TransformerEncoderLayer(d, heads, 2 * d, dropout=0.0, batch_first=True, norm_first=True)
         self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
         self.out = nn.ModuleDict({k: nn.Linear(d, n) for k, n in HEADS})
@@ -205,6 +235,8 @@ class Pupil(nn.Module):
         self.stage = nn.Linear(d, len(STAGES))
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
+        if self.with_cues:
+            x = torch.cat([x, cues(x, mask)], -1)
         h = self.enc(self.inp(x), src_key_padding_mask=~mask)
         return {k: head(h) for k, head in self.out.items()}, self.exp(h).squeeze(-1), self.stage(h)
 
@@ -417,9 +449,8 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
     torch.set_num_threads(threads)
     torch.manual_seed(0)
     np.random.seed(0)
-    model = Pupil()
-    if start is not None:
-        model.load_state_dict(torch.load(start))
+    model = Pupil() if start is None else load_model(start)
+    model.train()
     n = len(data["x"])
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=1.5e-3 if start is None else 6e-4,
@@ -475,8 +506,10 @@ def measure(model: Pupil, d: dict) -> dict:
 
 
 def load_model(path: Path) -> Pupil:
-    model = Pupil()
-    model.load_state_dict(torch.load(path))
+    """A saved pupil, with or without the order cues (told from the width of its first layer)."""
+    state = torch.load(path)
+    model = Pupil(with_cues=state["inp.0.weight"].shape[1] > N_FEATURES)
+    model.load_state_dict(state)
     model.eval()
     return model
 

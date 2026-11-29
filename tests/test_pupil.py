@@ -102,3 +102,18 @@ def test_a_row_and_the_network():
     logits, exp, stage = P.Pupil()(x, m)
     assert {k: tuple(v.shape) for k, v in logits.items()} == {k: (2, P.N_MAX, n) for k, n in P.HEADS}
     assert tuple(exp.shape) == (2, P.N_MAX) and tuple(stage.shape) == (2, P.N_MAX, len(P.STAGES))
+
+
+def test_the_order_cues_come_from_the_places_alone():
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    for i, (along, lat, loc) in enumerate(((4.0, 0.0, 1.0), (9.0, 0.0, 1.0), (5.0, -6.0, 0.0), (30.0, 12.0, 0.0))):
+        x[0, i, 0], x[0, i, 1], x[0, i, 16], m[0, i] = along / 40.0, lat / 40.0, loc, True
+    c = P.cues(x, m)[0]
+    togo = (c[:4, 0] * 50.0).tolist()
+    assert abs(togo[0] - 4.0) < 1e-4 and abs(togo[1] - 9.0) < 1e-4  # on the final: the miles along it
+    assert abs(togo[2] - (9.6 + 4.61 + 14.0)) < 1e-3  # on the downwind: to its end, the base leg, an 11 NM final
+    assert [round(float(r) * 10) for r in c[:4, 1]] == [0, 1, 2, 3]  # how many have less to go
+    assert abs(float(c[1, 2]) * 10 - 5.0) < 1e-4 and abs(float(c[0, 3]) * 10 - 5.0) < 1e-4  # the gaps ahead and behind
+    assert float(c[0, 2]) * 10 == 20.0  # nobody ahead of the first
+    assert torch.all(c[4:] == 0)
