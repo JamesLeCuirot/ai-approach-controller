@@ -865,13 +865,19 @@ class Flight:
         return out
 
 
-def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3) -> list[dict]:
+def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3, test: bool = False) -> list[dict]:
     """Training sessions drawn as every other run draws them (approach.ai.lookahead): an hour of real traffic, where
     in it to start, and the crews. ``busy``: only hours with at least that many real arrivals (a pupil's losses are
-    in busy hours, in the holding stacks and on a full final, and a random hour seldom has either)."""
+    in busy hours, in the holding stacks and on a full final, and a random hour seldom has either). ``test``: the
+    hours kept back for testing instead (with seed 2026, the 120 test sessions every test here flies): to report
+    only, never to learn from or to choose anything on."""
     from approach.ai.env import training_hours
 
     rng, hours = random.Random(seed), training_hours(min_arrivals=busy)
+    if test:
+        from approach.ai.evaluate import test_hours
+
+        hours = test_hours()
     return [{"id": k, "hour": rng.choice(hours), "offset_s": rng.uniform(0, 3600), "pilot_seed": rng.randrange(1 << 30)}
             for k in range(first + count)][first:]
 
@@ -1123,13 +1129,15 @@ def totals(rows: list[dict]) -> dict:
     return out
 
 
-def save_flight(prefix: Path, rows: list[dict], samples: dict, share: float, noise: float = 0.0) -> None:
+def save_flight(prefix: Path, rows: list[dict], samples: dict | None, share: float, noise: float = 0.0) -> None:
+    """The scores of a flight, a row a session, and its steps to learn from (none: the scores only)."""
     prefix.parent.mkdir(parents=True, exist_ok=True)
     with open(f"{prefix}.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
         w.writeheader()
         w.writerows(rows)
-    np.savez_compressed(f"{prefix}.npz", share=share, noise=noise, **samples)
+    if samples is not None:
+        np.savez_compressed(f"{prefix}.npz", share=share, noise=noise, **samples)
 
 
 # ---- practice ------------------------------------------------------------------------------------------------
@@ -1306,6 +1314,9 @@ def main() -> None:
                    help="try before speaking (Trying): fly the copies this many at a time (0: no trying)")
     a.add_argument("--gaps", action="store_true",
                    help="with --trying: a landing gap inside the minimum is trouble to try changes for as well")
+    a.add_argument("--test", action="store_true",
+                   help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
+                        "report only: the scores are saved and the steps are not")
     a.add_argument("--out", type=Path, required=True)
     a = sub.add_parser("best", help="practising: keep the best flight of each session from several tries")
     a.add_argument("--tries", type=Path, nargs="+", required=True, help="the flights (fly --out), without .csv or .npz")
@@ -1330,13 +1341,16 @@ def main() -> None:
               "steps held out")
         fit(data, held, args.out, args.epochs, args.change_weight, args.start)
     else:
-        if args.explore and args.seed == PRACTICE_SEED:
-            raise SystemExit("the practice sessions are not learnt from: another seed to practise on")
-        rows, samples = fly(load_model(args.model), sessions_of(args.seed, args.sessions, args.first, args.busy),
+        if args.explore and (args.seed == PRACTICE_SEED or args.test):
+            raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
+        if args.test and args.share:
+            raise SystemExit("the test sessions are flown by the pupil alone")
+        rows, samples = fly(load_model(args.model),
+                            sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
                             trying_gaps=args.gaps)
-        save_flight(args.out, rows, samples, args.share)
+        save_flight(args.out, rows, None if args.test else samples, args.share)
         print("TOTAL", totals(rows))
 
 
