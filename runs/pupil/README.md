@@ -22,6 +22,7 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_07_busy_hours_go_arounds_caution1.0.csv` | Shown each gap 1.0 NM smaller | 752 | 61 | 46 | 18.07 |
 | `practice_08_practice_round_1.csv` | After one round of practice against the scores: the `practice_07` pupil learning from the best of four of its own flights of 48 training hours | 752 | 43 | 34 | 17.44 |
 | `practice_09_practice_round_2.csv` | After a second round, practised the same way from the `practice_08` pupil | 752 | 62 | 38 | 17.39 |
+| `practice_10_trying_before_speaking.csv` | The `practice_08` pupil trying before it speaks (`fly --trying 2`): its flight flown on in a copy of the simulator every 30 seconds, and small changes tried where the copy shows a loss of separation or a go-around | 752 | 2 | 8 | 17.24 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
