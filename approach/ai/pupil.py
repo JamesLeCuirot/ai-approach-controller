@@ -934,11 +934,21 @@ IDLE_HOLDING = 2  # the runway counts as idle with at least this many of the pup
 IDLE_ROOM = 3  # and no more than this many on their way in (on a heading, cleared for the approach or going around)
 
 
-def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float) -> dict:
+LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
+LATE_FT = 1000.0  # approach line or this far above the glide path
+
+
+def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float,
+              late: bool = False, close: bool = False) -> dict:
     """In a forked child: fly on for horizon_s with fresh crews, the pupil flying, with ``change`` (an aircraft, a
     kind of answer and the answer; a fourth item: how long it is held) held for hold_s; what trouble there was, the
     aircraft that left the radar manoeuvring area (as the scoring counts them: more than a mile outside, having been
-    inside, and not on the final or going around), and the aircraft-minutes flown."""
+    inside, and not on the final or going around), and the aircraft-minutes flown. ``late``: the aircraft too whose
+    approach has not come right when the copy ends (cleared, within LATE_NM of the runway, and not on the final
+    approach line or LATE_FT above the glide path): each is about to go around, just after the copy stops looking.
+    ``close``: among the close landing gaps, the pairs on the final approach that are already inside the minimum
+    when the copy ends (a change that makes the aircraft ahead land after the copy has stopped looking has not
+    opened the gap behind it)."""
     from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
     from approach.scoring import RMA_TOLERANCE_NM
 
@@ -967,14 +977,20 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
                 inside.add(v.cs)
             elif v.cs in inside and rma.distance_nm(v.x, v.y) > RMA_TOLERANCE_NM:
                 left.add(v.cs)
-    late = []
-    if change is not None and len(change) > 3 and change[1] == 1:
-        # a turn-in heading held to the end of the copy: an aircraft still cleared and not yet on the final approach
-        # line by then has not been put right, only put off (the copy without the change had it at the runway)
-        p = world.pilots.get(change[0])
-        if p is not None and p.cleared and not p.loc and change[0] not in log["go_arounds"]:
-            late.append(change[0])
-    return {"aircraft_minutes": minutes, "left_area": sorted(left), "late": late, **log}
+    unsettled = []
+    for v in world.views() if late else ():
+        p = world.pilots.get(v.cs)
+        if p is None or not p.cleared or v.along >= LATE_NM or v.cs in log["go_arounds"]:
+            continue
+        if not p.loc or v.alt_ft > world.runway.glide_path_altitude_ft(max(v.along, 0.0)) + LATE_FT:
+            unsettled.append(v.cs)
+    if close:
+        final = sorted((v for v in world.views() if v.loc and v.along > 0.0), key=lambda v: v.along)
+        for lead, behind in zip(final, final[1:]):
+            least = max(wake.RADAR_MINIMUM_NM, wake.separation_nm(lead.actype, behind.actype))
+            if behind.along - lead.along < least:
+                log["gaps"].append([lead.cs, behind.cs])
+    return {"aircraft_minutes": minutes, "left_area": sorted(left), "late": unsettled, **log}
 
 
 class Trying:
@@ -990,16 +1006,28 @@ class Trying:
 
     ``turn_ins``: an aircraft cleared for the approach and still on its way to the final approach line, which the
     copy shows going around, is tried on a heading ten or twenty degrees to either side, kept for as long as the
-    copies fly (it is on the line by then, or it is not going to be: a copy that ends with it still cleared and not
-    yet on the line counts as a go-around, since such a heading has put the go-around off, not put it right). These
-    are tried as well as the changes of speed and level, and only for an aircraft the pupil has cleared (or one on
-    such a heading already). On a storm evening with 58 kt across the
-    approach (7 December 2024, 19:00, a training hour) the pupil gave its usual turn-in heading, the wind held the
-    aircraft off the line until 5 miles out, far above the glide path, and 12 approaches of 13 arrivals' ended in a
-    go-around; ten degrees for a minute, the pupil then turning it back, was no help. Tried for any trouble such an
-    aircraft was in, a loss of separation or a close gap too, the 48 practice sessions came out with 5 losses of
-    separation against 2 (and 6 go-arounds against 8, a fifth of a minute per arrival quicker), so it is kept to
-    the go-around it was made for.
+    copies fly (it is on the line by then, or it is not going to be). These are tried as well as the changes of
+    speed and level, and only for an aircraft the pupil has cleared (or one on such a heading already). With this
+    on, an approach that has not come right when a copy ends counts as a go-around, with or without a change: an
+    aircraft still cleared within LATE_NM of the runway that is not on the final approach line, or is LATE_FT above
+    the glide path, goes around just after the copy stops looking, and a change that only puts the go-around off
+    past the end of the copy (a shallower heading, a level higher) had been coming out as having cleared it. On a
+    storm evening with 58 kt across the approach (7 December 2024, 19:00, a training hour) the pupil gave its usual
+    turn-in heading, the wind held the aircraft off the line until 5 miles out, far above the glide path, and 12
+    approaches of 13 arrivals' ended in a go-around; ten degrees for a minute, the pupil then turning it back, was
+    no help. Tried for any trouble such an aircraft was in, a loss of separation or a close gap too, the 48 practice
+    sessions came out with 5 losses of separation against 2 (and 6 go-arounds against 8, a fifth of a minute per
+    arrival quicker), so it is kept to the go-around it was made for.
+
+    ``gaps``: a landing gap inside the minimum is trouble to try changes for too. Three things go with it, each
+    from following one aircraft through practice session 19, where trying for close gaps had turned a flight with
+    no go-arounds into one with two. No faster speed is tried for an aircraft on the final approach: the copies
+    had the aircraft ahead sped up at ten miles to open the gap behind it as readily as the one behind slowed, and
+    it went around, unstable at 1,000 ft, which two copies with other crews had not shown. A slower speed given on
+    the final approach stands for as long as the copies fly: held for a minute, the pupil gave the aircraft its old
+    speed back at six miles, and it went around the same way. And a pair on the final approach already inside the
+    minimum when a copy ends counts as a close gap: slowing the aircraft ahead had been coming out as opening the
+    gap behind it, because it then landed after the copy had stopped looking.
 
     ``idle``: a look for a runway standing idle. Where at least IDLE_HOLDING of the pupil's aircraft are holding and
     no more than ``idle_room`` are on their way in (on a heading, cleared for the approach or going around), the
@@ -1046,15 +1074,19 @@ class Trying:
         for one that is to be held longer than the rest, for how long. ``going_around``: the copy showed this
         aircraft going around."""
         mode, hdg, alt, spd = self.flight.done.get(cs)
+        v = next((v for v in self.env.session.world.views() if v.cs == cs), None)
+        on_final = bool(getattr(v, "loc", False))
         out = []
-        if spd:
+        if spd and self.gaps and on_final:
+            # with close gaps as trouble, on the final approach: no faster speed, and a slower one stands for as
+            # long as the copies fly (see the class's notes)
+            out += [(cs, 3, c, self.horizon_s) for c in (spd - 1, spd - 2) if 1 <= c < N_SPD]
+        elif spd:
             out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
         if alt and alt + 1 < N_ALT:
             out.append((cs, 2, alt + 1))
-        v = (next((v for v in self.env.session.world.views() if v.cs == cs), None)
-             if going_around and self.turn_ins else None)
         tried = getattr(self.flight, "forced", {}).get(cs, {}).get(1, (0, -1e9))[1] > self.env.session.t
-        if (hdg and getattr(v, "cleared", None) is not None and not getattr(v, "loc", False)
+        if (going_around and self.turn_ins and hdg and getattr(v, "cleared", None) is not None and not on_final
                 and (mode == 6 or tried)):
             # turning in (cleared for the approach by the pupil, or on a turn-in heading tried before and still
             # held), and the copy shows it going around (see above): where two come out the same, the smaller turn
@@ -1077,7 +1109,8 @@ class Trying:
                 if pid == 0:  # the copy
                     os.close(r)
                     try:
-                        res = _try_copy(self.env, self.flight, seed, change, horizon_s, self.hold_s)
+                        res = _try_copy(self.env, self.flight, seed, change, horizon_s, self.hold_s, self.turn_ins,
+                                        self.gaps)
                     except Exception as e:  # noqa: BLE001
                         res = {"error": repr(e)}
                     with os.fdopen(w, "w") as f:

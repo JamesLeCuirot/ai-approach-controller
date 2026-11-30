@@ -326,6 +326,12 @@ def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
                                           ("AAA1", 1, 8), ("AAA1", 1, 12),  # ten degrees either side
                                           ("AAA1", 0, 1)]  # what it is doing, left as it is
     assert tries.alternatives("BBB2") == [("BBB2", 3, 2), ("BBB2", 2, 7), ("BBB2", 0, 4)]  # holding, at the slowest speed
+    tries, _ = _trying({"DDD4": [6, 7, 2, 3]}, {}, None)  # on the final approach
+    assert [c for c in tries.alternatives("DDD4") if c[1] == 3] == [("DDD4", 3, 2), ("DDD4", 3, 1), ("DDD4", 3, 4)]
+    tries.gaps = True  # with close gaps as trouble: not sped up to open the gap behind it, and a slower speed stands
+    assert [c for c in tries.alternatives("DDD4") if c[1] == 3] == [("DDD4", 3, 2, 300.0), ("DDD4", 3, 1, 300.0)]
+    assert ("AAA1", 3, 6) not in tries.alternatives("DDD4") and len(tries.alternatives("DDD4")) == 4
+    assert ("AAA1", 3, 6) in _trying({"AAA1": [1, 10, 3, 5]}, {}, None)[0].alternatives("AAA1")
 
 
 def test_an_aircraft_turning_in_is_tried_on_other_headings_kept_until_it_is_on_the_line():
@@ -362,6 +368,19 @@ def test_an_aircraft_turning_in_is_tried_on_other_headings_kept_until_it_is_on_t
     assert len([c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1 and len(c) == 4]) == 4
     tries.flight.forced = {"CCC3": {1: (30, 500.0)}}  # (no longer held)
     assert not [c for c in tries.alternatives("CCC3", going_around=True) if len(c) == 4]
+
+
+def test_an_approach_that_has_not_come_right_when_a_copy_ends_counts_as_a_go_around():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    tries, _ = _trying({}, {}, None)
+    assert tries.score({**quiet, "late": ["AAA1"]}) == tries.score({**quiet, "go_arounds": ["AAA1"]})
+    assert tries.score(quiet) - tries.score({**quiet, "late": ["AAA1"]}) == 3.0
+    # a level higher that only puts the go-around off past the end of the copy is not made
+    standing = {"AAA1": [6, 7, 2, 2], "BBB2": [1, 20, 4, 6]}
+    around = {**quiet, "go_arounds": ["AAA1"]}
+    tries, forced = _trying(standing, around, lambda change: {**quiet, "late": ["AAA1"]})
+    tries.look()
+    assert not forced
 
 
 def test_an_approach_broken_off_by_the_controller_is_counted_and_a_go_around_is_not_counted_twice():
