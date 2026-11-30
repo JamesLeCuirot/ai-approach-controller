@@ -151,6 +151,11 @@ STRAIGHT_AHEAD_S = 30.0  # ... placed ahead of a released aircraft only with thi
 STRAIGHT_REFIT_NM = 1.0  # ... its join moved for its place in the landing order only by this much or more at a time
 STRAIGHT_SHORT_S = 30.0  # ... sent round by its usual downwind if this far short of getting down by its join point
 STRAIGHT_ROUND_LAT_NM = 3.0  # ... while still this far from the final approach line
+STRAIGHT_TURN_ROOM_NM = 0.5  # ... heading for the final approach line, only with this much to spare beyond the room
+#                             its turn onto the course takes at its speed: an arrival from the north-east crossing
+#                             the line at 73 degrees, a mile from it at 250 kt, was brought straight in, flew two and
+#                             a half miles through, was turned back and met the line 1,800 ft above the glide path
+#                             (training session 9 with the look-ahead, 30 Nov 2026: a go-around and a loss of separation)
 # descent="plan": height planning for pilots who descend at real rates
 JOIN_ALT_FT = 3000  # the level given for the join (below the glide path there, which is 3,750 ft at 11 NM)
 BELOW_GLIDE_PATH_FT = 300  # plan to reach the join point this far below the glide path, to join it from below
@@ -836,6 +841,8 @@ class RulesController(Controller):
             return None
         if abs(heading_difference(v.hdg, self.runway.course_true)) > STRAIGHT_MAX_OFF_DEG:
             return None
+        if wide and not self._room_to_turn(v):
+            return None
         side = self.south if abs(v.lateral) < 0.1 else math.copysign(1.0, v.lateral)
         probe = Plan(**{**vars(p), "side": side, "stage": "downwind", "straight": True, "holding": False})
         ok = self._straight_joins(v, probe)
@@ -857,6 +864,15 @@ class RulesController(Controller):
             return None  # its slot is later than speed alone could make it: on to its stack
         probe.level = self._join_level(probe)
         return probe
+
+    def _room_to_turn(self, v) -> bool:
+        """Whether an aircraft heading for the final approach line can turn onto the runway's course before it gets
+        there: the room the turn takes at its speed (r (1 - cos d)) and STRAIGHT_TURN_ROOM_NM."""
+        off = math.radians(heading_difference(v.hdg, self.runway.course_true))
+        if v.lateral * math.sin(off) >= 0:  # (its offset grows with sin(heading - course): it is not closing on it)
+            return True
+        radius = 1.97 * (max(v.tas_kt or v.gs_kt, 120.0) / 247.0) ** 2
+        return abs(v.lateral) >= radius * (1.0 - math.cos(off)) + STRAIGHT_TURN_ROOM_NM
 
     def _straight_joins(self, v, p: Plan) -> list[float]:
         """straight_in: the joins (every half mile from the shortest) an aircraft can be brought straight in to from

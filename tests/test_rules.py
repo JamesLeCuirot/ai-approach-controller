@@ -200,6 +200,30 @@ def test_straight_in_brings_an_aircraft_on_the_final_line_straight_in():
     assert waiting.stage == "inbound"
 
 
+def test_an_aircraft_about_to_cross_the_final_approach_line_is_not_brought_straight_in():
+    """straight_reach="wide": an aircraft heading for the final approach line is brought straight in only with room
+    to turn onto the runway's course before it gets there (as TOM469P was not, a mile from the line at 73 degrees
+    to it and 290 kt over the ground, in training session 9 with the look-ahead)."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.controllers.rules import RulesController
+
+    ap = egkk.load()
+    c = RulesController(ap, "26L", straight_in=True, straight_reach="wide")
+    crs = ap.runways["26L"].course_true
+
+    def aircraft(lateral, off, tas=280.0):  # ``off``: its heading, degrees right of the runway's course
+        return SimpleNamespace(lateral=lateral, hdg=(crs + off) % 360, tas_kt=tas, gs_kt=tas)
+
+    assert not c._room_to_turn(aircraft(1.06, -73.0))  # right of the line, heading left across it: it would fly through
+    assert c._room_to_turn(aircraft(2.6, -73.0))  # the same from further off: it can turn first
+    assert c._room_to_turn(aircraft(-1.06, -73.0))  # left of the line, heading left: it is flying away from it
+    assert not c._room_to_turn(aircraft(-1.06, 73.0))  # and the mirror image of the first
+    assert c._room_to_turn(aircraft(1.06, -20.0))  # nearly along the course: a small turn takes little room
+    assert c._room_to_turn(aircraft(1.06, -73.0, tas=140.0))  # slower, the turn is tighter
+
+
 def test_straight_reach_wide_brings_in_an_arrival_from_the_approach_side_by_a_base_leg():
     """With straight_reach="wide", an arrival on the approach side of 08R about 22 NM south of the extended
     centreline (as AUR8LG from the south-west on the third live hour) is brought straight in, joining inside the RMA
