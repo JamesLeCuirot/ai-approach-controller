@@ -508,13 +508,25 @@ class Flight:
     name = "pupil"
 
     def __init__(self, model, teacher, runway: str, session, share: float, rng: random.Random, noise: float = 0.0,
-                 drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0):
+                 drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0,
+                 turn_in: str = "heading"):
         self.model, self.teacher, self.session, self.rng, self.noise = model, teacher, session, rng, noise
+        # turn_in "track" (the pupil flying, one aircraft at a time): the heading it gives an aircraft cleared for
+        # the approach is taken as the track it wants over the ground, and the heading that makes that track in the
+        # wind at the aircraft is what is said (on the 5 degree grid), as a controller allows for drift on a closing
+        # heading. What the aircraft "has been told" stays the pupil's own answer, so its picture is as it learnt it.
+        # The pupil learnt from a teacher that turned every aircraft onto the same heading whatever the wind; taught
+        # the headings the teacher gives now (the same recordings, each turn-in put as the planner's
+        # intercept="track" gives it) it flew a storm evening without a go-around where it had 12, and the 48
+        # practice sessions with 56 against 34: it had never been shown an aircraft flying a corrected heading.
+        self.turn_in = turn_in
+        self.nominal: dict[int, float] = {}  # a turn-in instruction sent this look -> the heading the pupil answered
         self.share = 1.0 if model is None or noise else share  # (disturbed flights are the teacher's)
         self.geo = geometry(runway)
         self.done, self.want = Standing(self.geo), Standing(self.geo)  # as told; as the teacher has said
         self.owner: dict[str, str] = {}
         self.forced: dict[str, dict[int, tuple[int, float]]] = {}  # Trying: cs -> kind of answer -> (answer, until)
+        self.off_stack: dict[str, float] = {}  # Trying's look for an idle runway: cs -> kept off its stack until
         self.expediting: dict[str, bool] = {}
         self.marked: dict[int, tuple] = {}  # an instruction of the teacher's this look -> what it changed in its marks
         self.undo: dict[int, tuple] = {}  # instruction sent this look -> what its aircraft had been told before
@@ -715,7 +727,12 @@ class Flight:
 
     def force(self, cs: str, kind: int, answer: int, until: float) -> None:
         """Hold one of the pupil's answers for an aircraft (``kind``: 0 what it is doing, 1 heading, 2 level,
-        3 speed) at ``answer`` until the session's time ``until``; the pupil answers freely again after."""
+        3 speed) at ``answer`` until the session's time ``until``; the pupil answers freely again after.
+        ``kind`` 4: the aircraft is kept off its stack until then: on a heading (the one the pupil thinks likeliest,
+        where it has none to give) unless the pupil has it on one or clears it for the approach itself."""
+        if kind == 4:
+            self.off_stack[cs] = until
+            return
         self.forced.setdefault(cs, {})[kind] = (answer, until)
 
     def _pick(self, logits, i: int, told: list[int]) -> list[int]:
@@ -762,10 +779,11 @@ class Flight:
                 if self.session.world.t < until:
                     want[kind] = answer
                     k["held"][i, kind] = True
-                    if kind == 0 and answer == 1 and told[i][0] != 1 and want[1] in (0, told[i][1]):
-                        # made to take it off its stack (Trying's look for an idle runway) with no heading of its
-                        # own to give: the heading it thinks likeliest
-                        want[1] = int(state["logits"]["hdg"][0, i][1:].argmax()) + 1
+            if self.session.world.t < self.off_stack.get(vs[i].cs, -1e9) and want[0] not in (1, 6):
+                want[0] = 1  # kept off its stack (Trying's look for an idle runway)
+                k["held"][i, 0] = True
+                if told[i][0] != 1 and want[1] in (0, told[i][1]):
+                    want[1] = int(state["logits"]["hdg"][0, i][1:].argmax()) + 1  # no heading of its own to give
             return want
 
         def say(i, want):
@@ -775,8 +793,22 @@ class Flight:
                 return
             after = Standing(self.geo)
             after.of[v.cs] = list(told[i])
+            closing = self.turn_in == "track" and (want[0] or told[i][0]) == 6
+            if closing and ("cleared_ils", self.geo["runway"]) in said and not any(k == "heading" for k, _ in said):
+                # cleared on a heading it already has (the pupil often turns an aircraft in and clears it at the
+                # next look): the heading again, for the wind, with the clearance
+                h = want[1] or told[i][1]
+                if h:
+                    said.insert(0, ("heading", hdg_value(h, self.geo)))
             for kind, value in said:
                 instr = Instruction(v.cs, kind, value)
+                if closing and kind == "heading":  # the heading that makes that track in the wind at the aircraft
+                    sent = hdg_value(hdg_class(self.session.world.heading_for_track(v, value), self.geo), self.geo)
+                    if (hdg_class(value, self.geo) == told[i][1]
+                            and abs((sent - v.target_hdg + 180.0) % 360.0 - 180.0) < 2.5):
+                        continue  # (it is flying that heading already)
+                    instr = Instruction(v.cs, kind, sent)
+                    self.nominal[id(instr)] = value
                 out.append(instr)
                 self.mine.add(id(instr))
                 after.apply(v.cs, kind, value)
@@ -814,7 +846,7 @@ class Flight:
             self._go_around_drill(t, views)
         told = self.teacher.decide(t, views)
         out = []
-        self.undo, self.mine, self.marked, self.noisy = {}, set(), {}, {}
+        self.undo, self.mine, self.marked, self.noisy, self.nominal = {}, set(), {}, {}, {}
         if step and views:
             vs = views[:N_MAX]
             pilots = self.session.world.pilots
@@ -866,7 +898,7 @@ class Flight:
                 if instr is not None:
                     out.append(instr)
         for instr in out:
-            self.undo[id(instr)] = self.done.apply(instr.callsign, instr.kind, instr.value)
+            self.undo[id(instr)] = self.done.apply(instr.callsign, instr.kind, self.nominal.get(id(instr), instr.value))
         self.spoken += len(self.mine)
         return out
 
@@ -897,6 +929,9 @@ TRY_MIN_GAIN = 1.0  # a change must score this much better than none (a loss of 
 IDLE_HORIZON_S = 600  # the look for an idle runway: how far its copies are flown
 IDLE_HOLD_S = 300  # and how long an aircraft taken off its stack is kept off it before the pupil answers freely
 IDLE_TOLERANCE = 0.5  # it is taken off if the copies come out no worse than this (an aircraft-minute costs 0.1)
+IDLE_EVERY_S = 90  # no second aircraft is taken off a stack by that look within this long of the last
+IDLE_HOLDING = 2  # the runway counts as idle with at least this many of the pupil's aircraft holding
+IDLE_ROOM = 3  # and no more than this many on their way in (on a heading, cleared for the approach or going around)
 
 
 def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float) -> dict:
@@ -953,15 +988,18 @@ class Trying:
     glide path, and 12 approaches of 13 arrivals' ended in a go-around; ten degrees for a minute, the pupil then
     turning it back, was no help.
 
-    ``idle``: a look for a runway standing idle. Where aircraft are holding and none of the pupil's is on a heading
-    or cleared for the approach, the lowest aircraft of each stack is tried off it (on the heading the pupil thinks
-    likeliest, kept off the stack for IDLE_HOLD_S), in copies flown IDLE_HORIZON_S; the one that comes out best is
-    taken off, if that is no worse than leaving them all. The pupil does not always start the flow again by itself:
+    ``idle``: a look for a runway standing idle. Where at least IDLE_HOLDING of the pupil's aircraft are holding and
+    no more than ``idle_room`` are on their way in (on a heading, cleared for the approach or going around), the
+    lowest aircraft of each stack is tried off it (on the heading the pupil thinks likeliest, kept off the stack for
+    IDLE_HOLD_S), in copies flown IDLE_HORIZON_S; the one that comes out best is taken off, if that is no worse
+    than leaving them all, and no other for IDLE_EVERY_S. The pupil does not always keep the flow going by itself:
     in the busiest test hour (36 arrivals) the last aircraft on the approach landed with 19 holding, and nothing more
     landed in the 40 minutes left; a training hour held up on purpose until 17 were holding ended the same way,
-    where with 9 holding the pupil started again at once. The planner always has aircraft on their way in with its
-    stacks that full, so its recordings do not show the state; and a copy flown on shows aircraft holding safely,
-    which is no trouble to try changes for.
+    where with 11 holding the pupil started again at once. The planner is hardly ever in that state: in 100 hours
+    of its own flights, with two or more aircraft holding it had four or more on their way in in 96% of steps and
+    three or more in all but 0.2% (six, typically), so its recordings do not show a queue with nothing in front of
+    it; and a copy flown on shows aircraft holding safely, which is no trouble to try changes for. The pupil
+    trying, on 48 busy training hours, was in it for three minutes in all.
 
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
@@ -969,13 +1007,15 @@ class Trying:
 
     def __init__(self, env, flight: "Flight", workers: int = 1, draws: int = TRY_DRAWS, seed: int = 0,
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
-                 time_weight: float = 0.1, gaps: bool = False, keep_looks: bool = False, idle: bool = False):
+                 time_weight: float = 0.1, gaps: bool = False, keep_looks: bool = False, idle: bool = False,
+                 idle_room: int = IDLE_ROOM):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
         self.env, self.flight, self.workers, self.draws = env, flight, workers, draws
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
         self.gaps, self.idle = gaps, idle
+        self.idle_room, self.last_release = idle_room, -1e9
         self.crews = LookAhead(known_copies=True, seed=seed)  # (only for what has been seen of each crew: know)
         self.rng = random.Random(seed)
         self.last_look = -1e9
@@ -1093,23 +1133,31 @@ class Trying:
 
 
     def _lowest_holders(self, here: set) -> list[str]:
-        """The runway standing idle: the lowest holding aircraft of each stack, lowest first; none where any of the
-        pupil's aircraft is on a heading or cleared for the approach (on its way in), or none is holding."""
+        """The runway standing idle: the lowest holding aircraft of each stack, lowest first; none where more than
+        ``idle_room`` of the pupil's aircraft are on a heading, cleared for the approach or going around (on their
+        way in), or fewer than IDLE_HOLDING are holding."""
         world, done = self.env.session.world, self.flight.done
-        lowest = {}
+        lowest, on_way, holding = {}, 0, 0
         for v in world.views():
             if v.cs not in here:
                 continue
             if done.get(v.cs)[0] in (1, 6) or v.phase in ("established", "go_around"):
-                return []
+                on_way += 1
+                continue
             fix = getattr(world.pilots.get(v.cs), "hold_fix", None)
-            if fix is not None and (fix not in lowest or v.alt_ft < lowest[fix].alt_ft):
-                lowest[fix] = v
+            if fix is not None:
+                holding += 1
+                if fix not in lowest or v.alt_ft < lowest[fix].alt_ft:
+                    lowest[fix] = v
+        if on_way > self.idle_room or holding < IDLE_HOLDING:
+            return []
         return [v.cs for v in sorted(lowest.values(), key=lambda v: v.alt_ft)]
 
     def _release(self, t: float, here: set, seeds: list[int]) -> bool:
         """The look for an idle runway (see the class): whether an aircraft was taken off its stack."""
-        cands = [(cs, 0, 1, float(IDLE_HOLD_S)) for cs in self._lowest_holders(here)]
+        if t - self.last_release < IDLE_EVERY_S:
+            return False
+        cands = [(cs, 4, 1, float(IDLE_HOLD_S)) for cs in self._lowest_holders(here)]
         if not cands:
             return False
         self.stats["idle_looks"] += 1
@@ -1127,6 +1175,7 @@ class Trying:
         if gain < -IDLE_TOLERANCE:
             return False
         self.flight.force(best[0], best[1], best[2], t + best[3])
+        self.last_release = t
         self.stats["idle_releases"] += 1
         self.changes.append({"t": round(t), "aircraft": best[0], "kind": "off its stack", "answer": 1,
                              "gain": gain, "held_s": round(best[3])})
@@ -1134,13 +1183,14 @@ class Trying:
 
 
 def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, noise: float = 0.0,
-              drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0) -> "Flight":
+              drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0,
+              turn_in: str = "heading") -> "Flight":
     """Put a pupil in charge of the session a training world has just started (approach.ai.lookahead's world, or
     shadow mode's): from here on every instruction of the session comes through the flight, and the world is stepped
     with no choices of its own (zeros)."""
     sess = env.session
     ctl = Flight(model, sess.controller, sess.log.meta.get("runway"), sess, share, rng or random.Random(0), noise,
-                 drill, steady, caution, explore)
+                 drill, steady, caution, explore, turn_in)
     sess.controller = ctl
 
     def act(action, env=env, ctl=ctl):  # the training world's step, the planner's own instructions via the flight
@@ -1160,7 +1210,7 @@ def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, 
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
-        trying_gaps: bool = False, trying_idle: bool = False) -> tuple[list[dict], dict]:
+        trying_gaps: bool = False, trying_idle: bool = False, turn_in: str = "heading") -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks."""
@@ -1174,7 +1224,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     for n, s in enumerate(sessions):
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
-        ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore)
+        ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle)
                  if trying and model is not None else None)
         done = False
@@ -1408,6 +1458,8 @@ def main() -> None:
                    help="try before speaking (Trying): fly the copies this many at a time (0: no trying)")
     a.add_argument("--gaps", action="store_true",
                    help="with --trying: a landing gap inside the minimum is trouble to try changes for as well")
+    a.add_argument("--turn-in", default="heading", choices=("heading", "track"),
+                   help="track: the heading given to an aircraft cleared for the approach allows for the wind")
     a.add_argument("--idle", action="store_true",
                    help="with --trying: look for a runway standing idle with aircraft holding, and take one off its stack")
     a.add_argument("--test", action="store_true",
@@ -1445,7 +1497,7 @@ def main() -> None:
                             sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
-                            trying_gaps=args.gaps, trying_idle=args.idle)
+                            trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         print("TOTAL", totals(rows))
 

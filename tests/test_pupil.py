@@ -312,7 +312,7 @@ def _trying(standing, base, outcome):
     tries.env, tries.flight = SimpleNamespace(session=SimpleNamespace(t=600.0, world=world)), flight
     tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
-    tries.horizon_s, tries.looks, tries.idle = 300.0, None, False
+    tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
     tries.stats, tries.changes = P.Counter(), []
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
@@ -397,13 +397,13 @@ def test_with_the_runway_idle_the_lowest_aircraft_of_a_stack_is_taken_off_it_if_
 
     tries, forced = holding()
     tries.look()
-    assert forced == [("BBB2", 0, 1, 900.0)]  # the lowest of the two stacks' lowest, kept off its stack five minutes
+    assert forced == [("BBB2", 4, 1, 900.0)]  # the lowest of the two stacks' lowest, kept off its stack five minutes
     assert tries.stats["idle_releases"] == 1 and tries.changes[0]["kind"] == "off its stack"
     tries, forced = holding()
     tries._fly = lambda jobs, horizon_s=None: [{**quiet, "losses": [["BBB2", "X"]] if c and c[0] == "BBB2" else []}
                                                for _, c in jobs]
     tries.look()
-    assert forced == [("EEE5", 0, 1, 900.0)]  # the other stack's, where taking that one off ends in a loss of separation
+    assert forced == [("EEE5", 4, 1, 900.0)]  # the other stack's, where taking that one off ends in a loss of separation
     tries, forced = holding()
     tries._fly = lambda jobs, horizon_s=None: [{**quiet, "go_arounds": ["A"] if c else []} for _, c in jobs]
     tries.look()
@@ -411,6 +411,18 @@ def test_with_the_runway_idle_the_lowest_aircraft_of_a_stack_is_taken_off_it_if_
     tries, forced = holding(on_a_heading="EEE5")
     tries.look()
     assert not forced and not tries.stats["idle_looks"]  # an aircraft is on its way in: the runway is not idle
+    tries, forced = holding(on_a_heading="EEE5")
+    tries.idle_room = 1
+    tries.look()
+    assert forced == [("BBB2", 4, 1, 900.0)]  # unless one on its way in still counts as idle
+    tries.last_look = -1e9
+    tries.look()
+    assert len(forced) == 1  # and not a second within a minute and a half of the first
+    tries, forced = holding(on_a_heading="EEE5")
+    tries.idle_room = 1
+    tries.env.session.world.pilots["AAA1"] = SimpleNamespace(hold_fix=None)  # (on its way to its stack, not yet holding)
+    tries.look()
+    assert not forced  # one aircraft holding is not a queue
 
 
 def test_recordings_from_before_answers_were_held_load_beside_those_with_them(tmp_path):
