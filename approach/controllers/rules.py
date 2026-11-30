@@ -210,6 +210,7 @@ class Plan:
     rejoin_blocked: bool = False  # ... and the turn back was blocked by the safety check
     min_join: float = 0.0  # downwind="fresh": the shortest final the look-ahead has asked for (extend_downwind)
     via: tuple | None = None  # release_turn: on its way in, the place on its way to its stack it can be turned in from
+    straight_given_up: bool = False  # brought straight in once and sent on to its stack after all: not again
 
 
 class RulesController(Controller):
@@ -958,6 +959,11 @@ class RulesController(Controller):
             # back on its way to its stack, to be turned in from there as any other arrival (with the height check)
             p.stage, p.straight, p.side, p.holding = "inbound", False, self.south, False
             p.direct_sent, p.alt_cmd, p.hdg_cmd, p.d_join = False, None, None, D_JOIN_MIN_NM
+            # Not brought straight in a second time: an arrival from the south-west handed over at 312 kt was too
+            # high for its join, was sent on to WILLO, and two minutes later, lower and slower, was brought straight
+            # in again where another aircraft was joining from its downwind: 2.5 NM and 877 ft, and it went around
+            # behind it (training session 24 with the look-ahead, 30 Nov 2026).
+            p.straight_given_up = True
             # Cleared below the stack by now, it is kept out of it (as a go-around back below it is): counted as the
             # lowest in a stack whose queue it is not at the front of, nothing left TIMBA for 40 minutes (the lowest
             # leaves first, and it was waiting its turn: training session 6).
@@ -1163,7 +1169,8 @@ class RulesController(Controller):
             line = []
             for q in released:
                 self._line_add(line, views, q, len(line))
-        for p in sorted((q for q in self.plans.values() if q.cs in views and q.stage == "inbound" and not q.holding),
+        for p in sorted((q for q in self.plans.values() if q.cs in views and q.stage == "inbound" and not q.holding
+                         and not q.straight_given_up),
                         key=lambda q: q.key):
             v = views[p.cs]
             place = None
