@@ -68,3 +68,10 @@ the second round; the hours kept aside (seed 7999, 906 arrivals) are never pract
 | Kept aside | 105 / 62 / 17.63 | 67 / 44 / 17.39 | 86 / 50 / 17.51 |
 
 `aside_busy_hours_11_learnt_from_trying_flights.csv`: the hours kept aside flown alone by the pupil of `practice_11`: 77 losses of separation, 41 go-arounds, 17.34 minutes per arrival.
+
+`test120_10_trying_before_speaking.csv`: the 120 test sessions (seed 2026, test hours; 1,785 arrivals) flown once by the
+pupil of `practice_08` trying before it speaks (`fly --test --trying 2`), to report: 1,763 landed, 21 losses of
+separation, 32 go-arounds and 99 gaps inside the minimum, at 17.54 minutes per arrival. Twenty of the 22 aircraft that
+did not land were in the busiest session (36 arrivals), where it landed 16. The planner alone on the same sessions: 1,785
+landed, 62, 15, 47, 17.50; the planner with its look-ahead: 1,785, 1, 0, 0, 17.32
+([`runs/lookahead/test120_sim5_director.csv`](../lookahead/test120_sim5_director.csv)).

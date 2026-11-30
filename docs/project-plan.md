@@ -1656,13 +1656,40 @@ Against the pupil alone that is 41 fewer losses of separation (95% range: 23 to 
 
 It is the first trained controller here that is safer than the planner it learnt from: 2 losses of separation against 29 and 8 go-arounds against 14, in the same time. It is not yet the planner with its look-ahead. It leaves 49 landing gaps inside the minimum where that leaves none (a close gap is not yet trouble it looks for, though it can be asked to), it tries fewer kinds of change, and one aircraft of the 753 was still flying when its session ended. And like the look-ahead it is search at the moment of flying: the network itself is no better than it was.
 
+**On the 120 test sessions** (1,785 arrivals), flown once on 29 and 30 November with the pupil trying before it speaks as settled on the practice sessions, to report; nothing was chosen on these hours and nothing is learnt from them ([`runs/pupil`](../runs/pupil/README.md)):
+
+| | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival | Sessions with no loss and no go-around |
+| --- | --- | --- | --- | --- | --- | --- |
+| The pupil, trying before it speaks | 1,763 | 21 | 32 | 99 | 17.54 | 88 of 120 |
+| The pupil alone (before its round of practice) | 1,780 | 172 | 99 | 115 | 17.68 | 61 |
+| The planner alone | 1,785 | 62 | 15 | 47 | 17.50 | 80 |
+| The AI of the [29 November test](#the-test-with-the-final-director-29-november): the planner with its look-ahead | 1,785 | 1 | 0 | 0 | 17.32 | 119 |
+| Real controllers | 1,776 | 4 | 14 | | 17.76 | 111 |
+
+Trying takes the pupil's losses of separation from 172 to 21 and its go-arounds from 99 to 32. Against the planner alone that is a third of the losses of separation (41 fewer; 95% range 22 to 62 fewer), but twice the go-arounds (17 more; 3 to 33) and twice the landing gaps inside the minimum, in the same time. Against the planner with its look-ahead it is behind on every count, beyond chance (20 more losses of separation, 32 more go-arounds, 99 more close gaps). The practice sessions flattered it: there it had 2 losses of separation and 8 go-arounds, but its flying settings and its round of practice were chosen and measured on those sessions, and the test has more than twice the arrivals in busy hours.
+
+It broke down in the busiest hour. Twenty of the 22 aircraft that did not land were in one session, the busiest of the 120 (36 arrivals, from 21:34 UTC on 26 October 2026; the busiest practice session has 30): the pupil landed 16, with 5 losses of separation, 643 of its instructions were blocked by the safety check, and the rest of its aircraft were still holding or flying when the session ended. The planner alone landed all 36 with 2 losses of separation in 26.7 minutes per arrival, the planner with its look-ahead with none in 23.8, the real controllers in 18.2; the pupil alone, without trying, landed 31 with 67 losses of separation. Without that one session the pupil trying landed 1,747 of 1,749, with 16 losses of separation and 32 go-arounds.
+
+By traffic (losses of separation / go-arounds / minutes per arrival):
+
+| Arrivals in the session | Sessions | Arrivals | The pupil, trying | The planner alone | The planner with its look-ahead | Real controllers (minutes) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 to 6 | 15 | 60 | 0 / 0 / 15.20 | 2 / 0 / 15.46 | 0 / 0 / 15.44 | 13.47 |
+| 7 to 12 | 20 | 205 | 1 / 3 / 16.59 | 2 / 1 / 16.77 | 0 / 0 / 16.73 | 15.88 |
+| 13 to 18 | 41 | 633 | 5 / 13 / 16.73 | 12 / 3 / 17.02 | 0 / 0 / 16.88 | 16.34 |
+| 19 or more | 40 | 887 | 15 / 16 / 18.50 | 46 / 11 / 18.14 | 1 / 0 / 17.91 | 19.51 |
+
+With 18 arrivals or fewer in the hour it is the quickest of the three simulated controllers, by a seventh to a quarter of a minute per arrival, with 6 losses of separation and 16 go-arounds in 898 arrivals; in the busy hours it loses time as well as safety. By runway it is half a minute quicker than the planner with its look-ahead on 08R (17.72 against 18.28; the real controllers 17.42), with 6 losses of separation and 8 go-arounds there, and slower on 26L (17.40 against 16.58), where the busiest hour is.
+
+So the trained network, trying before it speaks, is safer than the planner it learnt from on losses of separation and no quicker; it goes around too often, leaves close gaps, and cannot yet be trusted with the busiest hours. The controller to beat is still the planner with its look-ahead.
+
 **Close landing gaps as trouble too.** Asked to try changes for a landing gap inside the minimum as well (`--gaps`), with aircraft taken out of the radar manoeuvring area counted against a change (a fault found in the live hour below), the same pupil on the same sessions left 12 such gaps where it had left 49 (37 fewer; 95% range 18 to 58), but had 15 go-arounds where it had 8 (7 more; 1 to 14), with 1 loss of separation against 2 and the same time (17.28 minutes per arrival), looking for trouble in twice as many of its looks (553 against 279) and flying half as many copies again. A go-around is the safe answer to a gap that has gone wrong, so this may be the better trade; but by the rule kept to here (fewer losses of separation and no worse elsewhere) it is not an improvement, and it stays an option. The 120 test sessions are flown without it.
 
 **Live.** The same evening it flew a live hour this way, 20 real arrivals: all landed, no losses of separation and no go-arounds, in 16.7 minutes per arrival against the real controllers' 16.4 ([above](#the-first-trained-network-29-november), "A second live hour"). One of the five recorded live hours flown again this way went from 3 losses of separation and 2 go-arounds to 1 and none.
 
 **Learning from flights flown this way did nothing, as first tried.** The pupil flew 48 busy training hours trying before it spoke (988 arrivals: 13 losses of separation and 25 go-arounds, where alone, on 48 other busy hours, it had 129 and 63 in 941), making 400 changes after trying. What it told each aircraft in those flights was kept as the marks, a change made after trying being the mark at the step where it mattered, and the pupil learnt on from them alongside the teacher's recordings, as in the round of practice. Flown alone afterwards it was no better: 56 losses of separation and 34 go-arounds on the practice sessions against 43 and 34, and 77 and 41 on the hours kept aside against 67 and 44 (together 23 more losses, within chance: anywhere from 13 fewer to 62 more), in the same time. The lesson is a few hundred instructions among two and a half million ordinary ones, each of which counts the same. So for now the gain is in the trying itself, at the moment of flying, and the pupil kept is still the one after a round of practice.
 
-**What comes next.** The 120 test sessions with the pupil trying before it speaks. Then making the lesson count: marking which answers were changed after trying so that they weigh far more than the rest, with many more hours flown this way; and a second thing the copies give for nothing, at every look and for every aircraft, whether trouble was coming, which a network could learn to see for itself.
+**What comes next.** The busiest test hour traced, to see where it broke down (diagnosis only: nothing is tuned on the test); the go-arounds; and making the lesson count: marking which answers were changed after trying so that they weigh far more than the rest, with many more hours flown this way; and a second thing the copies give for nothing, at every look and for every aircraft, whether trouble was coming, which a network could learn to see for itself.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
