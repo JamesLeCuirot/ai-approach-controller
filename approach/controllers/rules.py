@@ -204,7 +204,8 @@ class RulesController(Controller):
                  final_room: bool = False, margin_nm: float | None = None, cancel_missed: bool = False,
                  overshoot: str = "round", expedite_rate: str = "p50", downwind: str = "kept",
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
-                 release_share: float | None = None, fill: bool = False, release_turn: float | None = None):
+                 release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
+                 intercept: str = "heading"):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -401,6 +402,13 @@ class RulesController(Controller):
         247 kt and 4,600 ft and went round, unstable at 1,000 ft. With the rule it stays on its way to its stack
         until the turn is no more than this, and its time to touchdown is by way of that place (``via``).
 
+        ``intercept``: the heading an aircraft is turned onto to meet the final approach line. "heading" (every
+        result before 30 Nov 2026): 30 degrees off the runway's course, whatever the wind. "track": the heading that
+        makes a track 30 degrees off the course in the wind at the aircraft, as a controller allows for drift. On a
+        storm evening (7 Dec 2024, 19:00, a training hour; 58 kt at 3,000 ft from the north, across the approach)
+        aircraft turned in from the south on the fixed heading closed on the line at 9 degrees, met it 5 miles out
+        and far above the glide path, and went around.
+
         ``released_order``: an aircraft released from its stack (or on its way to it) lands behind every aircraft
         already released, rather than in the order of the landing times first estimated for each (``key``). Without
         it, an aircraft that held while one with a later first estimate was released from the other stack is put
@@ -505,6 +513,9 @@ class RulesController(Controller):
         self.release_share = release_share
         self.fill = fill
         self.release_turn = release_turn
+        if intercept not in ("heading", "track"):
+            raise ValueError(f"unknown intercept: {intercept}")
+        self.intercept = intercept
         self.sequence = sequence
         self.height_by = height_by
         self.inbound_speed = inbound_speed
@@ -1461,6 +1472,10 @@ class RulesController(Controller):
                 icpt = self._intercept_heading(p)
                 if distance_xy(v.x, v.y, *pts["B"]) <= self._turn_lead_nm(v, to_b, icpt):
                     p.stage = "cleared"
+                    if self.intercept == "track":  # (the wind at the aircraft: it is at its joining level, or near)
+                        tr = math.radians(icpt)
+                        cross = v.wind_e_kt * math.cos(tr) - v.wind_n_kt * math.sin(tr)  # from the left of the track
+                        icpt = (icpt - math.degrees(math.asin(max(-0.9, min(0.9, cross / max(v.tas_kt, 100.0)))))) % 360
                     self._say(p, "heading", self._snap(icpt))
                     self._say(p, "cleared_ils", self.rwy)
                     if self.speeds == "rules":
