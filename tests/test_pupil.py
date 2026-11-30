@@ -346,6 +346,50 @@ def test_an_aircraft_turning_in_is_tried_on_other_headings_kept_until_it_is_on_t
     tries.look()
     assert forced == [("CCC3", 1, 9, 900.0)]  # held for as long as the copies fly, not for a minute
     assert tries.changes[0]["held_s"] == 300 and tries.looks[0]["made"] == ("CCC3", 1, 9, 300.0)
+    # a heading that leaves it still cleared and off the line when the copy ends has only put the go-around off
+    put_off = lambda change: {**quiet, "late": ["CCC3"]} if change[:3] == ("CCC3", 1, 9) else around  # noqa: E731
+    tries, forced = _trying(standing, around, put_off)
+    tries.turn_ins = True
+    tries.flight.owner["CCC3"] = "pupil"
+    tries.look()
+    assert not forced
+    # an aircraft on a heading whose old clearance still stands is not turning in: the usual ten degrees for a minute
+    standing["CCC3"] = [1, 30, 2, 2]
+    tries, forced = _trying(standing, {}, None)
+    tries.turn_ins = True
+    assert [c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1] == [("CCC3", 1, 28), ("CCC3", 1, 32)]
+    tries.flight.forced = {"CCC3": {1: (30, 700.0)}}  # unless that heading is a turn-in tried before and still held
+    assert len([c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1 and len(c) == 4]) == 4
+    tries.flight.forced = {"CCC3": {1: (30, 500.0)}}  # (no longer held)
+    assert not [c for c in tries.alternatives("CCC3", going_around=True) if len(c) == 4]
+
+
+def test_an_approach_broken_off_by_the_controller_is_counted_and_a_go_around_is_not_counted_twice():
+    def view(cs, along, lateral=0.5, cleared=None):
+        return SimpleNamespace(cs=cs, along=along, lateral=lateral, cleared=cleared)
+
+    events = []
+    session = SimpleNamespace(t=0.0, log=SimpleNamespace(events=events), world=SimpleNamespace(views=lambda: now))
+    count = P.BrokenOff()
+    steps = [  # AAA1 cleared, taken off the approach and flown past the runway; BBB2 past it, never cleared;
+        # CCC3 sent round by the tower as it passes; DDD4 cleared long ago, well to the side
+        (0.0, [view("AAA1", 4.0, cleared="26L"), view("BBB2", 3.0), view("CCC3", 0.5, cleared="26L"), view("DDD4", 2.0, 6.0)]),
+        (10.0, [view("AAA1", 3.5), view("BBB2", 2.0), view("CCC3", -0.1), view("DDD4", 1.0, 6.0)]),
+        (20.0, [view("AAA1", 1.0), view("BBB2", -0.5), view("CCC3", -0.6), view("DDD4", -1.0, 6.0)]),
+        (80.0, [view("AAA1", -0.5), view("BBB2", -4.0), view("CCC3", -3.0), view("DDD4", -5.0, 6.0)]),
+        (150.0, [view("AAA1", -4.0)]),
+    ]
+    for t, now in steps:
+        session.t = t
+        if t == 20.0:
+            events.append({"kind": "go_around", "cs": "CCC3"})
+        count.step(session)
+    assert count.count == 1 and count.total() == 1  # AAA1 alone
+    session.t, now = 400.0, [view("AAA1", 5.0, cleared="26L")]
+    count.step(session)
+    session.t, now = 410.0, [view("AAA1", -0.2)]
+    count.step(session)
+    assert count.count == 1 and count.total() == 2  # past it again as the session ends: counted too
 
 
 def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_show_no_trouble():

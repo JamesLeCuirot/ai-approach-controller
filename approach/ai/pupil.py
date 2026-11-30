@@ -967,7 +967,14 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
                 inside.add(v.cs)
             elif v.cs in inside and rma.distance_nm(v.x, v.y) > RMA_TOLERANCE_NM:
                 left.add(v.cs)
-    return {"aircraft_minutes": minutes, "left_area": sorted(left), **log}
+    late = []
+    if change is not None and len(change) > 3 and change[1] == 1:
+        # a turn-in heading held to the end of the copy: an aircraft still cleared and not yet on the final approach
+        # line by then has not been put right, only put off (the copy without the change had it at the runway)
+        p = world.pilots.get(change[0])
+        if p is not None and p.cleared and not p.loc and change[0] not in log["go_arounds"]:
+            late.append(change[0])
+    return {"aircraft_minutes": minutes, "left_area": sorted(left), "late": late, **log}
 
 
 class Trying:
@@ -982,13 +989,17 @@ class Trying:
     manoeuvring area 3; an aircraft-minute ``time_weight``).
 
     ``turn_ins``: an aircraft cleared for the approach and still on its way to the final approach line, which the
-    copy shows going around, is tried on a heading ten or twenty degrees to either side, kept for as long as the copies fly (it is on
-    the line by then, or it is not going to be). Tried for any trouble such an aircraft was in, a loss of separation
-    or a close gap too, the 48 practice sessions came out with 5 losses of separation against 2 (and 6 go-arounds
-    against 8, a fifth of a minute per arrival quicker), so it is kept to the go-around it was made for. On a storm evening with 58 kt across the approach (7 December 2024, 19:00, a training hour) the
-    pupil gave its usual turn-in heading, the wind held the aircraft off the line until 5 miles out, far above the
-    glide path, and 12 approaches of 13 arrivals' ended in a go-around; ten degrees for a minute, the pupil then
-    turning it back, was no help.
+    copy shows going around, is tried on a heading ten or twenty degrees to either side, kept for as long as the
+    copies fly (it is on the line by then, or it is not going to be: a copy that ends with it still cleared and not
+    yet on the line counts as a go-around, since such a heading has put the go-around off, not put it right). These
+    are tried as well as the changes of speed and level, and only for an aircraft the pupil has cleared (or one on
+    such a heading already). On a storm evening with 58 kt across the
+    approach (7 December 2024, 19:00, a training hour) the pupil gave its usual turn-in heading, the wind held the
+    aircraft off the line until 5 miles out, far above the glide path, and 12 approaches of 13 arrivals' ended in a
+    go-around; ten degrees for a minute, the pupil then turning it back, was no help. Tried for any trouble such an
+    aircraft was in, a loss of separation or a close gap too, the 48 practice sessions came out with 5 losses of
+    separation against 2 (and 6 go-arounds against 8, a fifth of a minute per arrival quicker), so it is kept to
+    the go-around it was made for.
 
     ``idle``: a look for a runway standing idle. Where at least IDLE_HOLDING of the pupil's aircraft are holding and
     no more than ``idle_room`` are on their way in (on a heading, cleared for the approach or going around), the
@@ -1026,8 +1037,9 @@ class Trying:
         self.looks: list[dict] | None = [] if keep_looks else None  # each look with trouble, for diagnosis
 
     def score(self, copy: dict) -> float:
-        return -(5.0 * len(copy["losses"]) + 3.0 * len(copy["go_arounds"]) + 3.0 * len(copy["gaps"])
-                 + 3.0 * len(copy.get("left_area", ())) + self.time_weight * copy["aircraft_minutes"])
+        return -(5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ())))
+                 + 3.0 * len(copy["gaps"]) + 3.0 * len(copy.get("left_area", ()))
+                 + self.time_weight * copy["aircraft_minutes"])
 
     def alternatives(self, cs: str, going_around: bool = False) -> list[tuple]:
         """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer), and
@@ -1041,8 +1053,11 @@ class Trying:
             out.append((cs, 2, alt + 1))
         v = (next((v for v in self.env.session.world.views() if v.cs == cs), None)
              if going_around and self.turn_ins else None)
-        if hdg and getattr(v, "cleared", None) is not None and not getattr(v, "loc", False):
-            # turning in, and the copy shows it going around (see above): where two come out the same, the smaller turn
+        tried = getattr(self.flight, "forced", {}).get(cs, {}).get(1, (0, -1e9))[1] > self.env.session.t
+        if (hdg and getattr(v, "cleared", None) is not None and not getattr(v, "loc", False)
+                and (mode == 6 or tried)):
+            # turning in (cleared for the approach by the pupil, or on a turn-in heading tried before and still
+            # held), and the copy shows it going around (see above): where two come out the same, the smaller turn
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1, self.horizon_s) for d in (-2, 2, -4, 4)]
         elif mode == 1 and hdg:
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1) for d in (-2, 2)]
@@ -1186,6 +1201,54 @@ class Trying:
         return True
 
 
+BROKEN_OFF_NM = 2.5  # an approach broken off: past the threshold within this far of the final approach line
+BROKEN_OFF_S = 300.0  # having been cleared for the approach within this long, and not gone around within it
+BROKEN_OFF_WAIT_S = 60.0  # (a go-around within this long after is the tower's, counted as that)
+
+
+class BrokenOff:
+    """Approaches broken off by the controller. An aircraft cleared for the approach and then taken off it (the
+    clearance cancelled, or climbed away before it is on the glide path) flies past the runway and comes round again
+    like one that went around, but no go-around is counted: only the tower's and the crews' are. This counts them:
+    an aircraft that has been cleared for the approach within BROKEN_OFF_S flies past the threshold, within
+    BROKEN_OFF_NM of the final approach line, without landing and without a go-around of its own (within
+    BROKEN_OFF_S before, or BROKEN_OFF_WAIT_S after). A controller who sees that an approach will not work does
+    break it off, and early is better than a go-around from short final; but it is an approach that failed, and a
+    controller that tries its instructions first can turn the go-arounds it sees coming into these."""
+
+    def __init__(self):
+        self.along: dict[str, float] = {}
+        self.cleared_t: dict[str, float] = {}
+        self.around_t: dict[str, float] = {}
+        self.pending: dict[str, float] = {}
+        self.seen, self.count = 0, 0
+
+    def step(self, session) -> None:
+        """Call after each step of the session."""
+        t, events = session.t, session.log.events
+        for e in events[self.seen:]:
+            if e.get("kind") == "go_around":
+                self.around_t[e.get("cs")] = t
+        self.seen = len(events)
+        for v in session.world.views():
+            if v.cleared is not None:
+                self.cleared_t[v.cs] = t
+            before, self.along[v.cs] = self.along.get(v.cs), v.along
+            if (before is not None and before > 0.0 >= v.along and abs(v.lateral) < BROKEN_OFF_NM
+                    and t - self.cleared_t.get(v.cs, -1e9) < BROKEN_OFF_S):
+                self.pending[v.cs] = t
+        for cs, t0 in list(self.pending.items()):
+            if self.around_t.get(cs, -1e9) > t0 - BROKEN_OFF_S:
+                del self.pending[cs]  # it went around: counted as that
+            elif t - t0 >= BROKEN_OFF_WAIT_S:
+                del self.pending[cs]
+                self.count += 1
+
+    def total(self) -> int:
+        """At the end of the session (one that flew past in its last minute is counted)."""
+        return self.count + len(self.pending)
+
+
 def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, noise: float = 0.0,
               drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0,
               turn_in: str = "heading") -> "Flight":
@@ -1233,15 +1296,17 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins)
                  if trying and model is not None else None)
-        done = False
+        done, broken = False, BrokenOff()
         while not done:
             if tries is not None:
                 tries.look()
             _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
+            broken.step(env.session)
         row = episode_row(info)
         rows.append({"session": s["id"], "runway": ctl.geo["runway"],
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
+                     "approaches_broken_off": broken.total(),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
@@ -1262,6 +1327,8 @@ def totals(rows: list[dict]) -> dict:
     a = sum(int(r["arrivals"] or 0) for r in rows)  # (a session with no arrivals has no minutes per arrival)
     out = {k: sum(int(r[k] or 0) for r in rows) for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                                             "gaps_inside_minimum", "pupil_instructions", "pupil_blocked")}
+    if rows and "approaches_broken_off" in rows[0]:
+        out["approaches_broken_off"] = sum(int(r["approaches_broken_off"] or 0) for r in rows)
     out["minutes_per_arrival"] = round(sum(float(r["minutes_per_arrival_all"] or 0) * int(r["arrivals"] or 0)
                                            for r in rows) / max(a, 1), 2)
     return out
