@@ -356,3 +356,22 @@ def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_s
     tries.gaps = True
     tries.look()
     assert forced == [("BBB2", 3, 5, 660.0)]
+
+
+def test_recordings_from_before_answers_were_held_load_beside_those_with_them(tmp_path):
+    def steps(held=None):
+        z = {"x": np.zeros((3, P.N_MAX, P.N_FEATURES), dtype=np.float32), "m": np.ones((3, P.N_MAX), dtype=bool),
+             "y": np.zeros((3, P.N_MAX, 4), dtype=np.int64), "prev": np.zeros((3, P.N_MAX, 4), dtype=np.int64),
+             "exp": np.zeros((3, P.N_MAX), dtype=np.float32), "stage": np.zeros((3, P.N_MAX), dtype=np.int64),
+             "sid": np.array([1, 1, 2]), "did": np.zeros((3, P.N_MAX, 4), dtype=np.int64)}
+        if held is not None:
+            z["held"] = held
+        return z
+
+    held = np.zeros((3, P.N_MAX, 4), dtype=bool)
+    held[1, 0, 3] = True  # a speed held for the first aircraft at the second step
+    np.savez(tmp_path / "old.npz", share=0.0, noise=0.0, **steps())
+    np.savez(tmp_path / "tried.npz", share=0.0, noise=0.0, **steps(held))
+    data, _ = P.load([tmp_path / "old.npz", tmp_path / "tried.npz"])
+    assert data["held"].shape == (6, P.N_MAX, 4) and int(data["held"].sum()) == 1 and bool(data["held"][4, 0, 3])
+    assert "did" not in data  # only what is learnt from is kept

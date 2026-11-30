@@ -761,6 +761,7 @@ class Flight:
             for kind, (answer, until) in self.forced.get(vs[i].cs, {}).items():
                 if self.session.world.t < until:
                     want[kind] = answer
+                    k["held"][i, kind] = True
             return want
 
         def say(i, want):
@@ -817,7 +818,8 @@ class Flight:
                  "y": np.zeros((N_MAX, 4), dtype=np.int64), "prev": np.zeros((N_MAX, 4), dtype=np.int64),
                  "exp": np.zeros(N_MAX, dtype=np.float32), "stage": np.zeros(N_MAX, dtype=np.int64),
                  "slot": np.full(N_MAX, -1.0, dtype=np.float32), "did": np.zeros((N_MAX, 4), dtype=np.int64),
-                 "sid": np.int32(self.sid), "own": np.zeros(N_MAX, dtype=bool)}
+                 "sid": np.int32(self.sid), "own": np.zeros(N_MAX, dtype=bool),
+                 "held": np.zeros((N_MAX, 4), dtype=bool)}  # held: answers held for it after trying (Trying)
             for i, v in enumerate(vs):
                 k["own"][i] = self.owned_by(v.cs) == "pupil"
                 self.done.seen(v.cs, v.phase)
@@ -1169,6 +1171,9 @@ def best_of(tries: list[Path], out: Path, log=print) -> dict:
 
 
 # ---- learning ------------------------------------------------------------------------------------------------
+KEPT = ("x", "m", "y", "prev", "exp", "stage", "slot", "sid", "held")  # what is learnt from, of a recording
+
+
 def load(paths: list[Path]) -> tuple[dict, dict]:
     """Steps to learn from and steps held out to measure on: every tenth session the teacher flew alone and
     undisturbed."""
@@ -1177,6 +1182,8 @@ def load(paths: list[Path]) -> tuple[dict, dict]:
         z = dict(np.load(p))
         share, noise = float(z.pop("share", 0.0)), float(z.pop("noise", 0.0))
         z.setdefault("slot", np.full(z["m"].shape, -1.0, dtype=np.float32))
+        z.setdefault("held", np.zeros((*z["m"].shape, 4), dtype=bool))  # (recordings from before answers were held)
+        z = {k: v for k, v in z.items() if k in KEPT}
         out = (z["sid"] % 10 == 0) if share >= 1.0 and not noise else np.zeros(len(z["sid"]), dtype=bool)
         train.append({k: v[~out] for k, v in z.items()})
         if out.any():
@@ -1186,11 +1193,13 @@ def load(paths: list[Path]) -> tuple[dict, dict]:
 
 
 def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: float = 10.0, start: Path | None = None,
-        threads: int = 2, log=print) -> Pupil:
+        threads: int = 2, log=print, held_weight: float = 1.0) -> Pupil:
     """Teach the pupil the marks: for each aircraft at each step, what it should be doing after it. The steps where
     that changes (an instruction is due) count ``change_weight`` times: they are few, and they are the ones that
-    matter. A pupil that speaks to one aircraft at a time learns each answer from the picture as it stands when its
-    turn comes (in_turn)."""
+    matter. An answer that was held for the aircraft after trying (flights flown with Trying) counts
+    ``held_weight`` times on top of that, for as long as it was held: those are the instructions the trying found
+    to matter, a few hundred among millions. A pupil that speaks to one aircraft at a time learns each answer from
+    the picture as it stands when its turn comes (in_turn)."""
     torch.set_num_threads(threads)
     torch.manual_seed(0)
     np.random.seed(0)
@@ -1215,7 +1224,10 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
         for i, (k, _) in enumerate(HEADS):
             sel = m_mode if k == "mode" else m
             if sel.any():
-                w = (1.0 + (change_weight - 1.0) * (y[..., i] != prev[..., i]).float())[sel]
+                w = 1.0 + (change_weight - 1.0) * (y[..., i] != prev[..., i]).float()
+                if held_weight != 1.0 and "held" in d:
+                    w = w * (1.0 + (held_weight - 1.0) * T(d["held"][idx])[..., i].float())
+                w = w[sel]
                 loss = nn.functional.cross_entropy(logits[k][sel], y[..., i][sel], reduction="none")
                 total = total + (loss * w).sum() / w.sum()
         if not m.any():
@@ -1295,6 +1307,8 @@ def main() -> None:
     a.add_argument("--start", type=Path, default=None, help="a pupil to go on from")
     a.add_argument("--epochs", type=int, default=12)
     a.add_argument("--change-weight", type=float, default=10.0)
+    a.add_argument("--held-weight", type=float, default=1.0,
+                   help="how many times an answer held after trying counts (flights flown with fly --trying)")
     a = sub.add_parser("fly", help="the pupil flies, the teacher marking every step")
     a.add_argument("--model", type=Path, required=True)
     a.add_argument("--sessions", type=int, default=48)
@@ -1339,7 +1353,7 @@ def main() -> None:
         data, held = load(args.data)
         print(len(data["x"]), "steps,", int(data["m"].sum()), "aircraft-steps to learn from;", len(held.get("x", [])),
               "steps held out")
-        fit(data, held, args.out, args.epochs, args.change_weight, args.start)
+        fit(data, held, args.out, args.epochs, args.change_weight, args.start, held_weight=args.held_weight)
     else:
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
