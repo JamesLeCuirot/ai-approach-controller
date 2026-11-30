@@ -25,6 +25,7 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_10_trying_before_speaking.csv` | The `practice_08` pupil trying before it speaks (`fly --trying 2`): its flight flown on in a copy of the simulator every 30 seconds, and small changes tried where the copy shows a loss of separation or a go-around | 752 | 2 | 8 | 17.24 |
 | `practice_12_trying_close_gaps_too.csv` | The `practice_08` pupil trying before it speaks, with a landing gap inside the minimum as trouble too (`fly --trying 2 --gaps`), and aircraft taken out of the radar manoeuvring area counted against a change: 12 gaps inside the minimum against 49, 15 go-arounds against 8 | 752 | 1 | 15 | 17.28 |
 | `practice_11_learnt_from_trying_flights.csv` | The `practice_08` pupil after learning on from 48 busy training hours it flew trying before it spoke, flown alone again: no better | 751 | 56 | 34 | 17.41 |
+| `practice_13_tried_answers_counting_100_times.csv` | The `practice_08` pupil after learning on from 48 more busy training hours it flew trying before it spoke, the answers changed after trying counting 100 times as much as the rest (`fit --held-weight 100`), flown alone again: no better beyond chance | 753 | 46 | 27 | 17.27 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
@@ -68,6 +69,8 @@ the second round; the hours kept aside (seed 7999, 906 arrivals) are never pract
 | Kept aside | 105 / 62 / 17.63 | 67 / 44 / 17.39 | 86 / 50 / 17.51 |
 
 `aside_busy_hours_11_learnt_from_trying_flights.csv`: the hours kept aside flown alone by the pupil of `practice_11`: 77 losses of separation, 41 go-arounds, 17.34 minutes per arrival.
+
+`aside_busy_hours_13_tried_answers_counting_100_times.csv`: the hours kept aside flown alone by the pupil of `practice_13`: 905 of 906 landed, 66 losses of separation, 39 go-arounds, 17.27 minutes per arrival.
 
 `test120_10_trying_before_speaking.csv`: the 120 test sessions (seed 2026, test hours; 1,785 arrivals) flown once by the
 pupil of `practice_08` trying before it speaks (`fly --test --trying 2`), to report: 1,763 landed, 21 losses of
