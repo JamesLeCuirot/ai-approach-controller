@@ -1004,6 +1004,14 @@ class Trying:
     (a loss of separation costs 5; a go-around, a close landing gap or an aircraft taken out of the radar
     manoeuvring area 3; an aircraft-minute ``time_weight``).
 
+    ``turn_ins``, ``gaps`` and ``idle`` (below) are on unless turned off, since 30 November. On the 48 practice
+    sessions, with all three, the pupil left 7 landing gaps inside the minimum against 49 and had 4 go-arounds
+    against 8, with 4 losses of separation against 2 (within chance) and its busiest session five and a half
+    minutes per arrival slower; a storm evening went from 12 go-arounds in 13 arrivals to none, and a stalled
+    queue from 5 of 26 landed to 24. Not the fewer losses of separation a change here usually needs: switched on
+    by the user's decision, for what it does to close gaps and to the two breakdowns. With all three off, trying
+    is as the 120 test sessions and the live hours of 29 and 30 November flew it.
+
     ``turn_ins``: an aircraft cleared for the approach and still on its way to the final approach line, which the
     copy shows going around, is tried on a heading ten or twenty degrees to either side, kept for as long as the
     copies fly (it is on the line by then, or it is not going to be). These are tried as well as the changes of
@@ -1048,8 +1056,8 @@ class Trying:
 
     def __init__(self, env, flight: "Flight", workers: int = 1, draws: int = TRY_DRAWS, seed: int = 0,
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
-                 time_weight: float = 0.1, gaps: bool = False, keep_looks: bool = False, idle: bool = False,
-                 idle_room: int = IDLE_ROOM, turn_ins: bool = False):
+                 time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
+                 idle_room: int = IDLE_ROOM, turn_ins: bool = True):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1310,8 +1318,8 @@ def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, 
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
-        trying_gaps: bool = False, trying_idle: bool = False, turn_in: str = "heading",
-        trying_turn_ins: bool = False) -> tuple[list[dict], dict]:
+        trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
+        trying_turn_ins: bool = True) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks."""
@@ -1562,13 +1570,15 @@ def main() -> None:
     a.add_argument("--try", dest="attempt", type=int, default=0, help="practising: which go at these sessions this is")
     a.add_argument("--trying", type=int, default=0,
                    help="try before speaking (Trying): fly the copies this many at a time (0: no trying)")
-    a.add_argument("--gaps", action="store_true",
-                   help="with --trying: a landing gap inside the minimum is trouble to try changes for as well")
+    a.add_argument("--gaps", action=argparse.BooleanOptionalAction, default=True,
+                   help="with --trying: a landing gap inside the minimum is trouble to try changes for as well "
+                        "(--no-gaps, --no-turn-ins and --no-idle together: trying as the test of 29 November "
+                        "flew it)")
     a.add_argument("--turn-in", default="heading", choices=("heading", "track"),
                    help="track: the heading given to an aircraft cleared for the approach allows for the wind")
-    a.add_argument("--turn-ins", action="store_true",
+    a.add_argument("--turn-ins", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: for an aircraft turning in that a copy shows going around, try other headings")
-    a.add_argument("--idle", action="store_true",
+    a.add_argument("--idle", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: look for a runway standing idle with aircraft holding, and take one off its stack")
     a.add_argument("--test", action="store_true",
                    help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
