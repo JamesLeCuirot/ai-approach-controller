@@ -3,8 +3,8 @@
 Each file is the planner flying training sessions with no look-ahead, one row a session, scored as every controller
 is. The story of each is in the [project plan](../../docs/project-plan.md).
 
-`release96.csv`: where an aircraft may be taken off its stack, on 96 training sessions (the plan's section on
-leaving the stacks, 18 November).
+`release96.csv`: where an aircraft may be released from its stack, inside the radar manoeuvring area only or from
+outside it (the planner's `release_where`), on 96 training sessions (seed 2027, 1,614 arrivals).
 
 `turn_in_*.csv` (30 November): the heading an aircraft is turned onto to meet the final approach line, fixed at 30
 degrees off the runway's course (`intercept="heading"`) or allowing for the wind (`intercept="track"`), like for
