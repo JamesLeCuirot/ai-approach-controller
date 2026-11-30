@@ -305,13 +305,16 @@ def _trying(standing, base, outcome):
     forced = []
     flight = SimpleNamespace(owner={"AAA1": "pupil", "BBB2": "pupil"}, done=SimpleNamespace(get=standing.get),
                              force=lambda cs, kind, answer, until: forced.append((cs, kind, answer, until)))
-    world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1"), SimpleNamespace(cs="BBB2")])
+    world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1"), SimpleNamespace(cs="BBB2"),
+                                           SimpleNamespace(cs="CCC3", cleared="26L", loc=False),
+                                           SimpleNamespace(cs="DDD4", cleared="26L", loc=True)])
     tries = object.__new__(P.Trying)
     tries.env, tries.flight = SimpleNamespace(session=SimpleNamespace(t=600.0, world=world)), flight
     tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
+    tries.horizon_s, tries.looks, tries.idle = 300.0, None, False
     tries.stats, tries.changes = P.Counter(), []
-    tries._fly = lambda jobs: [dict(base if change is None else outcome(change)) for _, change in jobs]
+    tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
 
 
@@ -322,6 +325,22 @@ def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
                                           ("AAA1", 1, 8), ("AAA1", 1, 12),  # ten degrees either side
                                           ("AAA1", 0, 1)]  # what it is doing, left as it is
     assert tries.alternatives("BBB2") == [("BBB2", 3, 2), ("BBB2", 2, 7), ("BBB2", 0, 4)]  # holding, at the slowest speed
+
+
+def test_an_aircraft_turning_in_is_tried_on_other_headings_kept_until_it_is_on_the_line():
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6], "CCC3": [6, 7, 2, 2], "DDD4": [6, 7, 2, 2]}
+    tries, forced = _trying(standing, {}, None)
+    turns = [c for c in tries.alternatives("CCC3") if c[1] == 1]  # cleared for the approach, not yet on the line
+    assert turns == [("CCC3", 1, 5, 300.0), ("CCC3", 1, 9, 300.0), ("CCC3", 1, 3, 300.0), ("CCC3", 1, 11, 300.0)]
+    assert not [c for c in tries.alternatives("DDD4") if c[1] == 1]  # on the line: a heading would do nothing
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    around = {**quiet, "go_arounds": ["CCC3"]}
+    tries, forced = _trying(standing, around, lambda change: quiet if change[:3] == ("CCC3", 1, 9) else around)
+    tries.flight.owner["CCC3"] = "pupil"
+    tries.looks = []
+    tries.look()
+    assert forced == [("CCC3", 1, 9, 900.0)]  # held for as long as the copies fly, not for a minute
+    assert tries.changes[0]["held_s"] == 300 and tries.looks[0]["made"] == ("CCC3", 1, 9, 300.0)
 
 
 def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_show_no_trouble():
@@ -356,6 +375,42 @@ def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_s
     tries.gaps = True
     tries.look()
     assert forced == [("BBB2", 3, 5, 660.0)]
+
+
+def test_with_the_runway_idle_the_lowest_aircraft_of_a_stack_is_taken_off_it_if_that_is_no_worse():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    standing = {"AAA1": [4, 0, 7, 3], "BBB2": [4, 0, 6, 3], "EEE5": [5, 0, 6, 3]}
+
+    def holding(on_a_heading=None):
+        tries, forced = _trying(standing, quiet, lambda change: quiet)
+        tries.idle = True
+        tries.flight.owner["EEE5"] = "pupil"
+        if on_a_heading:
+            tries.flight.done = SimpleNamespace(get={**standing, on_a_heading: [1, 30, 5, 3]}.get)
+        world = tries.env.session.world
+        world.views = lambda: [SimpleNamespace(cs="AAA1", alt_ft=8000.0, phase="holding"),
+                               SimpleNamespace(cs="BBB2", alt_ft=7000.0, phase="holding"),
+                               SimpleNamespace(cs="EEE5", alt_ft=7100.0, phase="holding")]
+        world.pilots = {"AAA1": SimpleNamespace(hold_fix="WILLO"), "BBB2": SimpleNamespace(hold_fix="WILLO"),
+                        "EEE5": SimpleNamespace(hold_fix="TIMBA")}
+        return tries, forced
+
+    tries, forced = holding()
+    tries.look()
+    assert forced == [("BBB2", 0, 1, 900.0)]  # the lowest of the two stacks' lowest, kept off its stack five minutes
+    assert tries.stats["idle_releases"] == 1 and tries.changes[0]["kind"] == "off its stack"
+    tries, forced = holding()
+    tries._fly = lambda jobs, horizon_s=None: [{**quiet, "losses": [["BBB2", "X"]] if c and c[0] == "BBB2" else []}
+                                               for _, c in jobs]
+    tries.look()
+    assert forced == [("EEE5", 0, 1, 900.0)]  # the other stack's, where taking that one off ends in a loss of separation
+    tries, forced = holding()
+    tries._fly = lambda jobs, horizon_s=None: [{**quiet, "go_arounds": ["A"] if c else []} for _, c in jobs]
+    tries.look()
+    assert not forced and tries.stats["idle_looks"] == 1  # neither, where both come out worse than leaving them
+    tries, forced = holding(on_a_heading="EEE5")
+    tries.look()
+    assert not forced and not tries.stats["idle_looks"]  # an aircraft is on its way in: the runway is not idle
 
 
 def test_recordings_from_before_answers_were_held_load_beside_those_with_them(tmp_path):

@@ -762,6 +762,10 @@ class Flight:
                 if self.session.world.t < until:
                     want[kind] = answer
                     k["held"][i, kind] = True
+                    if kind == 0 and answer == 1 and told[i][0] != 1 and want[1] in (0, told[i][1]):
+                        # made to take it off its stack (Trying's look for an idle runway) with no heading of its
+                        # own to give: the heading it thinks likeliest
+                        want[1] = int(state["logits"]["hdg"][0, i][1:].argmax()) + 1
             return want
 
         def say(i, want):
@@ -890,13 +894,16 @@ TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
 TRY_MIN_GAIN = 1.0  # a change must score this much better than none (a loss of separation costs 5)
+IDLE_HORIZON_S = 600  # the look for an idle runway: how far its copies are flown
+IDLE_HOLD_S = 300  # and how long an aircraft taken off its stack is kept off it before the pupil answers freely
+IDLE_TOLERANCE = 0.5  # it is taken off if the copies come out no worse than this (an aircraft-minute costs 0.1)
 
 
 def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float) -> dict:
     """In a forked child: fly on for horizon_s with fresh crews, the pupil flying, with ``change`` (an aircraft, a
-    kind of answer and the answer) held for hold_s; what trouble there was, the aircraft that left the radar
-    manoeuvring area (as the scoring counts them: more than a mile outside, having been inside, and not on the
-    final or going around), and the aircraft-minutes flown."""
+    kind of answer and the answer; a fourth item: how long it is held) held for hold_s; what trouble there was, the
+    aircraft that left the radar manoeuvring area (as the scoring counts them: more than a mile outside, having been
+    inside, and not on the final or going around), and the aircraft-minutes flown."""
     from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
     from approach.scoring import RMA_TOLERANCE_NM
 
@@ -907,7 +914,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     log = {"losses": [], "go_arounds": [], "gaps": []}
     _instrument(env, log)
     if change is not None:
-        flight.force(change[0], change[1], change[2], env.session.t + hold_s)
+        flight.force(change[0], change[1], change[2], env.session.t + (change[3] if len(change) > 3 else hold_s))
     rma = world.airport.rma(env.session.log.meta.get("runway"))
     inside = {v.cs for v in world.views() if rma is not None and rma.contains(v.x, v.y)}
     left = set()
@@ -939,45 +946,69 @@ class Trying:
     (a loss of separation costs 5; a go-around, a close landing gap or an aircraft taken out of the radar
     manoeuvring area 3; an aircraft-minute ``time_weight``).
 
+    An aircraft cleared for the approach and still on its way to the final approach line is tried on a heading ten
+    or twenty degrees to either side, kept for as long as the copies fly (it is on the line by then, or it is not
+    going to be). On a storm evening with 58 kt across the approach (7 December 2024, 19:00, a training hour) the
+    pupil gave its usual turn-in heading, the wind held the aircraft off the line until 5 miles out, far above the
+    glide path, and 12 approaches of 13 arrivals' ended in a go-around; ten degrees for a minute, the pupil then
+    turning it back, was no help.
+
+    ``idle``: a look for a runway standing idle. Where aircraft are holding and none of the pupil's is on a heading
+    or cleared for the approach, the lowest aircraft of each stack is tried off it (on the heading the pupil thinks
+    likeliest, kept off the stack for IDLE_HOLD_S), in copies flown IDLE_HORIZON_S; the one that comes out best is
+    taken off, if that is no worse than leaving them all. The pupil does not always start the flow again by itself:
+    in the busiest test hour (36 arrivals) the last aircraft on the approach landed with 19 holding, and nothing more
+    landed in the 40 minutes left; a training hour held up on purpose until 17 were holding ended the same way,
+    where with 9 holding the pupil started again at once. The planner always has aircraft on their way in with its
+    stacks that full, so its recordings do not show the state; and a copy flown on shows aircraft holding safely,
+    which is no trouble to try changes for.
+
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
     found by trying, where practice by whole flights (fly --explore) can only say which flight came out best."""
 
     def __init__(self, env, flight: "Flight", workers: int = 1, draws: int = TRY_DRAWS, seed: int = 0,
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
-                 time_weight: float = 0.1, gaps: bool = False):
+                 time_weight: float = 0.1, gaps: bool = False, keep_looks: bool = False, idle: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
         self.env, self.flight, self.workers, self.draws = env, flight, workers, draws
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
-        self.gaps = gaps
+        self.gaps, self.idle = gaps, idle
         self.crews = LookAhead(known_copies=True, seed=seed)  # (only for what has been seen of each crew: know)
         self.rng = random.Random(seed)
         self.last_look = -1e9
         self.stats: Counter = Counter()
         self.changes: list[dict] = []
+        self.looks: list[dict] | None = [] if keep_looks else None  # each look with trouble, for diagnosis
 
     def score(self, copy: dict) -> float:
         return -(5.0 * len(copy["losses"]) + 3.0 * len(copy["go_arounds"]) + 3.0 * len(copy["gaps"])
                  + 3.0 * len(copy.get("left_area", ())) + self.time_weight * copy["aircraft_minutes"])
 
-    def alternatives(self, cs: str) -> list[tuple[str, int, int]]:
-        """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer)."""
+    def alternatives(self, cs: str) -> list[tuple]:
+        """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer), and
+        for one that is to be held longer than the rest, for how long."""
         mode, hdg, alt, spd = self.flight.done.get(cs)
         out = []
         if spd:
             out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
         if alt and alt + 1 < N_ALT:
             out.append((cs, 2, alt + 1))
-        if mode == 1 and hdg:
+        v = next((v for v in self.env.session.world.views() if v.cs == cs), None)
+        if hdg and getattr(v, "cleared", None) is not None and not getattr(v, "loc", False):
+            # turning in (see above): where two come out the same, the smaller turn
+            out += [(cs, 1, (hdg - 1 + d) % 72 + 1, self.horizon_s) for d in (-2, 2, -4, 4)]
+        elif mode == 1 and hdg:
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1) for d in (-2, 2)]
         if mode:
             out.append((cs, 0, mode))  # whatever the pupil would have it do next, not yet
         return out
 
-    def _fly(self, jobs: list[tuple[int, tuple | None]]) -> list[dict]:
+    def _fly(self, jobs: list[tuple[int, tuple | None]], horizon_s: float | None = None) -> list[dict]:
         """Each (crews, change) flown on in its own forked copy, ``workers`` at a time."""
+        horizon_s = self.horizon_s if horizon_s is None else horizon_s
         out, running, queue = [None] * len(jobs), {}, list(enumerate(jobs))
         while queue or running:
             while queue and len(running) < self.workers:
@@ -987,7 +1018,7 @@ class Trying:
                 if pid == 0:  # the copy
                     os.close(r)
                     try:
-                        res = _try_copy(self.env, self.flight, seed, change, self.horizon_s, self.hold_s)
+                        res = _try_copy(self.env, self.flight, seed, change, horizon_s, self.hold_s)
                     except Exception as e:  # noqa: BLE001
                         res = {"error": repr(e)}
                     with os.fdopen(w, "w") as f:
@@ -1016,6 +1047,8 @@ class Trying:
             return
         self.crews.know(world)
         seeds = [self.rng.randrange(1 << 30) for _ in range(self.draws)]
+        if self.idle and self._release(t, here, seeds):
+            return
         base = self._fly([(seeds[0], None)])  # the first copy: is there trouble ahead at all?
         self.stats["looks"] += 1
         if "error" in base[0]:
@@ -1038,20 +1071,66 @@ class Trying:
             self.stats["errors"] += 1
             return
         base_score = float(np.mean([self.score(b) for b in base]))
-        best, best_gain = None, None
+        best, best_gain, gains = None, None, []
         for k, cand in enumerate(cands):
             mine = res[k * len(seeds):(k + 1) * len(seeds)]
             if any("error" in r for r in mine):
                 continue
             gain = float(np.mean([self.score(r) for r in mine])) - base_score
+            gains.append((cand, round(gain, 2)))
             if gain >= self.min_gain and (best_gain is None or gain > best_gain):
                 best, best_gain = cand, gain
+        if self.looks is not None:
+            self.looks.append({"t": round(t), "involved": sorted(involved), "made": best, "tried": gains,
+                               "ahead": [{k: b[k] for k in ("losses", "go_arounds", "gaps")} for b in base]})
         if best is None:
             return
-        flight.force(best[0], best[1], best[2], t + self.hold_s)
+        hold = best[3] if len(best) > 3 else self.hold_s
+        flight.force(best[0], best[1], best[2], t + hold)
         self.stats["changes"] += 1
         self.changes.append({"t": round(t), "aircraft": best[0], "kind": HEADS[best[1]][0], "answer": best[2],
-                             "gain": round(best_gain, 2)})
+                             "gain": round(best_gain, 2), **({"held_s": round(hold)} if len(best) > 3 else {})})
+
+
+    def _lowest_holders(self, here: set) -> list[str]:
+        """The runway standing idle: the lowest holding aircraft of each stack, lowest first; none where any of the
+        pupil's aircraft is on a heading or cleared for the approach (on its way in), or none is holding."""
+        world, done = self.env.session.world, self.flight.done
+        lowest = {}
+        for v in world.views():
+            if v.cs not in here:
+                continue
+            if done.get(v.cs)[0] in (1, 6) or v.phase in ("established", "go_around"):
+                return []
+            fix = getattr(world.pilots.get(v.cs), "hold_fix", None)
+            if fix is not None and (fix not in lowest or v.alt_ft < lowest[fix].alt_ft):
+                lowest[fix] = v
+        return [v.cs for v in sorted(lowest.values(), key=lambda v: v.alt_ft)]
+
+    def _release(self, t: float, here: set, seeds: list[int]) -> bool:
+        """The look for an idle runway (see the class): whether an aircraft was taken off its stack."""
+        cands = [(cs, 0, 1, float(IDLE_HOLD_S)) for cs in self._lowest_holders(here)]
+        if not cands:
+            return False
+        self.stats["idle_looks"] += 1
+        res = self._fly([(s, None) for s in seeds] + [(s, c) for c in cands for s in seeds], IDLE_HORIZON_S)
+        if any("error" in r for r in res):
+            self.stats["errors"] += 1
+            return False
+        n = len(seeds)
+        base_score = float(np.mean([self.score(r) for r in res[:n]]))
+        gains = [(c, round(float(np.mean([self.score(r) for r in res[(k + 1) * n:(k + 2) * n]])) - base_score, 2))
+                 for k, c in enumerate(cands)]
+        best, gain = max(gains, key=lambda g: g[1])  # (the lowest of them where they come out the same)
+        if self.looks is not None:
+            self.looks.append({"t": round(t), "idle": True, "tried": gains, "made": best if gain >= -IDLE_TOLERANCE else None})
+        if gain < -IDLE_TOLERANCE:
+            return False
+        self.flight.force(best[0], best[1], best[2], t + best[3])
+        self.stats["idle_releases"] += 1
+        self.changes.append({"t": round(t), "aircraft": best[0], "kind": "off its stack", "answer": 1,
+                             "gain": gain, "held_s": round(best[3])})
+        return True
 
 
 def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, noise: float = 0.0,
@@ -1081,7 +1160,7 @@ def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, 
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
-        trying_gaps: bool = False) -> tuple[list[dict], dict]:
+        trying_gaps: bool = False, trying_idle: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks."""
@@ -1096,7 +1175,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore)
-        tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps)
+        tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle)
                  if trying and model is not None else None)
         done = False
         while not done:
@@ -1111,7 +1190,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
                      **({"looks": tries.stats["looks"], "looks_with_trouble": tries.stats["looks_with_trouble"],
-                         "changes_tried_and_made": tries.stats["changes"], "copies": tries.stats["copies"]}
+                         "changes_tried_and_made": tries.stats["changes"], "copies": tries.stats["copies"],
+                         **({"taken_off_stacks": tries.stats["idle_releases"]} if tries.idle else {})}
                         if tries is not None else {})})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
@@ -1328,6 +1408,8 @@ def main() -> None:
                    help="try before speaking (Trying): fly the copies this many at a time (0: no trying)")
     a.add_argument("--gaps", action="store_true",
                    help="with --trying: a landing gap inside the minimum is trouble to try changes for as well")
+    a.add_argument("--idle", action="store_true",
+                   help="with --trying: look for a runway standing idle with aircraft holding, and take one off its stack")
     a.add_argument("--test", action="store_true",
                    help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
                         "report only: the scores are saved and the steps are not")
@@ -1363,7 +1445,7 @@ def main() -> None:
                             sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
-                            trying_gaps=args.gaps)
+                            trying_gaps=args.gaps, trying_idle=args.idle)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         print("TOTAL", totals(rows))
 
