@@ -981,9 +981,11 @@ class Trying:
     (a loss of separation costs 5; a go-around, a close landing gap or an aircraft taken out of the radar
     manoeuvring area 3; an aircraft-minute ``time_weight``).
 
-    An aircraft cleared for the approach and still on its way to the final approach line is tried on a heading ten
-    or twenty degrees to either side, kept for as long as the copies fly (it is on the line by then, or it is not
-    going to be). On a storm evening with 58 kt across the approach (7 December 2024, 19:00, a training hour) the
+    An aircraft cleared for the approach and still on its way to the final approach line, which the copy shows going
+    around, is tried on a heading ten or twenty degrees to either side, kept for as long as the copies fly (it is on
+    the line by then, or it is not going to be). Tried for any trouble such an aircraft was in, a loss of separation
+    or a close gap too, the 48 practice sessions came out with 5 losses of separation against 2 (and 6 go-arounds
+    against 8, a fifth of a minute per arrival quicker), so it is kept to the go-around it was made for. On a storm evening with 58 kt across the approach (7 December 2024, 19:00, a training hour) the
     pupil gave its usual turn-in heading, the wind held the aircraft off the line until 5 miles out, far above the
     glide path, and 12 approaches of 13 arrivals' ended in a go-around; ten degrees for a minute, the pupil then
     turning it back, was no help.
@@ -1027,18 +1029,19 @@ class Trying:
         return -(5.0 * len(copy["losses"]) + 3.0 * len(copy["go_arounds"]) + 3.0 * len(copy["gaps"])
                  + 3.0 * len(copy.get("left_area", ())) + self.time_weight * copy["aircraft_minutes"])
 
-    def alternatives(self, cs: str) -> list[tuple]:
+    def alternatives(self, cs: str, going_around: bool = False) -> list[tuple]:
         """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer), and
-        for one that is to be held longer than the rest, for how long."""
+        for one that is to be held longer than the rest, for how long. ``going_around``: the copy showed this
+        aircraft going around."""
         mode, hdg, alt, spd = self.flight.done.get(cs)
         out = []
         if spd:
             out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
         if alt and alt + 1 < N_ALT:
             out.append((cs, 2, alt + 1))
-        v = next((v for v in self.env.session.world.views() if v.cs == cs), None)
+        v = next((v for v in self.env.session.world.views() if v.cs == cs), None) if going_around else None
         if hdg and getattr(v, "cleared", None) is not None and not getattr(v, "loc", False):
-            # turning in (see above): where two come out the same, the smaller turn
+            # turning in, and the copy shows it going around (see above): where two come out the same, the smaller turn
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1, self.horizon_s) for d in (-2, 2, -4, 4)]
         elif mode == 1 and hdg:
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1) for d in (-2, 2)]
@@ -1102,7 +1105,7 @@ class Trying:
         if not involved:
             return
         self.stats["looks_with_trouble"] += 1
-        cands = [c for cs in sorted(involved) for c in self.alternatives(cs)]
+        cands = [c for cs in sorted(involved) for c in self.alternatives(cs, cs in base[0]["go_arounds"])]
         if not cands:
             return
         res = self._fly([(s, None) for s in seeds[1:]] + [(s, c) for c in cands for s in seeds])
