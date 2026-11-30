@@ -26,6 +26,10 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_12_trying_close_gaps_too.csv` | The `practice_08` pupil trying before it speaks, with a landing gap inside the minimum as trouble too (`fly --trying 2 --gaps`), and aircraft taken out of the radar manoeuvring area counted against a change: 12 gaps inside the minimum against 49, 15 go-arounds against 8 | 752 | 1 | 15 | 17.28 |
 | `practice_11_learnt_from_trying_flights.csv` | The `practice_08` pupil after learning on from 48 busy training hours it flew trying before it spoke, flown alone again: no better | 751 | 56 | 34 | 17.41 |
 | `practice_13_tried_answers_counting_100_times.csv` | The `practice_08` pupil after learning on from 48 more busy training hours it flew trying before it spoke, the answers changed after trying counting 100 times as much as the rest (`fit --held-weight 100`), flown alone again: no better beyond chance | 753 | 46 | 27 | 17.27 |
+| `practice_14_taught_the_turn_in_for_wind.csv` | The `practice_08` pupil after learning on from the same recordings with each turn-in heading put as the planner gives it when it allows for the wind (30 November): flown alone, worse | 752 | 53 | 56 | 17.89 |
+| `practice_15_as_it_is.csv` | The `practice_08` pupil alone again, through `python -m approach.ai.pupil fly` as it is now: the like-for-like row for the next | 752 | 45 | 35 | 17.49 |
+| `practice_15_turn_in_for_wind_as_said.csv` | The same pupil with its turn-in heading turned into the heading that makes that track in the wind as it is said (`fly --turn-in track`): no better here, worse on the hours kept aside | 753 | 51 | 33 | 17.48 |
+| `practice_16_trying_turn_ins_for_any_trouble.csv` | The `practice_08` pupil trying before it speaks, with other turn-in headings tried for an aircraft in any trouble (as first built, 30 November) and the look for an idle runway: quicker, but 5 losses of separation against the 2 of `practice_10` | 752 | 5 | 6 | 17.02 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
@@ -69,6 +73,8 @@ the second round; the hours kept aside (seed 7999, 906 arrivals) are never pract
 | Kept aside | 105 / 62 / 17.63 | 67 / 44 / 17.39 | 86 / 50 / 17.51 |
 
 `aside_busy_hours_11_learnt_from_trying_flights.csv`: the hours kept aside flown alone by the pupil of `practice_11`: 77 losses of separation, 41 go-arounds, 17.34 minutes per arrival.
+
+`aside_busy_hours_15_as_it_is.csv` and `aside_busy_hours_15_turn_in_for_wind_as_said.csv`: the hours kept aside flown alone by the `practice_08` pupil as it is (906 landed, 66 losses of separation, 42 go-arounds, 17.36 minutes per arrival) and with `--turn-in track` (905 landed, 85, 58, 17.59).
 
 `aside_busy_hours_13_tried_answers_counting_100_times.csv`: the hours kept aside flown alone by the pupil of `practice_13`: 905 of 906 landed, 66 losses of separation, 39 go-arounds, 17.27 minutes per arrival.
 
