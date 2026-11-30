@@ -313,6 +313,7 @@ def _trying(standing, base, outcome):
     tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
+    tries.turn_ins = False
     tries.stats, tries.changes = P.Counter(), []
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
@@ -330,6 +331,8 @@ def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
 def test_an_aircraft_turning_in_is_tried_on_other_headings_kept_until_it_is_on_the_line():
     standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6], "CCC3": [6, 7, 2, 2], "DDD4": [6, 7, 2, 2]}
     tries, forced = _trying(standing, {}, None)
+    assert not [c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1]  # off unless asked for
+    tries.turn_ins = True
     turns = [c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1]  # cleared, not yet on the line
     assert turns == [("CCC3", 1, 5, 300.0), ("CCC3", 1, 9, 300.0), ("CCC3", 1, 3, 300.0), ("CCC3", 1, 11, 300.0)]
     assert not [c for c in tries.alternatives("CCC3") if c[1] == 1]  # only where the copy shows it going around
@@ -337,6 +340,7 @@ def test_an_aircraft_turning_in_is_tried_on_other_headings_kept_until_it_is_on_t
     quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
     around = {**quiet, "go_arounds": ["CCC3"]}
     tries, forced = _trying(standing, around, lambda change: quiet if change[:3] == ("CCC3", 1, 9) else around)
+    tries.turn_ins = True
     tries.flight.owner["CCC3"] = "pupil"
     tries.looks = []
     tries.look()

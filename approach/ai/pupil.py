@@ -981,8 +981,8 @@ class Trying:
     (a loss of separation costs 5; a go-around, a close landing gap or an aircraft taken out of the radar
     manoeuvring area 3; an aircraft-minute ``time_weight``).
 
-    An aircraft cleared for the approach and still on its way to the final approach line, which the copy shows going
-    around, is tried on a heading ten or twenty degrees to either side, kept for as long as the copies fly (it is on
+    ``turn_ins``: an aircraft cleared for the approach and still on its way to the final approach line, which the
+    copy shows going around, is tried on a heading ten or twenty degrees to either side, kept for as long as the copies fly (it is on
     the line by then, or it is not going to be). Tried for any trouble such an aircraft was in, a loss of separation
     or a close gap too, the 48 practice sessions came out with 5 losses of separation against 2 (and 6 go-arounds
     against 8, a fifth of a minute per arrival quicker), so it is kept to the go-around it was made for. On a storm evening with 58 kt across the approach (7 December 2024, 19:00, a training hour) the
@@ -1010,13 +1010,13 @@ class Trying:
     def __init__(self, env, flight: "Flight", workers: int = 1, draws: int = TRY_DRAWS, seed: int = 0,
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = False, keep_looks: bool = False, idle: bool = False,
-                 idle_room: int = IDLE_ROOM):
+                 idle_room: int = IDLE_ROOM, turn_ins: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
         self.env, self.flight, self.workers, self.draws = env, flight, workers, draws
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
-        self.gaps, self.idle = gaps, idle
+        self.gaps, self.idle, self.turn_ins = gaps, idle, turn_ins
         self.idle_room, self.last_release = idle_room, -1e9
         self.crews = LookAhead(known_copies=True, seed=seed)  # (only for what has been seen of each crew: know)
         self.rng = random.Random(seed)
@@ -1039,7 +1039,8 @@ class Trying:
             out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
         if alt and alt + 1 < N_ALT:
             out.append((cs, 2, alt + 1))
-        v = next((v for v in self.env.session.world.views() if v.cs == cs), None) if going_around else None
+        v = (next((v for v in self.env.session.world.views() if v.cs == cs), None)
+             if going_around and self.turn_ins else None)
         if hdg and getattr(v, "cleared", None) is not None and not getattr(v, "loc", False):
             # turning in, and the copy shows it going around (see above): where two come out the same, the smaller turn
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1, self.horizon_s) for d in (-2, 2, -4, 4)]
@@ -1213,7 +1214,8 @@ def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, 
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
-        trying_gaps: bool = False, trying_idle: bool = False, turn_in: str = "heading") -> tuple[list[dict], dict]:
+        trying_gaps: bool = False, trying_idle: bool = False, turn_in: str = "heading",
+        trying_turn_ins: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks."""
@@ -1228,7 +1230,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
-        tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle)
+        tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
+                        turn_ins=trying_turn_ins)
                  if trying and model is not None else None)
         done = False
         while not done:
@@ -1463,6 +1466,8 @@ def main() -> None:
                    help="with --trying: a landing gap inside the minimum is trouble to try changes for as well")
     a.add_argument("--turn-in", default="heading", choices=("heading", "track"),
                    help="track: the heading given to an aircraft cleared for the approach allows for the wind")
+    a.add_argument("--turn-ins", action="store_true",
+                   help="with --trying: for an aircraft turning in that a copy shows going around, try other headings")
     a.add_argument("--idle", action="store_true",
                    help="with --trying: look for a runway standing idle with aircraft holding, and take one off its stack")
     a.add_argument("--test", action="store_true",
@@ -1500,7 +1505,8 @@ def main() -> None:
                             sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
-                            trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in)
+                            trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
+                            trying_turn_ins=args.turn_ins)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         print("TOTAL", totals(rows))
 
