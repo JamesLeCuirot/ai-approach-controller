@@ -1067,12 +1067,15 @@ class Trying:
     it; and a copy flown on shows aircraft holding safely, which is no trouble to try changes for. The pupil
     trying, on 48 busy training hours, was in it for three minutes in all.
 
-    ``to_go`` (off): the minutes the aircraft still have to fly when a copy ends count as its minutes flown do. A
-    copy flown for five minutes counts the minutes flown in it, which a change hardly alters unless an aircraft
-    lands inside them: a downwind kept on for a minute, which lands that aircraft and every one queued behind it
-    later, costs nothing the copy can see. In the busiest practice session (28 arrivals, the stacks in use), with
-    close gaps as trouble, 17 changes of heading were made against 1, an aircraft flew its downwind out to 27 NM,
-    and the hour landed three aircraft every ten minutes where it had landed four or five.
+    ``to_go`` (on since 1 December): the minutes the aircraft still have to fly when a copy ends count as its
+    minutes flown do. A copy flown for five minutes counts the minutes flown in it, which a change hardly alters
+    unless an aircraft lands inside them: a downwind kept on for a minute, which lands that aircraft and every one
+    queued behind it later, costs nothing the copy can see. In the busiest practice session (28 arrivals, the
+    stacks in use), with close gaps as trouble, 17 changes of heading were made against 1, an aircraft was 27 NM
+    out before it joined the final approach, and the hour landed three aircraft every ten minutes where it had
+    landed four or five. With it on, the 48 practice sessions came out with the same 4 losses of separation, 3
+    go-arounds against 4, 5 close gaps against 7, and 0.41 minutes per arrival quicker (beyond chance; the busiest
+    session 23.1 against 30.7): no more losses of separation and no worse elsewhere, so it is on.
 
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
@@ -1081,7 +1084,7 @@ class Trying:
     def __init__(self, env, flight: "Flight", workers: int = 1, draws: int = TRY_DRAWS, seed: int = 0,
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
-                 idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = False):
+                 idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1345,7 +1348,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
         trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
         trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
-        world: dict | None = None, trying_to_go: bool = False) -> tuple[list[dict], dict]:
+        world: dict | None = None, trying_to_go: bool = True) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -1636,8 +1639,9 @@ def main() -> None:
                    help="with --trying: for an aircraft turning in that a copy shows going around, try other headings")
     a.add_argument("--idle", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: look for a runway standing idle with aircraft holding, and take one off its stack")
-    a.add_argument("--to-go", action="store_true",
-                   help="with --trying: the minutes the aircraft still have to fly when a copy ends count as well")
+    a.add_argument("--to-go", action=argparse.BooleanOptionalAction, default=True,
+                   help="with --trying: the minutes the aircraft still have to fly when a copy ends count against "
+                        "a change as well (--no-to-go: trying as the test of 1 December flew it)")
     a.add_argument("--test", action="store_true",
                    help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
                         "report only: the scores are saved and the steps are not")
