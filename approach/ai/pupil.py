@@ -1319,10 +1319,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
         trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
-        trying_turn_ins: bool = True) -> tuple[list[dict], dict]:
+        trying_turn_ins: bool = True, part: tuple[int, int] | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
-    teacher's marks."""
+    teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
+    the crews in its copies that it has when they are all flown, so that a flight cut short can be carried on."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import PLANNER
@@ -1331,6 +1332,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                        pilots="drifting_handover", go_arounds="no_descent")
     rows, samples, rng = [], [], random.Random(seed)
     for n, s in enumerate(sessions):
+        if part is not None and not part[0] <= n < part[1]:
+            continue
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
@@ -1361,7 +1364,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         log(rows[-1], f"{time.time() - t0:.0f} s")
         if tries is not None:
             log("changes made after trying:", tries.changes)
-    return rows, {k: np.stack([s[k] for s in samples]) for k in samples[0]}
+    return rows, ({k: np.stack([s[k] for s in samples]) for k in samples[0]} if samples else {})
 
 
 def totals(rows: list[dict]) -> dict:
@@ -1583,6 +1586,10 @@ def main() -> None:
     a.add_argument("--test", action="store_true",
                    help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
                         "report only: the scores are saved and the steps are not")
+    a.add_argument("--part", type=int, nargs=2, default=None, metavar=("FROM", "TO"),
+                   help="only the sessions numbered FROM to TO-1 of the --sessions asked for (counted from 0, after "
+                        "--first), with the same crews in their copies as when all are flown: to carry on a flight "
+                        "that was cut short")
     a.add_argument("--out", type=Path, required=True)
     a = sub.add_parser("best", help="practising: keep the best flight of each session from several tries")
     a.add_argument("--tries", type=Path, nargs="+", required=True, help="the flights (fly --out), without .csv or .npz")
@@ -1616,7 +1623,7 @@ def main() -> None:
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
-                            trying_turn_ins=args.turn_ins)
+                            trying_turn_ins=args.turn_ins, part=tuple(args.part) if args.part else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         print("TOTAL", totals(rows))
 
