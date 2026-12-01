@@ -1,0 +1,1632 @@
+"""The training stage: a network (the pupil) that gives every instruction itself, taught by the planner.
+
+Until now a hand-written planner gave the instructions and the AI adjusted them. Here a network gives them all:
+headings, levels, speeds, direct to a stack, hold, cleared for the approach, expedite. It learns from the planner
+(the teacher), which is not the end of it: the plan is to copy first, learn to put its own slips right next, and
+then practise against the scores (docs/project-plan.md, "The training stage").
+
+What the pupil learns is each aircraft's STANDING INSTRUCTIONS: what the teacher has it doing after each 10 s step
+(on a heading, direct to a stack, holding, cleared for the approach; its cleared level; its speed), not only the
+moments an instruction is given. Flying, it speaks whenever what it wants an aircraft to be doing differs from what
+that aircraft has been told. So a turn it gives one step late is still the right answer one step later.
+
+What it sees: one row for each aircraft a controller can see (place relative to the runway and the two stacks,
+height, speeds, what it has been told, flags) and seventeen cues worked out from the rows (cues: distance to go, how
+many have less, the gaps ahead and behind, a landing time and wait as an arrival manager would reckon them, the
+levels in use in its stack, its room to spare behind the aircraft ahead and how fast it is closing, and the levels
+of its stack as they have been given out), with attention between the rows. Nothing of the teacher's plan.
+
+It speaks to one aircraft at a time, as a controller does: twice through the aircraft in the order of their miles
+to go, first for what each is to be doing (and an aircraft whose answer to that changes is told everything there
+and then), then for the others' headings, levels and speeds; the picture is retold after each instruction, so each
+is made knowing those just given (Flight._one_at_a_time), and each answer is learnt from the picture as it stood
+when its turn came (in_turn). A pupil answering for every aircraft at once gave one stack level to two or three of
+them in the same breath; and the teacher's own answers follow from one another (it releases an aircraft from a
+stack, then brings the next one down), which a picture of the moment before does not show. Flying alone it also
+leaves a standing level, and a heading within 15 degrees of the standing one, alone until the new one is twice as
+likely, and gives a faster speed only then (Flight._pick, fly --steady): a pupil that changed whenever another
+answer was the likeliest gave half as many instructions again as its teacher, and had more losses of separation and
+go-arounds for it. A change of what an aircraft is doing, a real turn and a slower speed never wait. And it can be
+shown each gap behind the aircraft ahead as a little smaller than it is (fly --caution), which leaves more room at
+the runway and takes longer.
+
+A copy drifts: a small slip takes it somewhere the teacher never showed it. Two ways to show it more were built:
+
+* disturbed teacher flights (teach --noise): the teacher flies, and now and then its next heading, level or speed
+  for an aircraft is kept back for up to 40 s, half the time with a wrong one given first; and the steps that
+  can't be taken back (leaving a stack, a turn of 45 degrees or more) are sometimes given 10 to 30 s late. The
+  teacher asks again at every look until the aircraft has what it wants, so the marks show it putting things right,
+  and its plan stays its own. With a pupil aboard (--pupil) the disturbances are the pupil's own: where it wants
+  an aircraft doing something else than it has been told, that is given for 10 to 40 s, so what the teacher is seen
+  putting right is the pupil's kind of slip. With --drill, now and then an aircraft established on the final
+  approach is made to go around, for the teacher to be seen bringing it back round (it has few go-arounds of its
+  own to show);
+* the pupil flying with the teacher marking (fly). The marks there are the teacher's answer to how things stand
+  (Flight._answer), which is sound for headings, levels and speeds while the pupil's order of aircraft is still the
+  teacher's, and not once it isn't: the teacher wants an aircraft the pupil has already brought in back in its
+  stack. Learning from those marks made the pupil worse, so they are measured, not learnt from.
+
+    PYTHONPATH=. python -m approach.ai.pupil teach --sessions 100 --seed 3001 --out runs/pupil/teacher.npz
+    PYTHONPATH=. python -m approach.ai.pupil teach --sessions 100 --seed 6001 --noise 0.05 --out runs/pupil/t1.npz
+    PYTHONPATH=. python -m approach.ai.pupil fit --data runs/pupil/teacher.npz runs/pupil/t1.npz --out runs/pupil/d1.pt
+    PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/d1.pt --sessions 48 --out runs/pupil/d1_practice
+    PYTHONPATH=. python -m approach.ai.pupil teach --sessions 60 --seed 6002 --noise 0.08 --pupil runs/pupil/d1.pt \
+        --out runs/pupil/t2.npz        # and fit again (--start runs/pupil/d1.pt), fly again, and so on
+    PYTHONPATH=. python -m approach.ai.pupil teach --sessions 60 --seed 6004 --noise 0.08 --pupil runs/pupil/i3.pt \
+        --busy 20 --drill 0.008 --out runs/pupil/t4.npz    # busy hours only, with go-arounds called for practice
+
+Practice against the scores comes after the copying, and needs no teacher: the pupil flies the same training
+sessions several times, now and then drawing an answer from those it thinks likely instead of taking the likeliest,
+and learns from what it did in the best flight of each session (best_of). One round took it from 62 losses of
+separation on the practice sessions to 43.
+
+    for k in 1 2 3 4; do PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/i4.pt --sessions 48 \
+        --seed 7001 --busy 13 --explore 0.03 --try $k --out runs/pupil/try1_$k; done
+    PYTHONPATH=. python -m approach.ai.pupil best --tries runs/pupil/try1_{1,2,3,4} --out runs/pupil/best1.npz
+    PYTHONPATH=. python -m approach.ai.pupil fit --data runs/pupil/teacher.npz ... runs/pupil/best1.npz \
+        runs/pupil/best1.npz --start runs/pupil/i4.pt --epochs 6 --out runs/pupil/p1.pt
+
+Scored as the planner alone is scored. Sessions are training hours only: seed 2028's first 48 are the practice
+sessions every controller is compared on, and are never learnt from.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import dataclasses
+import json
+import math
+import os
+import random
+import time
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch import nn
+
+from approach import wake
+from approach.airports import egkk
+from approach.instructions import Instruction
+
+FIXES = ("WILLO", "TIMBA")  # the two stacks
+N_MAX = 24  # aircraft the pupil can see and instruct at once
+MODES = ("none", "heading", "direct WILLO", "direct TIMBA", "hold WILLO", "hold TIMBA", "ils")
+N_MODE, N_HDG, N_ALT, N_SPD = len(MODES), 73, 15, 11  # class 0 everywhere: nothing told yet
+HEADS = (("mode", N_MODE), ("hdg", N_HDG), ("alt", N_ALT), ("spd", N_SPD))
+STAGES = (None, "inbound", "downwind", "base", "cleared")  # the teacher's stage for an aircraft: an extra thing to predict
+N_SEEN = 34
+N_FEATURES = N_SEEN + N_MODE + 6
+PRACTICE_SEED = 2028
+STEADY = 2.0  # flying alone: how many times as likely a small change must be as what stands (Flight._pick)
+_AIRPORT = None
+
+
+def airport():
+    global _AIRPORT
+    if _AIRPORT is None:
+        _AIRPORT = egkk.load()
+    return _AIRPORT
+
+
+def geometry(runway: str) -> dict:
+    """What the rows are measured against: the runway's course and the stacks' places along and beside it."""
+    ap = airport()
+    course = ap.runways[runway].course_true
+    return {"runway": runway, "course": course, "is_08": float(runway.startswith("08")),
+            "fixes": [ap.runway_frame(runway, *ap.xy(ap.holds[f].position)) for f in FIXES],
+            "c5": round(ap.true_to_magnetic(course) / 5.0) * 5.0}
+
+
+# ---- instructions as classes ---------------------------------------------------------------------------------
+def hdg_class(value: float, geo: dict) -> int:
+    """A heading (degrees true, on the 5 degree magnetic grid controllers use): steps of 5 round from the runway's."""
+    return 1 + int(round((airport().true_to_magnetic(float(value)) - geo["c5"]) / 5.0)) % 72
+
+
+def hdg_value(k: int, geo: dict) -> float:
+    return airport().magnetic_to_true((geo["c5"] + (k - 1) * 5.0) % 360.0)
+
+
+def alt_class(value: float) -> int:
+    """A level: 2,000 ft (class 1) to 15,000 ft, in thousands."""
+    return 1 + min(max(int(round(float(value) / 1000.0)) - 2, 0), N_ALT - 2)
+
+
+def spd_class(value: float) -> int:
+    """A speed: 160 kt (class 1) to 250 kt, in tens."""
+    return 1 + min(max(int(round((float(value) - 160.0) / 10.0)), 0), N_SPD - 2)
+
+
+class Standing:
+    """What each aircraft has been told: [mode, heading, level, speed] as class numbers (0: nothing yet)."""
+
+    def __init__(self, geo: dict):
+        self.geo, self.of = geo, {}
+
+    def get(self, cs: str) -> list[int]:
+        return self.of.setdefault(cs, [0, 0, 0, 0])
+
+    def apply(self, cs: str, kind: str, value) -> tuple[list[int], list[int]]:
+        """Take an instruction in; what the aircraft had been told before and after it (for take_back)."""
+        s = self.get(cs)
+        before = list(s)
+        if kind == "heading":
+            s[0], s[1] = 1, hdg_class(value, self.geo)
+        elif kind == "direct" and value in FIXES:
+            s[0] = 2 + FIXES.index(value)
+        elif kind == "hold" and value in FIXES:
+            s[0] = 4 + FIXES.index(value)
+        elif kind == "cleared_ils":
+            s[0] = 6
+        elif kind == "cancel_approach":
+            s[0] = 1
+        elif kind == "altitude":
+            s[2] = alt_class(value)
+        elif kind == "speed":
+            s[3] = spd_class(value)
+        return before, list(s)
+
+    def take_back(self, cs: str, change: tuple[list[int], list[int]]) -> None:
+        """An instruction was not passed on: what it changed goes back, unless a later one has changed it again."""
+        s, (before, after) = self.get(cs), change
+        for j in range(4):
+            if before[j] != after[j] and s[j] == after[j]:
+                s[j] = before[j]
+
+    def seen(self, cs: str, phase: str) -> None:
+        """A go-around ends the approach clearance: nothing standing until the aircraft is told something."""
+        s = self.get(cs)
+        if phase == "go_around" and s[0] == 6:
+            s[0] = 0
+
+
+def instructions(want: list[int], expedite: bool, s: list[int], v, geo: dict) -> list[tuple[str, object]]:
+    """The instructions that take an aircraft from what it has been told (``s``) to what is wanted of it (``want``:
+    mode, heading, level, speed; 0 anywhere: as it is)."""
+    m, h, a, sp = (w or cur for w, cur in zip(want, s))
+    out = []
+    if m in (2, 3) and s[0] != m:
+        out.append(("direct", FIXES[m - 2]))
+    elif m in (4, 5) and s[0] != m:
+        out.append(("hold", FIXES[m - 4]))
+    elif m == 1 and h:
+        if s[0] == 6 and v.cleared is not None:
+            out.append(("cancel_approach", geo["runway"]))
+        if s[0] != 1 or h != s[1]:
+            out.append(("heading", hdg_value(h, geo)))
+    elif m == 6:
+        if h and h != s[1]:
+            out.append(("heading", hdg_value(h, geo)))
+        if s[0] != 6 and v.cleared is None:
+            out.append(("cleared_ils", geo["runway"]))
+    if a and a != s[2]:
+        out.append(("altitude", (a + 1) * 1000))
+    if sp and sp != s[3]:
+        out.append(("speed", 150 + 10 * sp))
+    if expedite and not v.expedite:
+        out.append(("expedite", None))
+    return out
+
+
+def slot_of(seconds) -> float:
+    """The time to an aircraft's landing slot in the teacher's plan, as the pupil is asked to guess it: in tens of
+    minutes, up to 30 minutes; -1 where it is not known."""
+    return -1.0 if seconds is None else min(max(float(seconds), 0.0), 1800.0) / 600.0
+
+
+# ---- what the pupil sees -------------------------------------------------------------------------------------
+def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
+    """One aircraft's row. ``a``: what a controller sees of it (AircraftView's fields, and ``holding``: whether its
+    crew is flying a hold); ``s``: what it has been told."""
+    c = math.radians(geo["course"])
+    rel = lambda h: math.radians(h) - c  # noqa: E731
+    wa = a["wind_e_kt"] * math.sin(c) + a["wind_n_kt"] * math.cos(c)  # along the runway's course
+    wx = a["wind_e_kt"] * math.cos(c) - a["wind_n_kt"] * math.sin(c)
+    out = [a["along"] / 40.0, a["lateral"] / 40.0, a["alt_ft"] / 15000.0, a["vs_fpm"] / 3000.0, a["cas_kt"] / 300.0,
+           a["gs_kt"] / 400.0, math.sin(rel(a["hdg"])), math.cos(rel(a["hdg"])), math.sin(rel(a["trk"])),
+           math.cos(rel(a["trk"])), math.sin(rel(a["target_hdg"])), math.cos(rel(a["target_hdg"])),
+           a["target_alt"] / 15000.0, a["target_spd"] / 300.0, (a["alt_ft"] - a["target_alt"]) / 5000.0,
+           float(a["cleared"] is not None), float(a["loc"]), float(a["gs"]), float(a["expedite"]),
+           float(bool(a.get("holding"))), float(a["phase"] == "go_around"), float(a["phase"] == "established")]
+    for fa, fl in geo["fixes"]:
+        out += [(a["along"] - fa) / 40.0, (a["lateral"] - fl) / 40.0,
+                math.hypot(a["along"] - fa, a["lateral"] - fl) / 40.0]
+    out += [min((t - a["released_t"]) / 1200.0, 3.0), wa / 50.0, wx / 50.0, wake.approach_speed(a["actype"]) / 150.0,
+            geo["is_08"], float(a["wake"] in ("H", "J"))]
+    mode = [0.0] * N_MODE
+    mode[s[0]] = 1.0
+    h = math.radians((s[1] - 1) * 5.0) if s[1] else 0.0
+    out += mode + [math.sin(h) if s[1] else 0.0, math.cos(h) if s[1] else 0.0, float(s[2] > 0),
+                   (s[2] + 1) * 1000.0 / 15000.0 if s[2] else 0.0, float(s[3] > 0),
+                   (150.0 + 10.0 * s[3]) / 300.0 if s[3] else 0.0]
+    return out
+
+
+TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
+N_CUES = 17  # the cues added inside the network (see cues); 4, 6, 11 and 13 in earlier pupils
+
+
+def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 0.0) -> torch.Tensor:
+    """More numbers for each aircraft, worked out from the rows alone (nothing of the teacher's plan): its distance
+    to go to the runway by the usual way round (along the final if it is on it; else to the end of a downwind 6 NM
+    out on its side, the base leg and an 11 NM final, or straight to the base leg from beyond it); how many aircraft
+    have less to go; and the gap in miles to go to the one ahead of it and to the one behind.
+
+    With ``n`` 6, a landing time for each too, as a controller's arrival manager would reckon it: the aircraft
+    taken in the order of their distance to go, each landing no sooner than it can fly there (18 s a mile, 23 on the
+    final) and no sooner than 84 s behind the one before (124 behind a heavy): how long it will have to wait, and
+    how long until it lands. With ``n`` 11, its stack too: how many aircraft are in it, the highest level in use
+    there, the height to the nearest of them below and above it, and whether one of them is at its own level. With
+    ``n`` 13, the aircraft just ahead of it too: the room to spare behind it and how fast it is closing. With ``n``
+    17, the levels of its stack as they have been given out (see below).
+
+    ``caution`` (flying only, never while learning): each gap behind the aircraft ahead is shown this many miles less
+    than it is, and landings as needing that much longer apart. A copy is less exact than its teacher, and the
+    teacher plans its landings only half a mile outside the minimum."""
+    along, lat, on_loc = x[..., 0] * 40.0, x[..., 1] * 40.0, x[..., 16] > 0.5
+    side = torch.where(lat >= 0, 1.0, -1.0)
+    via_d = torch.hypot(along - 14.6, lat - 6.0 * side) + 4.61 + 14.0
+    via_b = torch.hypot(along - 13.6, lat - 1.5 * side) + 14.0
+    togo = torch.where(along >= 13.6, torch.minimum(via_d, via_b), via_d)
+    togo = torch.where(on_loc, along.clamp(min=0.0), togo)
+    if n >= 6:  # nearly on the final and pointing along it (about to catch it): the miles along it
+        closing = (x[..., 7] > 0.5) & (lat.abs() < 3.0) & (along > 0.0) & (along < 20.0) & ~on_loc
+        togo = torch.where(closing, along + lat.abs(), togo)
+    big = torch.full_like(togo, 1e6)
+    t = torch.where(mask, togo, big)
+    diff = t.unsqueeze(-1) - t.unsqueeze(-2)  # [.., i, j]: how much further i has to go than j
+    valid = mask.unsqueeze(-1) & mask.unsqueeze(-2)
+    ahead = (diff > 0) & valid
+    rank = ahead.sum(-1).float()
+    gap_ahead = torch.where(ahead, diff, big.unsqueeze(-1).expand_as(diff)).amin(-1).clamp(max=20.0)
+    behind = (diff < 0) & valid
+    gap_behind = torch.where(behind, -diff, big.unsqueeze(-1).expand_as(diff)).amin(-1).clamp(max=20.0)
+    if caution:
+        gap_ahead = torch.where(ahead.any(-1), (gap_ahead - caution).clamp(min=0.0), gap_ahead)
+    out = [togo / 50.0, rank / 10.0, gap_ahead / 10.0, gap_behind / 10.0]
+    if n >= 6:
+        eta = torch.where(on_loc, 23.0, 18.0) * togo  # seconds to fly there
+        heavy = x[..., N_SEEN - 1] > 0.5
+        order = torch.argsort(t, dim=-1)  # nearest first; those not there last
+        eta_s, heavy_s, mask_s = eta.gather(-1, order), heavy.gather(-1, order), mask.gather(-1, order)
+        slots = []
+        last = torch.full_like(eta_s[..., 0], -1e6)
+        for k in range(eta_s.shape[-1]):
+            slot_k = torch.maximum(eta_s[..., k], last)
+            slots.append(slot_k)
+            apart = torch.where(heavy_s[..., k], 124.0, 84.0) + 24.0 * caution
+            last = torch.where(mask_s[..., k], slot_k + apart, last)
+        slot_s = torch.stack(slots, -1)
+        slot = torch.zeros_like(eta).scatter(-1, order, slot_s)
+        out += [((slot - eta) / 300.0).clamp(max=4.0), (slot / 600.0).clamp(max=4.0)]
+    if n >= 11:
+        # Its stack (the nearer of the two): how many aircraft are in it (within 8 NM of the fix, at 6,500 ft or
+        # above), the highest level in use there, and the height to the nearest of them below it and above it. The
+        # levels in a stack are what keeps the aircraft in it apart; a pupil without these put two at one level.
+        alt = x[..., 2] * 15000.0
+        d1, d2 = x[..., N_SEEN - 10] * 40.0, x[..., N_SEEN - 7] * 40.0
+        fix = (d2 < d1).long()  # which stack is its own
+        near = torch.minimum(d1, d2)
+        zone = mask & (near < 8.0) & (alt >= 6500.0) & ~on_loc
+        same = (fix.unsqueeze(-1) == fix.unsqueeze(-2)) & zone.unsqueeze(-2)  # [.., i, j]: j is in i's stack
+        not_me = ~torch.eye(x.shape[-2], dtype=torch.bool, device=x.device)
+        same = same & not_me
+        count = same.sum(-1).float()
+        top = torch.where(same, alt.unsqueeze(-2).expand_as(diff), torch.zeros_like(diff)).amax(-1)
+        dz = alt.unsqueeze(-1) - alt.unsqueeze(-2)  # how much higher i is than j
+        far_ft = torch.full_like(dz, 9000.0)
+        below = torch.where(same & (dz > 300.0), dz, far_ft).amin(-1).clamp(max=5000.0)
+        above = torch.where(same & (dz < -300.0), -dz, far_ft).amin(-1).clamp(max=5000.0)
+        shared = (same & (dz.abs() <= 300.0)).any(-1).float()  # another aircraft of its stack at its own level
+        out += [count / 5.0, top / 15000.0, below / 5000.0, above / 5000.0, shared]
+    if n >= 13:
+        # The aircraft just ahead of it in miles to go: the room it has to spare behind it (the gap less the spacing
+        # it needs: 3 NM, 5 behind a heavy if it is not one itself, 4 if it is; and half a mile) and how fast it is
+        # closing on it (its ground speed less the other's). On the final that is the spacing itself; a pupil without
+        # these lost most of what it still lost between two aircraft on the final or one being turned onto it.
+        lead = torch.where(ahead, diff, big.unsqueeze(-1).expand_as(diff)).argmin(-1)  # the one just ahead
+        has = ahead.any(-1)
+        heavy = x[..., N_SEEN - 1] > 0.5
+        lead_heavy = heavy.gather(-1, lead)
+        need = 3.5 + torch.where(lead_heavy, torch.where(heavy, 1.0, 2.0), torch.zeros_like(togo))
+        gs = x[..., 5] * 400.0
+        spare = torch.where(has, (gap_ahead - need).clamp(-10.0, 10.0), torch.full_like(togo, 10.0))
+        closing_kt = torch.where(has, (gs - gs.gather(-1, lead)).clamp(-200.0, 200.0), torch.zeros_like(togo))
+        out += [spare / 10.0, closing_kt / 100.0]
+    if n >= 17:
+        # The levels of its stack as they have been given out, for an aircraft sent to a stack or not yet told
+        # anything. The stack cues above go by where the aircraft are, and a level is taken from the moment it is
+        # given: a pupil without these gave one level to two aircraft of a full stack. Its place in the stack's queue
+        # (how many aircraft of the stack are cleared to a level below its own; all that have a level, if it has none
+        # yet); the lowest level from that place up that is free for it (every aircraft
+        # below it within 6 NM has left it by 950 ft, and so has every level a lower aircraft holding there is cleared
+        # to); how far down from its cleared level that is; and whether another aircraft of its stack is cleared to
+        # its own level.
+        tgt = x[..., 12] * 15000.0
+        to_w = (x[..., N_SEEN + 2] > 0.5) | (x[..., N_SEEN + 4] > 0.5)
+        to_t = (x[..., N_SEEN + 3] > 0.5) | (x[..., N_SEEN + 5] > 0.5)
+        of_stack = mask & (to_w | to_t | (x[..., N_SEEN] > 0.5)) & ~on_loc
+        own = torch.where(to_w, torch.zeros_like(fix), torch.where(to_t, torch.ones_like(fix), fix))
+        has_level = x[..., N_SEEN + N_MODE + 2] > 0.5  # it has been given a level
+        member = of_stack & has_level & (tgt >= 6500.0)
+        mine = (own.unsqueeze(-1) == own.unsqueeze(-2)) & member.unsqueeze(-2) & not_me  # [.., i, j]: j is of i's stack
+        tgt_i, tgt_j, alt_i, alt_j = tgt.unsqueeze(-1), tgt.unsqueeze(-2), alt.unsqueeze(-1), alt.unsqueeze(-2)
+        idx = torch.arange(x.shape[-2], device=x.device)
+        first = idx.unsqueeze(-1) > idx.unsqueeze(-2)  # j comes before i in the rows: what settles a tie
+        level_tie = (tgt_j - tgt_i).abs() <= 500.0
+        alt_tie = (alt_j - alt_i).abs() <= 100.0
+        lower = (tgt_j < tgt_i - 500.0) | (level_tie & ((alt_j < alt_i - 100.0) | (alt_tie & first)))
+        before = mine & (lower | ~has_level.unsqueeze(-1))
+        place = 7000.0 + 1000.0 * before.sum(-1).float()
+        dist = torch.hypot(along.unsqueeze(-1) - along.unsqueeze(-2), lat.unsqueeze(-1) - lat.unsqueeze(-2))
+        others = valid & not_me
+        near_below = others & (dist < 6.0) & (alt_j < alt_i - 50.0)
+        to_my_fix = torch.where(own.unsqueeze(-1) == 0, d1.unsqueeze(-2), d2.unsqueeze(-2))  # j's distance from i's fix
+        held_below = others & (x[..., 19] > 0.5).unsqueeze(-2) & (to_my_fix < 10.0) & (tgt_j < alt_i - 50.0)
+        zero = torch.zeros_like(dist)
+        need = torch.maximum(torch.where(near_below, alt_j + 950.0, zero).amax(-1),
+                             torch.where(held_below, tgt_j + 950.0, zero).amax(-1))
+        free = torch.maximum(place, torch.ceil(need / 1000.0) * 1000.0)
+        free = torch.minimum(free, torch.maximum(tgt, place))
+        taken = (mine & ((tgt_j - tgt_i).abs() < 900.0)).any(-1).float()
+        on = of_stack.float()
+        out += [on * ((tgt - free) / 5000.0).clamp(-1.0, 1.0), on * free / 15000.0, on * (place - 7000.0) / 5000.0,
+                on * taken]
+    out = torch.stack(out, -1)
+    return torch.where(mask.unsqueeze(-1), out, torch.zeros_like(out))
+
+
+def heading_offsets() -> tuple[float, float]:
+    """For 26L and 08R: how far the first heading class (the runway's course on the 5 degree magnetic grid) is from
+    the runway's course itself, in degrees."""
+    ap = airport()
+    return tuple(geometry(r)["c5"] - ap.true_to_magnetic(ap.runways[r].course_true) for r in ("26L", "08R"))
+
+
+def retold(row: np.ndarray, old, new, offsets: tuple[float, float]) -> None:
+    """One aircraft's row straight after an instruction, before it has moved: what it has been told (``new``; it was
+    ``old``) and what it is now cleared to. The pupil speaks to one aircraft at a time, and each instruction is made
+    knowing those just given."""
+    k = N_SEEN
+    row[k:k + N_MODE] = 0.0
+    row[k + new[0]] = 1.0
+    h = math.radians((new[1] - 1) * 5.0)
+    row[k + N_MODE:k + N_MODE + 6] = [math.sin(h) if new[1] else 0.0, math.cos(h) if new[1] else 0.0,
+                                      float(new[2] > 0), (new[2] + 1) * 1000.0 / 15000.0 if new[2] else 0.0,
+                                      float(new[3] > 0), (150.0 + 10.0 * new[3]) / 300.0 if new[3] else 0.0]
+    if new[2] and new[2] != old[2]:
+        level = (new[2] + 1) * 1000.0
+        row[12], row[14] = level / 15000.0, (row[2] * 15000.0 - level) / 5000.0
+    if new[3] and new[3] != old[3]:
+        row[13] = (150.0 + 10.0 * new[3]) / 300.0
+    if new[0] == 1 and new[1] and (new[1] != old[1] or old[0] != 1):
+        rel = math.radians((new[1] - 1) * 5.0 + offsets[int(row[32] > 0.5)])
+        row[10], row[11] = math.sin(rel), math.cos(rel)
+    if new[0] != old[0]:
+        row[19] = float(new[0] in (4, 5))  # flying a hold
+        row[15] = float(new[0] == 6)  # cleared for the approach
+
+
+def landing_order(x: np.ndarray, m: np.ndarray) -> np.ndarray:
+    """The aircraft of each step in the order of their miles to go (those not there last): the order the pupil speaks
+    to them in."""
+    out = []
+    for i in range(0, len(x), 4096):
+        xs, ms = torch.from_numpy(x[i:i + 4096]), torch.from_numpy(m[i:i + 4096])
+        togo = cues(xs, ms, 6)[..., 0].numpy()
+        out.append(np.argsort(np.where(m[i:i + 4096], togo, 1e9), axis=1, kind="stable"))
+    return np.concatenate(out)
+
+
+def in_turn(d: dict) -> dict:
+    """Recorded steps as the pupil meets them speaking to one aircraft at a time. It goes through the aircraft twice,
+    each time in the order of their miles to go: first for what each is to be doing (on its way to a stack, holding,
+    on a heading, cleared for the approach), and an aircraft whose answer to that changes is told everything there
+    and then; then through the others for their headings, levels and speeds. Each answer is learnt from the picture
+    as it stands once those before it have had theirs (their rows retold), as the teacher's own are made: it releases
+    an aircraft from a stack, then brings the next one down. A step where k aircraft are told something becomes up to
+    k + 1 pictures; ``wm`` marks the aircraft whose first answer is learnt from a picture, ``w`` those whose others
+    are."""
+    x, m, y, prev = d["x"], d["m"], d["y"], d["prev"]
+    order = landing_order(x, m)
+    chg = (y != prev).any(-1) & m
+    offsets = heading_offsets()
+    w, wm = m.copy(), m.copy()
+    more = {k: [] for k in (*d, "w", "wm")}
+    n_ac = m.shape[1]
+
+    def tell(pics, b, i):  # the next picture: aircraft i has its answer
+        rows, pv = pics[-1][0].copy(), pics[-1][1].copy()
+        retold(rows[i], pv[i], y[b, i], offsets)
+        pv[i] = y[b, i]
+        pics.append([rows, pv, np.zeros(n_ac, dtype=bool), np.zeros(n_ac, dtype=bool)])
+
+    for b in np.nonzero(chg.any(1))[0]:
+        seq = [i for i in order[b] if m[b, i]]
+        pics = [[x[b], prev[b], np.zeros(n_ac, dtype=bool), np.zeros(n_ac, dtype=bool)]]  # rows, told, wm, w
+        for i in seq:
+            pics[-1][2][i] = True
+            if y[b, i, 0] != prev[b, i, 0]:
+                pics[-1][3][i] = True
+                tell(pics, b, i)
+        for i in seq:
+            if y[b, i, 0] != prev[b, i, 0]:
+                continue
+            pics[-1][3][i] = True
+            if chg[b, i]:
+                tell(pics, b, i)
+        wm[b], w[b] = pics[0][2], pics[0][3]
+        for rows, pv, a_m, a_w in pics[1:]:
+            if a_m.any() or a_w.any():
+                for k in d:
+                    more[k].append(rows if k == "x" else pv if k == "prev" else d[k][b])
+                more["w"].append(a_w)
+                more["wm"].append(a_m)
+    out = {**d, "w": w, "wm": wm}
+    if more["x"]:
+        out = {k: np.concatenate([out[k], np.stack(more[k])]) for k in out}
+    return out
+
+
+class Pupil(nn.Module):
+    """A row for each aircraft in (and the order cues worked out from them), attention between the rows, and for
+    each aircraft out: what it should be doing (mode, heading, level, speed), whether to expedite, and (to help it
+    learn: neither is used when it flies) the teacher's stage for it and the time to its landing slot in the
+    teacher's plan."""
+
+    def __init__(self, d: int = 128, layers: int = 3, heads: int = 4, n_cues: int = N_CUES):
+        super().__init__()
+        self.seq = n_cues  # how many order cues
+        self.caution = 0.0  # flying alone: see cues
+        self.inp = nn.Sequential(nn.Linear(N_FEATURES + self.seq, d), nn.ReLU(), nn.Linear(d, d))
+        layer = nn.TransformerEncoderLayer(d, heads, 2 * d, dropout=0.0, batch_first=True, norm_first=True)
+        self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
+        self.out = nn.ModuleDict({k: nn.Linear(d, n) for k, n in HEADS})
+        self.exp = nn.Linear(d, 1)
+        self.stage = nn.Linear(d, len(STAGES))
+        self.slot = nn.Linear(d, 1)  # the time to its landing slot in the teacher's plan: something more to learn from
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor):
+        if self.seq:
+            x = torch.cat([x, cues(x, mask, self.seq, self.caution)], -1)
+        h = self.enc(self.inp(x), src_key_padding_mask=~mask)
+        out = {k: head(h) for k, head in self.out.items()}
+        out["slot"] = self.slot(h).squeeze(-1)
+        return out, self.exp(h).squeeze(-1), self.stage(h)
+
+
+# ---- flying --------------------------------------------------------------------------------------------------
+class Flight:
+    """The session's controller: the pupil's instructions for its aircraft, the teacher's for the rest, and for every
+    aircraft at every step the mark: what the teacher would have it doing. ``model`` None: the teacher controls every
+    aircraft. ``noise``: the chance, for each aircraft on a heading at each step, of a disturbance: its next heading,
+    level or speed from the teacher kept back for up to 40 s, half the time with a wrong one given first; the marks
+    then show the teacher putting it right."""
+    name = "pupil"
+
+    def __init__(self, model, teacher, runway: str, session, share: float, rng: random.Random, noise: float = 0.0,
+                 drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0,
+                 turn_in: str = "heading"):
+        self.model, self.teacher, self.session, self.rng, self.noise = model, teacher, session, rng, noise
+        # turn_in "track" (the pupil flying, one aircraft at a time): the heading it gives an aircraft cleared for
+        # the approach is taken as the track it wants over the ground, and the heading that makes that track in the
+        # wind at the aircraft is what is said (on the 5 degree grid), as a controller allows for drift on a closing
+        # heading. What the aircraft "has been told" stays the pupil's own answer, so its picture is as it learnt it.
+        # The pupil learnt from a teacher that turned every aircraft onto the same heading whatever the wind; taught
+        # the headings the teacher gives now (the same recordings, each turn-in put as the planner's
+        # intercept="track" gives it) it flew a storm evening without a go-around where it had 12, and the 48
+        # practice sessions with 56 against 34: it had never been shown an aircraft flying a corrected heading.
+        self.turn_in = turn_in
+        self.nominal: dict[int, float] = {}  # a turn-in instruction sent this look -> the heading the pupil answered
+        self.share = 1.0 if model is None or noise else share  # (disturbed flights are the teacher's)
+        self.geo = geometry(runway)
+        self.done, self.want = Standing(self.geo), Standing(self.geo)  # as told; as the teacher has said
+        self.owner: dict[str, str] = {}
+        self.forced: dict[str, dict[int, tuple[int, float]]] = {}  # Trying: cs -> kind of answer -> (answer, until)
+        self.off_stack: dict[str, float] = {}  # Trying's look for an idle runway: cs -> kept off its stack until
+        self.expediting: dict[str, bool] = {}
+        self.marked: dict[int, tuple] = {}  # an instruction of the teacher's this look -> what it changed in its marks
+        self.undo: dict[int, tuple] = {}  # instruction sent this look -> what its aircraft had been told before
+        self.mine: set[int] = set()
+        self.open = None  # the step whose marks are still to be set
+        self.said: dict[str, dict] = {}  # the teacher's headings, levels and speeds this step, passed on or not
+        self.withheld: dict[tuple, float] = {}  # (aircraft, kind) -> until when the teacher's are kept back (noise)
+        self.noisy: dict[int, tuple] = {}  # a disturbance sent this look -> (aircraft, kind)
+        self.samples: list[dict] = []
+        self.blocked = self.spoken = self.disturbed = 0
+        # a pupil with the stack levels among its cues learnt speaking to one aircraft at a time, and flies so
+        self.one = model is not None and model.seq >= TURNS_FROM
+        self.offsets = heading_offsets()
+        # steady: a standing level, a faster speed, or a heading by 15 degrees or less, is given only when it is
+        # this many times as likely as the one standing (1: whenever it is the likeliest)
+        self.steady = steady
+        # explore (the pupil alone, practising): the chance, an aircraft a look, that one of its answers is drawn from
+        # the answers the pupil thinks likely instead of being the likeliest. Flights of the same session then differ,
+        # and the ones that score best can be learnt from.
+        self.explore = explore if not noise else 0.0
+        self.sid = -1  # the session's number, kept with every step
+        self.torch_rng = torch.Generator().manual_seed(rng.randrange(1 << 30)) if self.explore else None
+        # caution (the pupil flying alone): it is shown each gap behind the aircraft ahead as this many miles less
+        # than it is (see cues)
+        if model is not None and not noise:
+            model.caution = caution
+        self.late = 0.3 if noise else 0.0  # noise: the chance that a step that can't be taken back is given late
+        self.late_done: set[str] = set()
+        self.pupil_want: dict[str, list[int]] = {}  # what the pupil wants each aircraft doing, this step
+        self.restore: dict[str, float] = {}  # aircraft the pupil has had a turn with -> when the teacher takes it back
+        self.pupil_disturbed = 0
+        # drill (disturbed flights): the chance, an aircraft a step, that one established on the final approach is
+        # made to go around, for the teacher to be seen bringing it back round. A pupil that had seldom seen it
+        # flew go-arounds in circles over the runway.
+        self.drill = drill if noise else 0.0
+        self.drilled: set[str] = set()
+        for e in session.log.events:  # a session's first minutes are the planner's (until an aircraft is in the
+            if e.get("kind") == "instruction":  # sequence): what it told the aircraft then is standing too
+                self.done.apply(e["cs"], e["instr"], e["value"])
+                self.want.apply(e["cs"], e["instr"], e["value"])
+                if e["instr"] == "expedite":
+                    self.expediting[e["cs"]] = True
+
+    def owned_by(self, cs: str) -> str:
+        if cs not in self.owner:
+            self.owner[cs] = "teacher" if self.rng.random() < self.share else "pupil"
+        return self.owner[cs]
+
+    def _teacher(self, instr: Instruction, t: float) -> bool:
+        """Take in an instruction of the teacher's; whether to pass it on to the aircraft."""
+        self.marked[id(instr)] = self.want.apply(instr.callsign, instr.kind, instr.value)
+        if instr.kind in ("heading", "altitude", "speed"):
+            self.said.setdefault(instr.callsign, {})[instr.kind] = instr.value
+        if instr.kind == "expedite":
+            self.expediting[instr.callsign] = True
+        if self.owned_by(instr.callsign) != "teacher":
+            return False
+        cs = instr.callsign
+        if (self.noise and instr.kind == "heading" and t >= self.withheld.get((cs, "heading"), -1e9)
+                and cs not in self.late_done):
+            # Noise: the steps that can't be taken back, given late. Leaving a stack (or the way to it) and a turn of
+            # 45 degrees or more are now and then kept back 10 to 30 s, with the level and speed that go with them:
+            # the marks meanwhile say what the teacher wants, so the pupil is shown that a step it has missed is
+            # still to be taken.
+            s = self.done.get(cs)
+            h = hdg_class(instr.value, self.geo)
+            leaving = s[0] != 1
+            big = s[0] == 1 and s[1] and min((h - s[1]) % 72, (s[1] - h) % 72) >= 9
+            if (leaving or big) and self.rng.random() < self.late:
+                until = t + self.rng.choice((10, 20, 30))
+                for kind in ("heading", "altitude", "speed"):
+                    self.withheld[(cs, kind)] = until
+                self.disturbed += 1
+            if leaving or big:
+                self.late_done.add(cs)  # (decided once for this step: it asks again at every look)
+        elif instr.kind == "heading" and cs in self.late_done and t >= self.withheld.get((cs, "heading"), -1e9):
+            self.late_done.discard(cs)
+        return t >= self.withheld.get((cs, instr.kind), -1e9)
+
+    def teacher_says(self, instr: Instruction) -> None:
+        """An instruction of the teacher's given outside its looks (the training world gives the planner's headings,
+        levels and speeds at each step too)."""
+        if self._teacher(instr, self.session.t):
+            ok, _ = self.session.instruct(instr)
+            if ok:
+                self.done.apply(instr.callsign, instr.kind, instr.value)
+
+    def _answer(self, cs: str, told: list[int]) -> list[int]:
+        """The mark for an aircraft as the teacher's answer to how things actually stand. Start from what the
+        aircraft has been told; where the teacher has asked for another heading, level or speed since (it asks at
+        every look, for as long as the aircraft's clearance differs from what it wants), that; and the mode its plan
+        has the aircraft in (on a heading, direct to its stack, holding, cleared for the approach).
+
+        Not what the teacher last said, carried forward: it says nothing where the right instruction has already
+        been given, so a carried mark stayed at an older wish and taught the pupil to take right instructions back
+        (the first round of correction: 2,691 losses of separation in 50 sessions, against 163 the round before)."""
+        y = [int(c) for c in told]
+        said = self.said.get(cs, {})
+        if "heading" in said:
+            y[1] = hdg_class(said["heading"], self.geo)
+        if "altitude" in said:
+            y[2] = alt_class(said["altitude"])
+        if "speed" in said:
+            y[3] = spd_class(said["speed"])
+        plan = self.teacher.plans.get(cs)
+        if plan is not None:
+            if plan.stage == "cleared":
+                y[0] = 6
+            elif plan.stage in ("downwind", "base"):
+                y[0] = 1 if y[1] else y[0]  # (no heading to give yet: as it is)
+            elif plan.stage == "inbound" and plan.hold_fix in FIXES:
+                y[0] = (4 if plan.holding else 2) + FIXES.index(plan.hold_fix)
+        return y
+
+    def on_event(self, event: dict) -> None:
+        if event.get("kind") == "blocked":  # not passed on: what it changed is taken back
+            instr = event["instruction"]
+            if id(instr) in self.undo:
+                self.done.take_back(instr.callsign, self.undo.pop(id(instr)))
+            if id(instr) in self.noisy:  # a disturbance the safety check refused: none after all
+                self.withheld.pop(self.noisy[id(instr)], None)
+                return
+            if id(instr) in self.mine:
+                self.blocked += 1
+                return  # the pupil's own: nothing for the teacher to know
+            if id(instr) in self.marked:
+                self.want.take_back(instr.callsign, self.marked.pop(id(instr)))
+        self.teacher.on_event(event)
+
+    def _disturb(self, t: float, v) -> Instruction | None:
+        """Noise: perhaps a disturbance for this aircraft now. With a pupil aboard (the teacher controlling every
+        aircraft), the disturbance is the pupil's own: where it wants an aircraft doing something else than it has
+        been told, that is given, and the teacher's kept back for 10 to 40 s; so what the teacher is seen putting
+        right is the pupil's kind of slip. Otherwise (or where the pupil wants nothing else) as before: the teacher's
+        next heading, level or speed kept back, half the time with a wrong one given first."""
+        s = self.done.get(v.cs)
+        plan = self.teacher.plans.get(v.cs)
+        if (self.rng.random() >= self.noise or self.owner[v.cs] != "teacher" or v.loc or v.cleared is not None
+                or v.phase not in ("vectoring", "holding") or plan is None or plan.stage == "cleared"
+                or any(t < self.withheld.get((v.cs, k), -1e9) for k in ("heading", "altitude", "speed"))):
+            return None
+        until = t + self.rng.choice((10, 20, 30, 40))
+        want = self.pupil_want.get(v.cs)
+        if want is not None:
+            cand = [(k, val) for k, val in instructions(want, False, s, v, self.geo)
+                    if k in ("heading", "direct", "hold", "altitude", "speed")]
+            lateral = [c for c in cand if c[0] in ("heading", "direct", "hold")]
+            pick = lateral[0] if lateral else (self.rng.choice(cand) if cand else None)
+            if pick is not None:
+                instr = Instruction(v.cs, pick[0], pick[1])
+                key = "heading" if pick[0] in ("heading", "direct", "hold") else pick[0]
+                self.noisy[id(instr)] = (v.cs, key)
+                self.withheld[(v.cs, key)] = until
+                if key == "heading":
+                    self.restore[v.cs] = until
+                self.disturbed += 1
+                self.pupil_disturbed += 1
+                return instr
+        if s[0] != 1 or v.phase != "vectoring":
+            return None
+        kind = self.rng.choice(("heading", "heading", "speed", "speed", "altitude"))
+        instr = None
+        if self.rng.random() < 0.5:  # a wrong one first
+            if kind == "heading" and s[1]:
+                instr = Instruction(v.cs, kind, hdg_value(1 + (s[1] - 1 + self.rng.choice((-4, -3, -2, 2, 3, 4))) % 72, self.geo))
+            elif kind == "speed" and s[3]:
+                kt = 150 + 10 * s[3]
+                new = min(250, max(160, kt + self.rng.choice((-30, -20, 20, 30))))
+                instr = Instruction(v.cs, kind, new) if new != kt else None
+            elif kind == "altitude" and s[2] and v.alt_ft >= (s[2] + 2) * 1000 + 200:  # stopped 1,000 ft high
+                instr = Instruction(v.cs, kind, (s[2] + 2) * 1000)
+            if instr is None:
+                return None
+            self.noisy[id(instr)] = (v.cs, kind)
+        self.withheld[(v.cs, kind)] = until
+        self.disturbed += 1
+        return instr
+
+    def _restore(self, t: float) -> None:
+        """After the pupil's own turn with an aircraft that the teacher has on its way to a stack or holding: the
+        teacher sends it there again (it would not by itself: it has said so once already)."""
+        for cs, until in list(self.restore.items()):
+            if t >= until:
+                del self.restore[cs]
+                plan = self.teacher.plans.get(cs)
+                if plan is not None and plan.stage == "inbound":
+                    plan.direct_sent, plan.holding = False, False
+
+    def _go_around_drill(self, t: float, views: list) -> None:
+        world = self.session.world
+        for v in views:
+            if (v.phase == "established" and 0.5 < v.along < 9.0 and v.cs not in self.drilled
+                    and self.rng.random() < self.drill):
+                self.drilled.add(v.cs)
+                for e in world._start_go_around(world.pilots[v.cs], v, "called for practice"):
+                    self.session.log.add_event(t, e["kind"], e["cs"], e["text"], reason=e["reason"])
+                    self.on_event({**e, "t": t})
+
+    def force(self, cs: str, kind: int, answer: int, until: float) -> None:
+        """Hold one of the pupil's answers for an aircraft (``kind``: 0 what it is doing, 1 heading, 2 level,
+        3 speed) at ``answer`` until the session's time ``until``; the pupil answers freely again after.
+        ``kind`` 4: the aircraft is kept off its stack until then: on a heading (the one the pupil thinks likeliest,
+        where it has none to give) unless the pupil has it on one or clears it for the approach itself."""
+        if kind == 4:
+            self.off_stack[cs] = until
+            return
+        self.forced.setdefault(cs, {})[kind] = (answer, until)
+
+    def _pick(self, logits, i: int, told: list[int]) -> list[int]:
+        """What the pupil wants of aircraft i: the likeliest answer of each kind; with ``steady``, a small change to
+        what stands waits until the pupil is surer of it (a change of what the aircraft is doing, a real turn and a
+        slower speed never wait)."""
+        want = [int(logits[h][0, i].argmax()) for h, _ in HEADS]
+        if self.steady > 1.0 and want[0] == told[0]:
+            for j, (h, _) in enumerate(HEADS):
+                if j == 0 or not told[j] or want[j] == told[j]:
+                    continue
+                if j == 1 and min((want[1] - told[1]) % 72, (told[1] - want[1]) % 72) > 3:
+                    continue
+                if j == 3 and want[3] < told[3]:
+                    continue  # a slower speed never waits: it is what keeps the one behind off the one ahead
+                lp = torch.log_softmax(logits[h][0, i], -1)
+                if float(lp[want[j]] - lp[told[j]]) < math.log(self.steady):
+                    want[j] = told[j]
+        if self.explore and self.rng.random() < self.explore:
+            j = self.rng.randrange(len(HEADS))
+            probs = torch.softmax(logits[HEADS[j][0]][0, i], -1)
+            want[j] = int(torch.multinomial(probs, 1, generator=self.torch_rng))
+        return want
+
+    def _one_at_a_time(self, k: dict, vs: list, logits, exp) -> list[Instruction]:
+        """The pupil speaks to one aircraft at a time, each instruction made knowing those just given (the picture
+        retold after each). It goes through its aircraft twice, each time in the order of their miles to go: first
+        for what each is to be doing (an aircraft whose answer to that changes is told everything there and then),
+        then through the others for their headings, levels and speeds."""
+        x, m = torch.from_numpy(k["x"][None].copy()), torch.from_numpy(k["m"][None])
+        order = [int(i) for i in landing_order(k["x"][None], k["m"][None])[0]
+                 if k["m"][i] and self.owner[vs[i].cs] == "pupil"]
+        told = {i: list(self.done.get(vs[i].cs)) for i in order}
+        state = {"logits": logits, "exp": exp, "fresh": True}
+        out = []
+
+        def wish(i):
+            if not state["fresh"]:
+                with torch.no_grad():
+                    state["logits"], state["exp"], _ = self.model(x, m)
+                state["fresh"] = True
+            want = self._pick(state["logits"], i, told[i])
+            for kind, (answer, until) in self.forced.get(vs[i].cs, {}).items():
+                if self.session.world.t < until:
+                    want[kind] = answer
+                    k["held"][i, kind] = True
+            if self.session.world.t < self.off_stack.get(vs[i].cs, -1e9) and want[0] not in (1, 6):
+                want[0] = 1  # kept off its stack (Trying's look for an idle runway)
+                k["held"][i, 0] = True
+                if told[i][0] != 1 and want[1] in (0, told[i][1]):
+                    want[1] = int(state["logits"]["hdg"][0, i][1:].argmax()) + 1  # no heading of its own to give
+            return want
+
+        def say(i, want):
+            v = vs[i]
+            said = instructions(want, bool(state["exp"][0, i] > 0), told[i], v, self.geo)
+            if not said:
+                return
+            after = Standing(self.geo)
+            after.of[v.cs] = list(told[i])
+            closing = self.turn_in == "track" and (want[0] or told[i][0]) == 6
+            if closing and ("cleared_ils", self.geo["runway"]) in said and not any(k == "heading" for k, _ in said):
+                # cleared on a heading it already has (the pupil often turns an aircraft in and clears it at the
+                # next look): the heading again, for the wind, with the clearance
+                h = want[1] or told[i][1]
+                if h:
+                    said.insert(0, ("heading", hdg_value(h, self.geo)))
+            for kind, value in said:
+                instr = Instruction(v.cs, kind, value)
+                if closing and kind == "heading":  # the heading that makes that track in the wind at the aircraft
+                    sent = hdg_value(hdg_class(self.session.world.heading_for_track(v, value), self.geo), self.geo)
+                    if (hdg_class(value, self.geo) == told[i][1]
+                            and abs((sent - v.target_hdg + 180.0) % 360.0 - 180.0) < 2.5):
+                        continue  # (it is flying that heading already)
+                    instr = Instruction(v.cs, kind, sent)
+                    self.nominal[id(instr)] = value
+                out.append(instr)
+                self.mine.add(id(instr))
+                after.apply(v.cs, kind, value)
+            new = after.get(v.cs)
+            if new != told[i]:
+                retold(x[0, i].numpy(), told[i], new, self.offsets)  # (in place: the tensor's own memory)
+                told[i], state["fresh"] = new, False
+
+        spoke = set()
+        for i in order:
+            want = wish(i)
+            if want[0] and want[0] != told[i][0]:
+                say(i, want)
+                spoke.add(i)
+        for i in order:
+            if i not in spoke:
+                want = wish(i)
+                want[0] = told[i][0]  # (what it is to be doing was settled on the first pass)
+                say(i, want)
+        return out
+
+    def decide(self, t: float, views: list) -> list[Instruction]:
+        step = int(t) % 10 == 0
+        if step and self.open is not None:  # marks for the last step
+            k, cs_list = self.open
+            for i, cs in enumerate(cs_list):
+                as_said = self.owner[cs] == "teacher" and not self.noise  # (the same as its answer when it alone flies)
+                k["y"][i] = self.want.get(cs) if as_said else self._answer(cs, k["prev"][i])
+                k["did"][i] = self.done.get(cs)  # what it had actually been told once the step was over
+                k["exp"][i] = float(self.expediting.get(cs, False))
+            self.samples.append(k)
+            self.open, self.said = None, {}
+        self._restore(t)
+        if step and self.drill:
+            self._go_around_drill(t, views)
+        told = self.teacher.decide(t, views)
+        out = []
+        self.undo, self.mine, self.marked, self.noisy, self.nominal = {}, set(), {}, {}, {}
+        if step and views:
+            vs = views[:N_MAX]
+            pilots = self.session.world.pilots
+            k = {"x": np.zeros((N_MAX, N_FEATURES), dtype=np.float32), "m": np.zeros(N_MAX, dtype=bool),
+                 "y": np.zeros((N_MAX, 4), dtype=np.int64), "prev": np.zeros((N_MAX, 4), dtype=np.int64),
+                 "exp": np.zeros(N_MAX, dtype=np.float32), "stage": np.zeros(N_MAX, dtype=np.int64),
+                 "slot": np.full(N_MAX, -1.0, dtype=np.float32), "did": np.zeros((N_MAX, 4), dtype=np.int64),
+                 "sid": np.int32(self.sid), "own": np.zeros(N_MAX, dtype=bool),
+                 "held": np.zeros((N_MAX, 4), dtype=bool)}  # held: answers held for it after trying (Trying)
+            for i, v in enumerate(vs):
+                k["own"][i] = self.owned_by(v.cs) == "pupil"
+                self.done.seen(v.cs, v.phase)
+                self.want.seen(v.cs, v.phase)
+                a = dataclasses.asdict(v)
+                a["holding"] = getattr(pilots.get(v.cs), "hold_fix", None) is not None
+                s = self.done.get(v.cs)
+                k["x"][i], k["m"][i], k["prev"][i] = features(a, t, self.geo, s), True, s
+                plan = self.teacher.plans.get(v.cs)
+                k["stage"][i] = STAGES.index(plan.stage) if plan is not None and plan.stage in STAGES else 0
+                k["slot"][i] = slot_of(plan.slot_t - t if plan is not None else None)
+                level = plan.alt_cmd if plan is not None and plan.alt_cmd else v.target_alt
+                if self.expediting.get(v.cs) and v.alt_ft <= level + 300:
+                    self.expediting[v.cs] = False  # down at the level the teacher wants it at
+            if self.model is not None:
+                with torch.no_grad():
+                    logits, exp, _ = self.model(torch.from_numpy(k["x"][None]), torch.from_numpy(k["m"][None]))
+                self.pupil_want = {}
+                for i, v in enumerate(vs):
+                    want = [int(logits[h][0, i].argmax()) for h, _ in HEADS]
+                    if self.owner[v.cs] != "pupil":
+                        self.pupil_want[v.cs] = want
+                        continue
+                    if self.one:
+                        continue
+                    want = self._pick(logits, i, self.done.get(v.cs))
+                    for kind, value in instructions(want, bool(exp[0, i] > 0), self.done.get(v.cs), v, self.geo):
+                        instr = Instruction(v.cs, kind, value)
+                        out.append(instr)
+                        self.mine.add(id(instr))
+                if self.one:
+                    out += self._one_at_a_time(k, vs, logits, exp)
+            self.open = (k, [v.cs for v in vs])
+        for instr in told:
+            if self._teacher(instr, t):
+                out.append(instr)
+        if step and self.noise:
+            for v in views[:N_MAX]:
+                instr = self._disturb(t, v)
+                if instr is not None:
+                    out.append(instr)
+        for instr in out:
+            self.undo[id(instr)] = self.done.apply(instr.callsign, instr.kind, self.nominal.get(id(instr), instr.value))
+        self.spoken += len(self.mine)
+        return out
+
+
+def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3, test: bool = False) -> list[dict]:
+    """Training sessions drawn as every other run draws them (approach.ai.lookahead): an hour of real traffic, where
+    in it to start, and the crews. ``busy``: only hours with at least that many real arrivals (a pupil's losses are
+    in busy hours, in the holding stacks and on a full final, and a random hour seldom has either). ``test``: the
+    hours kept back for testing instead (with seed 2026, the 120 test sessions every test here flies): to report
+    only, never to learn from or to choose anything on."""
+    from approach.ai.env import training_hours
+
+    rng, hours = random.Random(seed), training_hours(min_arrivals=busy)
+    if test:
+        from approach.ai.evaluate import test_hours
+
+        hours = test_hours()
+    return [{"id": k, "hour": rng.choice(hours), "offset_s": rng.uniform(0, 3600), "pilot_seed": rng.randrange(1 << 30)}
+            for k in range(first + count)][first:]
+
+
+# ---- trying before speaking ----------------------------------------------------------------------------------
+LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
+TRY_HORIZON_S = 300  # how far each copy is flown
+TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
+TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
+TRY_MIN_GAIN = 1.0  # a change must score this much better than none (a loss of separation costs 5)
+IDLE_HORIZON_S = 600  # the look for an idle runway: how far its copies are flown
+IDLE_HOLD_S = 300  # and how long an aircraft taken off its stack is kept off it before the pupil answers freely
+IDLE_TOLERANCE = 0.5  # it is taken off if the copies come out no worse than this (an aircraft-minute costs 0.1)
+IDLE_EVERY_S = 90  # no second aircraft is taken off a stack by that look within this long of the last
+IDLE_HOLDING = 2  # the runway counts as idle with at least this many of the pupil's aircraft holding
+IDLE_ROOM = 3  # and no more than this many on their way in (on a heading, cleared for the approach or going around)
+
+
+LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
+LATE_FT = 1000.0  # approach line or this far above the glide path
+
+
+def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float,
+              late: bool = False, close: bool = False) -> dict:
+    """In a forked child: fly on for horizon_s with fresh crews, the pupil flying, with ``change`` (an aircraft, a
+    kind of answer and the answer; a fourth item: how long it is held) held for hold_s; what trouble there was, the
+    aircraft that left the radar manoeuvring area (as the scoring counts them: more than a mile outside, having been
+    inside, and not on the final or going around), and the aircraft-minutes flown. ``late``: the aircraft too whose
+    approach has not come right when the copy ends (cleared, within LATE_NM of the runway, and not on the final
+    approach line or LATE_FT above the glide path): each is about to go around, just after the copy stops looking.
+    ``close``: among the close landing gaps, the pairs on the final approach that are already inside the minimum
+    when the copy ends (a change that makes the aircraft ahead land after the copy has stopped looking has not
+    opened the gap behind it)."""
+    from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
+    from approach.scoring import RMA_TOLERANCE_NM
+
+    quick_copy(env)
+    world = env.session.world
+    redraw_pilots(world, seed)
+    flight.explore = 0.0
+    log = {"losses": [], "go_arounds": [], "gaps": []}
+    _instrument(env, log)
+    if change is not None:
+        flight.force(change[0], change[1], change[2], env.session.t + (change[3] if len(change) > 3 else hold_s))
+    rma = world.airport.rma(env.session.log.meta.get("runway"))
+    inside = {v.cs for v in world.views() if rma is not None and rma.contains(v.x, v.y)}
+    left = set()
+    keep = np.zeros(env.action_space.shape, dtype=np.int64)
+    t_end, minutes, done = env.session.t + horizon_s, 0.0, False
+    while not done and env.session.t < t_end:
+        t0 = env.session.t
+        _, _, done, _, _ = env.step(keep)
+        views = world.views()
+        minutes += len(views) * (env.session.t - t0) / 60.0
+        for v in views if rma is not None else ():
+            if v.phase in ("established", "go_around"):
+                continue
+            if rma.contains(v.x, v.y):
+                inside.add(v.cs)
+            elif v.cs in inside and rma.distance_nm(v.x, v.y) > RMA_TOLERANCE_NM:
+                left.add(v.cs)
+    unsettled = []
+    for v in world.views() if late else ():
+        p = world.pilots.get(v.cs)
+        if p is None or not p.cleared or v.along >= LATE_NM or v.cs in log["go_arounds"]:
+            continue
+        if not p.loc or v.alt_ft > world.runway.glide_path_altitude_ft(max(v.along, 0.0)) + LATE_FT:
+            unsettled.append(v.cs)
+    if close:
+        final = sorted((v for v in world.views() if v.loc and v.along > 0.0), key=lambda v: v.along)
+        for lead, behind in zip(final, final[1:]):
+            least = max(wake.RADAR_MINIMUM_NM, wake.separation_nm(lead.actype, behind.actype))
+            if behind.along - lead.along < least:
+                log["gaps"].append([lead.cs, behind.cs])
+    return {"aircraft_minutes": minutes, "left_area": sorted(left), "late": unsettled, **log}
+
+
+class Trying:
+    """The pupil tries before it speaks. Every LOOK_EVERY_S its flight is flown on in a copy of the simulator, made
+    as the planner's look-ahead makes them (a fork; fresh crews, each drawn from what has been seen of it), with the
+    pupil itself flying the copy. Where the copy runs into trouble (a loss of separation or a go-around; with
+    ``gaps``, a landing gap inside the minimum too), small changes to what the pupil tells the aircraft involved are
+    tried in copies, each with TRY_DRAWS sets of crews: a slower or faster speed, a level higher, a heading ten
+    degrees to either side, or leaving what the aircraft is doing as it is. Each is held for TRY_HOLD_S, the pupil
+    answering freely again after. The one that comes out best is made, if it beats doing nothing by TRY_MIN_GAIN
+    (a loss of separation costs 5; a go-around, a close landing gap or an aircraft taken out of the radar
+    manoeuvring area 3; an aircraft-minute ``time_weight``).
+
+    ``turn_ins``, ``gaps`` and ``idle`` (below) are on unless turned off, since 30 November. On the 48 practice
+    sessions, with all three, the pupil left 7 landing gaps inside the minimum against 49 and had 4 go-arounds
+    against 8, with 4 losses of separation against 2 (within chance) and its busiest session five and a half
+    minutes per arrival slower; a storm evening went from 12 go-arounds in 13 arrivals to none, and a stalled
+    queue from 5 of 26 landed to 24. Not the fewer losses of separation a change here usually needs: switched on
+    by the user's decision, for what it does to close gaps and to the two breakdowns. With all three off, trying
+    is as the 120 test sessions and the live hours of 29 and 30 November flew it.
+
+    ``turn_ins``: an aircraft cleared for the approach and still on its way to the final approach line, which the
+    copy shows going around, is tried on a heading ten or twenty degrees to either side, kept for as long as the
+    copies fly (it is on the line by then, or it is not going to be). These are tried as well as the changes of
+    speed and level, and only for an aircraft the pupil has cleared (or one on such a heading already). With this
+    on, an approach that has not come right when a copy ends counts as a go-around, with or without a change: an
+    aircraft still cleared within LATE_NM of the runway that is not on the final approach line, or is LATE_FT above
+    the glide path, goes around just after the copy stops looking, and a change that only puts the go-around off
+    past the end of the copy (a shallower heading, a level higher) had been coming out as having cleared it. On a
+    storm evening with 58 kt across the approach (7 December 2024, 19:00, a training hour) the pupil gave its usual
+    turn-in heading, the wind held the aircraft off the line until 5 miles out, far above the glide path, and 12
+    approaches of 13 arrivals' ended in a go-around; ten degrees for a minute, the pupil then turning it back, was
+    no help. Tried for any trouble such an aircraft was in, a loss of separation or a close gap too, the 48 practice
+    sessions came out with 5 losses of separation against 2 (and 6 go-arounds against 8, a fifth of a minute per
+    arrival quicker), so it is kept to the go-around it was made for.
+
+    ``gaps``: a landing gap inside the minimum is trouble to try changes for too. Three things go with it, each
+    from following one aircraft through practice session 19, where trying for close gaps had turned a flight with
+    no go-arounds into one with two. No faster speed is tried for an aircraft on the final approach: the copies
+    had the aircraft ahead sped up at ten miles to open the gap behind it as readily as the one behind slowed, and
+    it went around, unstable at 1,000 ft, which two copies with other crews had not shown. A slower speed given on
+    the final approach stands for as long as the copies fly: held for a minute, the pupil gave the aircraft its old
+    speed back at six miles, and it went around the same way. And a pair on the final approach already inside the
+    minimum when a copy ends counts as a close gap: slowing the aircraft ahead had been coming out as opening the
+    gap behind it, because it then landed after the copy had stopped looking.
+
+    ``idle``: a look for a runway standing idle. Where at least IDLE_HOLDING of the pupil's aircraft are holding and
+    no more than ``idle_room`` are on their way in (on a heading, cleared for the approach or going around), the
+    lowest aircraft of each stack is tried off it (on the heading the pupil thinks likeliest, kept off the stack for
+    IDLE_HOLD_S), in copies flown IDLE_HORIZON_S; the one that comes out best is taken off, if that is no worse
+    than leaving them all, and no other for IDLE_EVERY_S. The pupil does not always keep the flow going by itself:
+    in the busiest test hour (36 arrivals) the last aircraft on the approach landed with 19 holding, and nothing more
+    landed in the 40 minutes left; a training hour held up on purpose until 17 were holding ended the same way,
+    where with 11 holding the pupil started again at once. The planner is hardly ever in that state: in 100 hours
+    of its own flights, with two or more aircraft holding it had four or more on their way in in 96% of steps and
+    three or more in all but 0.2% (six, typically), so its recordings do not show a queue with nothing in front of
+    it; and a copy flown on shows aircraft holding safely, which is no trouble to try changes for. The pupil
+    trying, on 48 busy training hours, was in it for three minutes in all.
+
+    What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
+    learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
+    found by trying, where practice by whole flights (fly --explore) can only say which flight came out best."""
+
+    def __init__(self, env, flight: "Flight", workers: int = 1, draws: int = TRY_DRAWS, seed: int = 0,
+                 horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
+                 time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
+                 idle_room: int = IDLE_ROOM, turn_ins: bool = True):
+        from approach.ai.lookahead import LookAhead
+
+        torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
+        self.env, self.flight, self.workers, self.draws = env, flight, workers, draws
+        self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
+        self.gaps, self.idle, self.turn_ins = gaps, idle, turn_ins
+        self.idle_room, self.last_release = idle_room, -1e9
+        self.crews = LookAhead(known_copies=True, seed=seed)  # (only for what has been seen of each crew: know)
+        self.rng = random.Random(seed)
+        self.last_look = -1e9
+        self.stats: Counter = Counter()
+        self.changes: list[dict] = []
+        self.looks: list[dict] | None = [] if keep_looks else None  # each look with trouble, for diagnosis
+
+    def score(self, copy: dict) -> float:
+        return -(5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ())))
+                 + 3.0 * len(copy["gaps"]) + 3.0 * len(copy.get("left_area", ()))
+                 + self.time_weight * copy["aircraft_minutes"])
+
+    def alternatives(self, cs: str, going_around: bool = False) -> list[tuple]:
+        """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer), and
+        for one that is to be held longer than the rest, for how long. ``going_around``: the copy showed this
+        aircraft going around."""
+        mode, hdg, alt, spd = self.flight.done.get(cs)
+        v = next((v for v in self.env.session.world.views() if v.cs == cs), None)
+        on_final = bool(getattr(v, "loc", False))
+        out = []
+        if spd and self.gaps and on_final:
+            # with close gaps as trouble, on the final approach: no faster speed, and a slower one stands for as
+            # long as the copies fly (see the class's notes)
+            out += [(cs, 3, c, self.horizon_s) for c in (spd - 1, spd - 2) if 1 <= c < N_SPD]
+        elif spd:
+            out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
+        if alt and alt + 1 < N_ALT:
+            out.append((cs, 2, alt + 1))
+        tried = getattr(self.flight, "forced", {}).get(cs, {}).get(1, (0, -1e9))[1] > self.env.session.t
+        if (going_around and self.turn_ins and hdg and getattr(v, "cleared", None) is not None and not on_final
+                and (mode == 6 or tried)):
+            # turning in (cleared for the approach by the pupil, or on a turn-in heading tried before and still
+            # held), and the copy shows it going around (see above): where two come out the same, the smaller turn
+            out += [(cs, 1, (hdg - 1 + d) % 72 + 1, self.horizon_s) for d in (-2, 2, -4, 4)]
+        elif mode == 1 and hdg:
+            out += [(cs, 1, (hdg - 1 + d) % 72 + 1) for d in (-2, 2)]
+        if mode:
+            out.append((cs, 0, mode))  # whatever the pupil would have it do next, not yet
+        return out
+
+    def _fly(self, jobs: list[tuple[int, tuple | None]], horizon_s: float | None = None) -> list[dict]:
+        """Each (crews, change) flown on in its own forked copy, ``workers`` at a time."""
+        horizon_s = self.horizon_s if horizon_s is None else horizon_s
+        out, running, queue = [None] * len(jobs), {}, list(enumerate(jobs))
+        while queue or running:
+            while queue and len(running) < self.workers:
+                i, (seed, change) = queue.pop(0)
+                r, w = os.pipe()
+                pid = os.fork()
+                if pid == 0:  # the copy
+                    os.close(r)
+                    try:
+                        res = _try_copy(self.env, self.flight, seed, change, horizon_s, self.hold_s, self.turn_ins,
+                                        self.gaps)
+                    except Exception as e:  # noqa: BLE001
+                        res = {"error": repr(e)}
+                    with os.fdopen(w, "w") as f:
+                        json.dump(res, f)
+                    os._exit(0)
+                os.close(w)
+                running[pid] = (i, r)
+            pid, _ = os.wait()
+            i, r = running.pop(pid)
+            with os.fdopen(r) as f:
+                text = f.read()
+            out[i] = json.loads(text) if text else {"error": "no result"}
+        self.stats["copies"] += len(jobs)
+        return out
+
+    def look(self) -> None:
+        """Call before each step of the session: at a look, fly the copies, and make at most one change."""
+        env, flight = self.env, self.flight
+        world = env.session.world
+        t = env.session.t
+        if t - self.last_look < LOOK_EVERY_S:
+            return
+        self.last_look = t
+        here = {v.cs for v in world.views() if flight.owner.get(v.cs) == "pupil"}
+        if not here:
+            return
+        self.crews.know(world)
+        seeds = [self.rng.randrange(1 << 30) for _ in range(self.draws)]
+        if self.idle and self._release(t, here, seeds):
+            return
+        base = self._fly([(seeds[0], None)])  # the first copy: is there trouble ahead at all?
+        self.stats["looks"] += 1
+        if "error" in base[0]:
+            self.stats["errors"] += 1
+            return
+        involved = set()
+        for pair in base[0]["losses"] + (base[0]["gaps"] if self.gaps else []):
+            involved.update(pair)
+        involved.update(base[0]["go_arounds"])
+        involved &= here
+        if not involved:
+            return
+        self.stats["looks_with_trouble"] += 1
+        cands = [c for cs in sorted(involved) for c in self.alternatives(cs, cs in base[0]["go_arounds"])]
+        if not cands:
+            return
+        res = self._fly([(s, None) for s in seeds[1:]] + [(s, c) for c in cands for s in seeds])
+        base, res = base + res[:len(seeds) - 1], res[len(seeds) - 1:]
+        if any("error" in b for b in base):
+            self.stats["errors"] += 1
+            return
+        base_score = float(np.mean([self.score(b) for b in base]))
+        best, best_gain, gains = None, None, []
+        for k, cand in enumerate(cands):
+            mine = res[k * len(seeds):(k + 1) * len(seeds)]
+            if any("error" in r for r in mine):
+                continue
+            gain = float(np.mean([self.score(r) for r in mine])) - base_score
+            gains.append((cand, round(gain, 2)))
+            if gain >= self.min_gain and (best_gain is None or gain > best_gain):
+                best, best_gain = cand, gain
+        if self.looks is not None:
+            self.looks.append({"t": round(t), "involved": sorted(involved), "made": best, "tried": gains,
+                               "ahead": [{k: b[k] for k in ("losses", "go_arounds", "gaps")} for b in base]})
+        if best is None:
+            return
+        hold = best[3] if len(best) > 3 else self.hold_s
+        flight.force(best[0], best[1], best[2], t + hold)
+        self.stats["changes"] += 1
+        self.changes.append({"t": round(t), "aircraft": best[0], "kind": HEADS[best[1]][0], "answer": best[2],
+                             "gain": round(best_gain, 2), **({"held_s": round(hold)} if len(best) > 3 else {})})
+
+
+    def _lowest_holders(self, here: set) -> list[str]:
+        """The runway standing idle: the lowest holding aircraft of each stack, lowest first; none where more than
+        ``idle_room`` of the pupil's aircraft are on a heading, cleared for the approach or going around (on their
+        way in), or fewer than IDLE_HOLDING are holding."""
+        world, done = self.env.session.world, self.flight.done
+        lowest, on_way, holding = {}, 0, 0
+        for v in world.views():
+            if v.cs not in here:
+                continue
+            if done.get(v.cs)[0] in (1, 6) or v.phase in ("established", "go_around"):
+                on_way += 1
+                continue
+            fix = getattr(world.pilots.get(v.cs), "hold_fix", None)
+            if fix is not None:
+                holding += 1
+                if fix not in lowest or v.alt_ft < lowest[fix].alt_ft:
+                    lowest[fix] = v
+        if on_way > self.idle_room or holding < IDLE_HOLDING:
+            return []
+        return [v.cs for v in sorted(lowest.values(), key=lambda v: v.alt_ft)]
+
+    def _release(self, t: float, here: set, seeds: list[int]) -> bool:
+        """The look for an idle runway (see the class): whether an aircraft was taken off its stack."""
+        if t - self.last_release < IDLE_EVERY_S:
+            return False
+        cands = [(cs, 4, 1, float(IDLE_HOLD_S)) for cs in self._lowest_holders(here)]
+        if not cands:
+            return False
+        self.stats["idle_looks"] += 1
+        res = self._fly([(s, None) for s in seeds] + [(s, c) for c in cands for s in seeds], IDLE_HORIZON_S)
+        if any("error" in r for r in res):
+            self.stats["errors"] += 1
+            return False
+        n = len(seeds)
+        base_score = float(np.mean([self.score(r) for r in res[:n]]))
+        gains = [(c, round(float(np.mean([self.score(r) for r in res[(k + 1) * n:(k + 2) * n]])) - base_score, 2))
+                 for k, c in enumerate(cands)]
+        best, gain = max(gains, key=lambda g: g[1])  # (the lowest of them where they come out the same)
+        if self.looks is not None:
+            self.looks.append({"t": round(t), "idle": True, "tried": gains, "made": best if gain >= -IDLE_TOLERANCE else None})
+        if gain < -IDLE_TOLERANCE:
+            return False
+        self.flight.force(best[0], best[1], best[2], t + best[3])
+        self.last_release = t
+        self.stats["idle_releases"] += 1
+        self.changes.append({"t": round(t), "aircraft": best[0], "kind": "off its stack", "answer": 1,
+                             "gain": gain, "held_s": round(best[3])})
+        return True
+
+
+BROKEN_OFF_NM = 2.5  # an approach broken off: past the threshold within this far of the final approach line
+BROKEN_OFF_S = 300.0  # having been cleared for the approach within this long, and not gone around within it
+BROKEN_OFF_WAIT_S = 60.0  # (a go-around within this long after is the tower's, counted as that)
+
+
+class BrokenOff:
+    """Approaches broken off by the controller. An aircraft cleared for the approach and then taken off it (the
+    clearance cancelled, or climbed away before it is on the glide path) flies past the runway and comes round again
+    like one that went around, but no go-around is counted: only the tower's and the crews' are. This counts them:
+    an aircraft that has been cleared for the approach within BROKEN_OFF_S flies past the threshold, within
+    BROKEN_OFF_NM of the final approach line, without landing and without a go-around of its own (within
+    BROKEN_OFF_S before, or BROKEN_OFF_WAIT_S after). A controller who sees that an approach will not work does
+    break it off, and early is better than a go-around from short final; but it is an approach that failed, and a
+    controller that tries its instructions first can turn the go-arounds it sees coming into these."""
+
+    def __init__(self):
+        self.along: dict[str, float] = {}
+        self.cleared_t: dict[str, float] = {}
+        self.around_t: dict[str, float] = {}
+        self.pending: dict[str, float] = {}
+        self.seen, self.count = 0, 0
+
+    def step(self, session) -> None:
+        """Call after each step of the session."""
+        t, events = session.t, session.log.events
+        for e in events[self.seen:]:
+            if e.get("kind") == "go_around":
+                self.around_t[e.get("cs")] = t
+        self.seen = len(events)
+        for v in session.world.views():
+            if v.cleared is not None:
+                self.cleared_t[v.cs] = t
+            before, self.along[v.cs] = self.along.get(v.cs), v.along
+            if (before is not None and before > 0.0 >= v.along and abs(v.lateral) < BROKEN_OFF_NM
+                    and t - self.cleared_t.get(v.cs, -1e9) < BROKEN_OFF_S):
+                self.pending[v.cs] = t
+        for cs, t0 in list(self.pending.items()):
+            if self.around_t.get(cs, -1e9) > t0 - BROKEN_OFF_S:
+                del self.pending[cs]  # it went around: counted as that
+            elif t - t0 >= BROKEN_OFF_WAIT_S:
+                del self.pending[cs]
+                self.count += 1
+
+    def total(self) -> int:
+        """At the end of the session (one that flew past in its last minute is counted)."""
+        return self.count + len(self.pending)
+
+
+def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, noise: float = 0.0,
+              drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0,
+              turn_in: str = "heading") -> "Flight":
+    """Put a pupil in charge of the session a training world has just started (approach.ai.lookahead's world, or
+    shadow mode's): from here on every instruction of the session comes through the flight, and the world is stepped
+    with no choices of its own (zeros)."""
+    sess = env.session
+    ctl = Flight(model, sess.controller, sess.log.meta.get("runway"), sess, share, rng or random.Random(0), noise,
+                 drill, steady, caution, explore, turn_in)
+    sess.controller = ctl
+
+    def act(action, env=env, ctl=ctl):  # the training world's step, the planner's own instructions via the flight
+        sn, vec = env.session, env.vector
+        sn.views = sn.world.views()
+        env._downwind = set()
+        vec.set_action(action, env.slots, sn.views)
+        for instr, own in vec.clearances(sn.t, sn.views):
+            ctl.teacher_says(instr)
+            vec.note_said(sn.t, instr, own)
+        return 0.0
+
+    env._act = act
+    return ctl
+
+
+def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
+        noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
+        caution: float = 0.0, explore: float = 0.0, trying: int = 0,
+        trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
+        trying_turn_ins: bool = True, part: tuple[int, int] | None = None) -> tuple[list[dict], dict]:
+    """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
+    one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
+    teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
+    the crews in its copies that it has when they are all flown, so that a flight cut short can be carried on."""
+    from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
+    from approach.ai.train import episode_row
+    from approach.live.shadow import PLANNER
+
+    env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=PLANNER if planner is None else planner,
+                       pilots="drifting_handover", go_arounds="no_descent")
+    rows, samples, rng = [], [], random.Random(seed)
+    for n, s in enumerate(sessions):
+        if part is not None and not part[0] <= n < part[1]:
+            continue
+        t0 = time.time()
+        env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
+        ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
+        tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
+                        turn_ins=trying_turn_ins)
+                 if trying and model is not None else None)
+        done, broken = False, BrokenOff()
+        while not done:
+            if tries is not None:
+                tries.look()
+            _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
+            broken.step(env.session)
+        row = episode_row(info)
+        rows.append({"session": s["id"], "runway": ctl.geo["runway"],
+                     **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
+                                            "gaps_inside_minimum", "minutes_per_arrival_all")},
+                     "approaches_broken_off": broken.total(),
+                     "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
+                     "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
+                     "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
+                     **({"looks": tries.stats["looks"], "looks_with_trouble": tries.stats["looks_with_trouble"],
+                         "changes_tried_and_made": tries.stats["changes"], "copies": tries.stats["copies"],
+                         **({"taken_off_stacks": tries.stats["idle_releases"]} if tries.idle else {})}
+                        if tries is not None else {})})
+        for k in ctl.samples:
+            k["sid"] = np.int64(n)
+        samples += ctl.samples
+        log(rows[-1], f"{time.time() - t0:.0f} s")
+        if tries is not None:
+            log("changes made after trying:", tries.changes)
+    return rows, ({k: np.stack([s[k] for s in samples]) for k in samples[0]} if samples else {})
+
+
+def totals(rows: list[dict]) -> dict:
+    a = sum(int(r["arrivals"] or 0) for r in rows)  # (a session with no arrivals has no minutes per arrival)
+    out = {k: sum(int(r[k] or 0) for r in rows) for k in ("arrivals", "landed", "separation_losses", "go_arounds",
+                                                            "gaps_inside_minimum", "pupil_instructions", "pupil_blocked")}
+    if rows and "approaches_broken_off" in rows[0]:
+        out["approaches_broken_off"] = sum(int(r["approaches_broken_off"] or 0) for r in rows)
+    out["minutes_per_arrival"] = round(sum(float(r["minutes_per_arrival_all"] or 0) * int(r["arrivals"] or 0)
+                                           for r in rows) / max(a, 1), 2)
+    return out
+
+
+def save_flight(prefix: Path, rows: list[dict], samples: dict | None, share: float, noise: float = 0.0) -> None:
+    """The scores of a flight, a row a session, and its steps to learn from (none: the scores only)."""
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    with open(f"{prefix}.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    if samples is not None:
+        np.savez_compressed(f"{prefix}.npz", share=share, noise=noise, **samples)
+
+
+# ---- practice ------------------------------------------------------------------------------------------------
+def best_of(tries: list[Path], out: Path, log=print) -> dict:
+    """Practice against the scores, the simplest way. The pupil has flown the same sessions several times, each time
+    trying something a little different (fly --explore, --try). For each session the flight that scored best is kept
+    (all landed, then the fewest losses of separation, go-arounds and gaps inside the minimum, then the least time),
+    and what the pupil actually did in it becomes the marks to learn from: its own flying, kept where it scored
+    well. Nothing of it comes from the teacher."""
+    f = lambda r, k: float(r[k] or 0)  # noqa: E731
+    rows = [list(csv.DictReader(open(f"{t}.csv"))) for t in tries]
+    score = lambda r: (f(r, "arrivals") - f(r, "landed"), f(r, "separation_losses"), f(r, "go_arounds"),  # noqa: E731
+                       f(r, "gaps_inside_minimum"), f(r, "minutes_per_arrival_all"))
+    best = [min(range(len(tries)), key=lambda k: score(rows[k][n])) for n in range(len(rows[0]))]
+    kept = [rows[k][n] for n, k in enumerate(best)]
+    keep: dict[str, list] = {}
+    for k, t in enumerate(tries):
+        z = dict(np.load(f"{t}.npz"))
+        mine = np.array([best[int(n)] == k for n in z["sid"]])
+        z["y"] = z["did"]
+        for name, v in z.items():
+            if v.ndim:
+                keep.setdefault(name, []).append(v[mine])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out, share=0.0, noise=0.0, **{k: np.concatenate(v) for k, v in keep.items()})
+    result = {"sessions": len(best), "each_try": [totals(r) for r in rows], "best_of_each_session": totals(kept)}
+    log(result)
+    return result
+
+
+# ---- learning ------------------------------------------------------------------------------------------------
+KEPT = ("x", "m", "y", "prev", "exp", "stage", "slot", "sid", "held")  # what is learnt from, of a recording
+
+
+def load(paths: list[Path]) -> tuple[dict, dict]:
+    """Steps to learn from and steps held out to measure on: every tenth session the teacher flew alone and
+    undisturbed."""
+    train, held = [], []
+    for p in paths:
+        z = dict(np.load(p))
+        share, noise = float(z.pop("share", 0.0)), float(z.pop("noise", 0.0))
+        z.setdefault("slot", np.full(z["m"].shape, -1.0, dtype=np.float32))
+        z.setdefault("held", np.zeros((*z["m"].shape, 4), dtype=bool))  # (recordings from before answers were held)
+        z = {k: v for k, v in z.items() if k in KEPT}
+        out = (z["sid"] % 10 == 0) if share >= 1.0 and not noise else np.zeros(len(z["sid"]), dtype=bool)
+        train.append({k: v[~out] for k, v in z.items()})
+        if out.any():
+            held.append({k: v[out] for k, v in z.items()})
+    join = lambda sets: {k: np.concatenate([s[k] for s in sets]) for k in sets[0]} if sets else {}  # noqa: E731
+    return join(train), join(held)
+
+
+def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: float = 10.0, start: Path | None = None,
+        threads: int = 2, log=print, held_weight: float = 1.0) -> Pupil:
+    """Teach the pupil the marks: for each aircraft at each step, what it should be doing after it. The steps where
+    that changes (an instruction is due) count ``change_weight`` times: they are few, and they are the ones that
+    matter. An answer that was held for the aircraft after trying (flights flown with Trying) counts
+    ``held_weight`` times on top of that, for as long as it was held: those are the instructions the trying found
+    to matter, a few hundred among millions. A pupil that speaks to one aircraft at a time learns each answer from
+    the picture as it stands when its turn comes (in_turn)."""
+    torch.set_num_threads(threads)
+    torch.manual_seed(0)
+    np.random.seed(0)
+    model = Pupil() if start is None else load_model(start)
+    model.train()
+    if model.seq >= TURNS_FROM:
+        steps = len(data["x"])
+        data, held = in_turn(data), in_turn(held) if held else held
+        log(f"one aircraft at a time: {steps} steps are {len(data['x'])} pictures")
+    n = len(data["x"])
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=0.01)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=1.5e-3 if start is None else 6e-4,
+                                                total_steps=epochs * (n // 256 + 1))
+    T = torch.from_numpy
+
+    def loss_of(d, idx):
+        x, mask, y, prev = T(d["x"][idx]), T(d["m"][idx]), T(d["y"][idx]), T(d["prev"][idx])
+        logits, exp, stage = model(x, mask)
+        # the aircraft that learn from this picture: all in it, or those whose turn it is (mode: the first pass)
+        m, m_mode = T(d.get("w", d["m"])[idx]), T(d.get("wm", d["m"])[idx])
+        total = 0.0
+        for i, (k, _) in enumerate(HEADS):
+            sel = m_mode if k == "mode" else m
+            if sel.any():
+                w = 1.0 + (change_weight - 1.0) * (y[..., i] != prev[..., i]).float()
+                if held_weight != 1.0 and "held" in d:
+                    w = w * (1.0 + (held_weight - 1.0) * T(d["held"][idx])[..., i].float())
+                w = w[sel]
+                loss = nn.functional.cross_entropy(logits[k][sel], y[..., i][sel], reduction="none")
+                total = total + (loss * w).sum() / w.sum()
+        if not m.any():
+            return total, logits
+        total = total + nn.functional.binary_cross_entropy_with_logits(exp[m], T(d["exp"][idx])[m])
+        total = total + 0.3 * nn.functional.cross_entropy(stage[m], T(d["stage"][idx])[m])
+        slot = T(d["slot"][idx])
+        known = m & (slot >= 0)
+        if known.any():
+            total = total + 0.5 * nn.functional.smooth_l1_loss(logits["slot"][known], slot[known], beta=0.1)
+        return total, logits
+
+    for ep in range(epochs):
+        perm, tot, t0 = np.random.permutation(n), 0.0, time.time()
+        for i in range(0, n, 256):
+            idx = np.sort(perm[i:i + 256])
+            loss, _ = loss_of(data, idx)
+            opt.zero_grad()
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            opt.step()
+            sched.step()
+            tot += float(loss) * len(idx)
+        last = ep + 1 == epochs
+        log(f"epoch {ep + 1}: loss {tot / n:.4f} ({time.time() - t0:.0f} s)",
+            measure(model, held) if held and (last or ep % 2) else "")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(model.state_dict(), out)
+    return model
+
+
+def measure(model: Pupil, d: dict) -> dict:
+    """On held-out steps the teacher flew: of those where it changed what an aircraft is doing, the share the pupil
+    gets exactly; and of those where it did not, how often the pupil would have spoken."""
+    model.eval()
+    hit = np.zeros((len(HEADS), 4))
+    with torch.no_grad():
+        for i in range(0, len(d["x"]), 512):
+            sl = slice(i, i + 512)
+            logits, _, _ = model(torch.from_numpy(d["x"][sl]), torch.from_numpy(d["m"][sl]))
+            for j, (k, _) in enumerate(HEADS):
+                m = d.get("wm" if k == "mode" else "w", d["m"])[sl]
+                pred, y, prev = logits[k].argmax(-1).numpy(), d["y"][sl][..., j], d["prev"][sl][..., j]
+                c = (y != prev) & m
+                hit[j] += [(pred[c] == y[c]).sum(), c.sum(), ((pred != prev) & (pred != 0) & ~c & m).sum(), (~c & m).sum()]
+    model.train()
+    return {k: {"changes_right_pct": round(100 * hit[j][0] / max(hit[j][1], 1)), "changes": int(hit[j][1]),
+                "speaks_unasked_pct": round(100 * hit[j][2] / max(hit[j][3], 1), 2)} for j, (k, _) in enumerate(HEADS)}
+
+
+def load_model(path: Path) -> Pupil:
+    """A saved pupil, with however many order cues it was taught with (told from the width of its first layer)."""
+    state = torch.load(path)
+    model = Pupil(n_cues=state["inp.0.weight"].shape[1] - N_FEATURES)
+    model.load_state_dict(state, strict=False)  # (an older pupil has no slot head; it is not used flying)
+    model.eval()
+    return model
+
+
+# ---- command line --------------------------------------------------------------------------------------------
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("teach", help="the teacher flies training sessions alone; every step is kept")
+    a.add_argument("--sessions", type=int, default=100)
+    a.add_argument("--seed", type=int, default=3001)
+    a.add_argument("--first", type=int, default=0)
+    a.add_argument("--noise", type=float, default=0.0, help="the chance of a disturbance, an aircraft a step")
+    a.add_argument("--pupil", type=Path, default=None, help="with --noise: a pupil aboard, the disturbances its own")
+    a.add_argument("--busy", type=int, default=3, help="only hours with at least this many real arrivals")
+    a.add_argument("--drill", type=float, default=0.0,
+                   help="with --noise: the chance, an established aircraft a step, of a go-around called for practice")
+    a.add_argument("--out", type=Path, required=True)
+    a = sub.add_parser("fit", help="teach the pupil the marks")
+    a.add_argument("--data", type=Path, nargs="+", required=True)
+    a.add_argument("--out", type=Path, required=True)
+    a.add_argument("--start", type=Path, default=None, help="a pupil to go on from")
+    a.add_argument("--epochs", type=int, default=12)
+    a.add_argument("--change-weight", type=float, default=10.0)
+    a.add_argument("--held-weight", type=float, default=1.0,
+                   help="how many times an answer held after trying counts (flights flown with fly --trying)")
+    a = sub.add_parser("fly", help="the pupil flies, the teacher marking every step")
+    a.add_argument("--model", type=Path, required=True)
+    a.add_argument("--sessions", type=int, default=48)
+    a.add_argument("--seed", type=int, default=PRACTICE_SEED)
+    a.add_argument("--first", type=int, default=0)
+    a.add_argument("--share", type=float, default=0.0, help="the share of aircraft the teacher controls itself")
+    a.add_argument("--steady", type=float, default=STEADY,
+                   help="give a new level, a faster speed or a heading within 15 degrees of the standing one only "
+                        "when it is this many times as likely (1: whenever it is the likeliest)")
+    a.add_argument("--caution", type=float, default=0.0,
+                   help="show the pupil each gap behind the aircraft ahead as this many miles less than it is")
+    a.add_argument("--busy", type=int, default=3, help="only hours with at least this many real arrivals")
+    a.add_argument("--explore", type=float, default=0.0,
+                   help="practising: the chance, an aircraft a look, that an answer is drawn from the likely ones")
+    a.add_argument("--try", dest="attempt", type=int, default=0, help="practising: which go at these sessions this is")
+    a.add_argument("--trying", type=int, default=0,
+                   help="try before speaking (Trying): fly the copies this many at a time (0: no trying)")
+    a.add_argument("--gaps", action=argparse.BooleanOptionalAction, default=True,
+                   help="with --trying: a landing gap inside the minimum is trouble to try changes for as well "
+                        "(--no-gaps, --no-turn-ins and --no-idle together: trying as the test of 29 November "
+                        "flew it)")
+    a.add_argument("--turn-in", default="heading", choices=("heading", "track"),
+                   help="track: the heading given to an aircraft cleared for the approach allows for the wind")
+    a.add_argument("--turn-ins", action=argparse.BooleanOptionalAction, default=True,
+                   help="with --trying: for an aircraft turning in that a copy shows going around, try other headings")
+    a.add_argument("--idle", action=argparse.BooleanOptionalAction, default=True,
+                   help="with --trying: look for a runway standing idle with aircraft holding, and take one off its stack")
+    a.add_argument("--test", action="store_true",
+                   help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
+                        "report only: the scores are saved and the steps are not")
+    a.add_argument("--part", type=int, nargs=2, default=None, metavar=("FROM", "TO"),
+                   help="only the sessions numbered FROM to TO-1 of the --sessions asked for (counted from 0, after "
+                        "--first), with the same crews in their copies as when all are flown: to carry on a flight "
+                        "that was cut short")
+    a.add_argument("--out", type=Path, required=True)
+    a = sub.add_parser("best", help="practising: keep the best flight of each session from several tries")
+    a.add_argument("--tries", type=Path, nargs="+", required=True, help="the flights (fly --out), without .csv or .npz")
+    a.add_argument("--out", type=Path, required=True)
+    args = ap.parse_args()
+    torch.set_num_threads(1)
+    if args.cmd == "teach":
+        if args.seed == PRACTICE_SEED:
+            raise SystemExit("the practice sessions are not learnt from: another seed")
+        if args.pupil is not None and not args.noise:
+            raise SystemExit("--pupil goes with --noise: without it the pupil aboard does nothing")
+        aboard = None if args.pupil is None else load_model(args.pupil)
+        rows, samples = fly(aboard, sessions_of(args.seed, args.sessions, args.first, args.busy), 1.0,
+                            seed=args.seed, noise=args.noise, drill=args.drill)
+        save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
+        print("TOTAL", totals(rows))
+    elif args.cmd == "best":
+        best_of(args.tries, args.out)
+    elif args.cmd == "fit":
+        data, held = load(args.data)
+        print(len(data["x"]), "steps,", int(data["m"].sum()), "aircraft-steps to learn from;", len(held.get("x", [])),
+              "steps held out")
+        fit(data, held, args.out, args.epochs, args.change_weight, args.start, held_weight=args.held_weight)
+    else:
+        if args.explore and (args.seed == PRACTICE_SEED or args.test):
+            raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
+        if args.test and args.share:
+            raise SystemExit("the test sessions are flown by the pupil alone")
+        rows, samples = fly(load_model(args.model),
+                            sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test),
+                            args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
+                            steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
+                            trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
+                            trying_turn_ins=args.turn_ins, part=tuple(args.part) if args.part else None)
+        save_flight(args.out, rows, None if args.test else samples, args.share)
+        print("TOTAL", totals(rows))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,512 @@
+import random
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+
+from approach.ai import pupil as P
+
+
+def _view(**kw):
+    return SimpleNamespace(**{"cleared": None, "expedite": False, **kw})
+
+
+def test_headings_keep_to_the_five_degree_grid_controllers_use_on_both_runways():
+    ap = P.airport()
+    for runway in ("26L", "08R"):
+        geo = P.geometry(runway)
+        for mag in range(0, 360, 5):
+            true = ap.magnetic_to_true(float(mag))
+            k = P.hdg_class(true, geo)
+            assert 1 <= k <= 72
+            assert abs((ap.true_to_magnetic(P.hdg_value(k, geo)) - mag + 180) % 360 - 180) < 1e-6
+
+
+def test_levels_and_speeds_as_classes():
+    assert [P.alt_class(a) for a in (3000, 7000, 13000)] == [2, 6, 12]
+    assert [(k + 1) * 1000 for k in (2, 6, 12)] == [3000, 7000, 13000]  # as instructions() gives them back
+    assert [P.spd_class(s) for s in (160, 180, 220, 250)] == [1, 3, 7, 10]
+    assert [150 + 10 * k for k in (1, 3, 7, 10)] == [160, 180, 220, 250]
+
+
+def test_what_an_aircraft_has_been_told_follows_its_instructions():
+    geo = P.geometry("26L")
+    s = P.Standing(geo)
+    assert s.get("A") == [0, 0, 0, 0]
+    s.apply("A", "direct", "WILLO")
+    s.apply("A", "altitude", 7000)
+    assert s.get("A") == [2, 0, 6, 0]
+    s.apply("A", "hold", "WILLO")
+    assert s.get("A")[0] == 4
+    hdg = P.hdg_value(10, geo)
+    s.apply("A", "heading", hdg)
+    s.apply("A", "speed", 220)
+    assert s.get("A") == [1, 10, 6, 7]
+    s.apply("A", "cleared_ils", "26L")
+    assert s.get("A")[0] == 6
+    s.seen("A", "established")
+    assert s.get("A")[0] == 6
+    s.seen("A", "go_around")  # the clearance is over
+    assert s.get("A")[0] == 0
+
+
+def test_an_instruction_not_passed_on_takes_back_only_what_it_changed():
+    geo = P.geometry("26L")
+    s = P.Standing(geo)
+    s.apply("A", "altitude", 6000)
+    turn = s.apply("A", "heading", P.hdg_value(20, geo))
+    s.apply("A", "altitude", 3000)
+    s.apply("A", "speed", 180)
+    s.take_back("A", turn)  # the turn was blocked: the level and the speed given with it stand
+    assert s.get("A") == [0, 0, 2, 3]
+    # one changed again since is left alone
+    first = s.apply("A", "heading", P.hdg_value(20, geo))
+    s.apply("A", "cleared_ils", "26L")
+    s.take_back("A", first)
+    assert s.get("A") == [6, 0, 2, 3]
+
+
+def test_instructions_take_an_aircraft_from_what_it_was_told_to_what_is_wanted():
+    geo = P.geometry("26L")
+    for told, want in (([0, 0, 0, 0], [2, 0, 6, 7]), ([2, 0, 6, 7], [4, 0, 6, 7]), ([4, 0, 6, 7], [1, 30, 5, 7]),
+                       ([1, 30, 5, 7], [1, 44, 2, 3]), ([1, 44, 2, 3], [6, 50, 2, 3]), ([3, 0, 7, 10], [5, 0, 7, 10])):
+        s = P.Standing(geo)
+        s.of["A"] = list(told)
+        said = P.instructions(want, False, s.get("A"), _view(), geo)
+        for kind, value in said:
+            s.apply("A", kind, value)
+        assert s.get("A") == want, (told, want, said)
+    # nothing wanted anywhere: nothing said; the same as told: nothing said
+    assert P.instructions([0, 0, 0, 0], False, [1, 30, 5, 7], _view(), geo) == []
+    assert P.instructions([1, 30, 5, 7], False, [1, 30, 5, 7], _view(), geo) == []
+    # off the approach: the clearance is cancelled first
+    said = P.instructions([1, 12, 3, 3], False, [6, 50, 2, 3], _view(cleared="26L"), geo)
+    assert [k for k, _ in said][:2] == ["cancel_approach", "heading"]
+    # expedite only once
+    assert P.instructions([0, 0, 0, 0], True, [1, 30, 5, 7], _view(), geo) == [("expedite", None)]
+    assert P.instructions([0, 0, 0, 0], True, [1, 30, 5, 7], _view(expedite=True), geo) == []
+
+
+def test_a_row_and_the_network():
+    geo = P.geometry("08R")
+    a = {"along": 12.0, "lateral": -4.0, "alt_ft": 5000.0, "vs_fpm": -800.0, "cas_kt": 220.0, "gs_kt": 240.0,
+         "hdg": 270.0, "trk": 268.0, "target_hdg": 270.0, "target_alt": 4000.0, "target_spd": 220.0, "cleared": None,
+         "loc": False, "gs": False, "expedite": False, "phase": "vectoring", "released_t": 100.0, "wind_e_kt": 10.0,
+         "wind_n_kt": -5.0, "actype": "A320", "wake": "M", "holding": False}
+    row = P.features(a, 400.0, geo, [1, 30, 5, 7])
+    assert len(row) == P.N_FEATURES and all(np.isfinite(row))
+    assert row[P.N_SEEN:P.N_SEEN + P.N_MODE] == [0, 1, 0, 0, 0, 0, 0]
+    x = torch.zeros(2, P.N_MAX, P.N_FEATURES)
+    x[0, 0] = torch.tensor(row)
+    m = torch.zeros(2, P.N_MAX, dtype=torch.bool)
+    m[0, 0] = m[1, :3] = True
+    logits, exp, stage = P.Pupil()(x, m)
+    assert {k: tuple(logits[k].shape) for k, _ in P.HEADS} == {k: (2, P.N_MAX, n) for k, n in P.HEADS}
+    assert tuple(logits["slot"].shape) == (2, P.N_MAX)
+    assert P.slot_of(None) == -1.0 and P.slot_of(-5) == 0.0 and P.slot_of(600) == 1.0 and P.slot_of(4000) == 3.0
+    assert tuple(exp.shape) == (2, P.N_MAX) and tuple(stage.shape) == (2, P.N_MAX, len(P.STAGES))
+
+
+def test_the_order_cues_come_from_the_rows_alone():
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    for i, (along, lat, loc) in enumerate(((4.0, 0.0, 1.0), (9.0, 0.0, 1.0), (5.0, -6.0, 0.0), (30.0, 12.0, 0.0))):
+        x[0, i, 0], x[0, i, 1], x[0, i, 16], m[0, i] = along / 40.0, lat / 40.0, loc, True
+    c = P.cues(x, m)[0]
+    togo = (c[:4, 0] * 50.0).tolist()
+    assert abs(togo[0] - 4.0) < 1e-4 and abs(togo[1] - 9.0) < 1e-4  # on the final: the miles along it
+    assert abs(togo[2] - (9.6 + 4.61 + 14.0)) < 1e-3  # on the downwind: to its end, the base leg, an 11 NM final
+    assert [round(float(r) * 10) for r in c[:4, 1]] == [0, 1, 2, 3]  # how many have less to go
+    assert abs(float(c[1, 2]) * 10 - 5.0) < 1e-4 and abs(float(c[0, 3]) * 10 - 5.0) < 1e-4  # the gaps ahead and behind
+    assert float(c[0, 2]) * 10 == 20.0  # nobody ahead of the first
+    assert torch.all(c[4:] == 0)
+    # the landing times an arrival manager would reckon: 23 s a mile on the final, 84 s behind the one before
+    lands = (c[:4, 5] * 600.0).tolist()
+    assert abs(lands[0] - 92.0) < 1e-2 and abs(lands[1] - 207.0) < 1e-2  # 4 and 9 NM out: neither waits
+    assert abs(float(c[1, 4])) < 1e-6
+    third = max(18.0 * (9.6 + 4.61 + 14.0), 207.0 + 84.0)
+    assert abs(lands[2] - third) < 1e-1
+
+
+def _ac(geo, fix=0, d_along=0.0, d_lat=0.0, **kw):
+    """An aircraft's fields, placed relative to a stack's fix."""
+    fa, fl = geo["fixes"][fix]
+    a = {"along": fa + d_along, "lateral": fl + d_lat, "alt_ft": 12000.0, "vs_fpm": 0.0, "cas_kt": 220.0,
+         "gs_kt": 240.0, "hdg": 270.0, "trk": 270.0, "target_hdg": 270.0, "target_alt": 12000.0, "target_spd": 220.0,
+         "cleared": None, "loc": False, "gs": False, "expedite": False, "phase": "vectoring", "released_t": 0.0,
+         "wind_e_kt": 0.0, "wind_n_kt": 0.0, "actype": "A320", "wake": "M", "holding": False}
+    a.update(kw)
+    return a
+
+
+def _picture(geo, acs):
+    """Rows for (fields, told) pairs, and the cues worked out from them."""
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    for i, (a, told) in enumerate(acs):
+        x[0, i], m[0, i] = torch.tensor(P.features(a, 100.0, geo, told)), True
+    return x, m, P.cues(x, m)[0]
+
+
+def test_the_levels_of_a_stack_as_they_have_been_given_out():
+    geo = P.geometry("26L")
+    step = lambda c, i: round(float(c[i, 13]) * 5000)  # noqa: E731  how far down it could go
+    free = lambda c, i: round(float(c[i, 14]) * 15000)  # noqa: E731
+    lv = P.alt_class
+    to_willo, hold_willo = 2, 4
+    # two on their way to WILLO with 7,000 and 8,000 ft, far apart, and a third not yet told anything
+    first = (_ac(geo, d_along=20.0, alt_ft=12000.0, target_alt=7000.0), [to_willo, 0, lv(7000), 0])
+    second = (_ac(geo, d_lat=30.0, alt_ft=13000.0, target_alt=8000.0), [to_willo, 0, lv(8000), 0])
+    new = (_ac(geo, d_along=-25.0, alt_ft=14000.0, target_alt=14000.0), [0, 0, 0, 0])
+    _, _, c = _picture(geo, [first, second, new])
+    assert [free(c, i) for i in range(3)] == [7000, 8000, 9000]
+    assert [step(c, i) for i in range(2)] == [0, 0] and float(c[:3, 16].sum()) == 0.0
+    # the first is sent off on a heading: the level below the second is free from that moment
+    gone = (dict(first[0], target_alt=5000.0), [1, 10, lv(5000), 0])
+    _, _, c = _picture(geo, [gone, second, new])
+    assert free(c, 1) == 7000 and step(c, 1) == 1000 and free(c, 2) == 8000
+    # two holding one above the other: the lower one leaves on a heading, and the upper one's level below is free
+    # only once it has left it by 950 ft
+    lower = _ac(geo, alt_ft=7000.0, target_alt=7000.0, holding=True)
+    upper = (_ac(geo, d_along=2.0, alt_ft=8000.0, target_alt=8000.0, holding=True), [hold_willo, 0, lv(8000), 0])
+    _, _, c = _picture(geo, [(lower, [hold_willo, 0, lv(7000), 0]), upper])
+    assert free(c, 1) == 8000 and step(c, 1) == 0
+    leaving = dict(lower, holding=False, target_alt=5000.0)
+    _, _, c = _picture(geo, [(leaving, [1, 10, lv(5000), 0]), upper])
+    assert free(c, 1) == 8000 and step(c, 1) == 0  # still at 7,000 ft, 2 NM away
+    _, _, c = _picture(geo, [(dict(leaving, alt_ft=6000.0), [1, 10, lv(5000), 0]), upper])
+    assert free(c, 1) == 7000 and step(c, 1) == 1000
+    # two of a stack given the same level: each is shown it, and only one of them is shown the way out
+    same = (_ac(geo, d_along=3.0, alt_ft=8000.0, target_alt=8000.0, holding=True), [hold_willo, 0, lv(8000), 0])
+    _, _, c = _picture(geo, [upper, same])
+    assert c[:2, 16].tolist() == [1.0, 1.0]
+    assert sorted(free(c, i) for i in range(2)) == [7000, 8000]
+
+
+def test_a_row_retold_is_the_row_the_aircraft_has_once_it_has_the_instruction():
+    off = P.heading_offsets()
+    for runway in ("26L", "08R"):
+        geo = P.geometry(runway)
+        a = _ac(geo, alt_ft=9000.0, target_alt=9000.0, holding=True)
+        told = [4, 0, P.alt_class(9000), P.spd_class(220)]
+        after = [1, 14, P.alt_class(5000), P.spd_class(180)]  # off the hold on a heading, down, slower
+        row = np.array(P.features(a, 100.0, geo, told), dtype=np.float32)
+        P.retold(row, told, after, off)
+        b = dict(a, holding=False, target_alt=5000.0, target_spd=180.0, target_hdg=P.hdg_value(14, geo))
+        assert np.allclose(row, np.array(P.features(b, 100.0, geo, after), dtype=np.float32), atol=1e-5)
+        ils = [6, 14, P.alt_class(5000), P.spd_class(180)]
+        P.retold(row, after, ils, off)
+        b = dict(b, cleared=runway)
+        assert np.allclose(row, np.array(P.features(b, 100.0, geo, ils), dtype=np.float32), atol=1e-5)
+
+
+def test_each_answer_is_learnt_from_the_picture_as_it_stands_at_its_turn():
+    geo = P.geometry("26L")
+    lv = P.alt_class
+    # one holding at 7,000 ft is released on a heading; the one above it on its way to the stack is given its level
+    # in the same step; a third far away is told nothing
+    acs = [(_ac(geo, d_lat=25.0, alt_ft=13000.0, target_alt=8000.0), [2, 0, lv(8000), 0]),
+           (_ac(geo, alt_ft=7000.0, target_alt=7000.0, holding=True), [4, 0, lv(7000), 0]),
+           (_ac(geo, fix=1, alt_ft=9000.0, target_alt=7000.0), [3, 0, lv(7000), 0])]
+    x, m, _ = _picture(geo, acs)
+    prev = np.zeros((1, P.N_MAX, 4), dtype=np.int64)
+    for i, (_, told) in enumerate(acs):
+        prev[0, i] = told
+    y = prev.copy()
+    y[0, 1] = [1, 10, lv(5000), 0]
+    y[0, 0, 2] = lv(7000)
+    d = {"x": x.numpy(), "m": m.numpy(), "y": y, "prev": prev, "sid": np.array([7])}
+    e = P.in_turn(d)
+    # the step as it was, as it is after the release, and (if anyone is still to be asked) after the level
+    n = len(e["x"])
+    assert n in (2, 3) and e["sid"].tolist() == [7] * n
+    assert int(e["w"].sum()) == int(e["wm"].sum()) == 3  # each aircraft learns each answer once
+    assert not e["w"][0, 0]  # the one given the level is not asked for it before the release
+    k = next(k for k in range(n) if e["w"][k, 0])
+    assert e["prev"][k, 1].tolist() == y[0, 1].tolist() and e["x"][k, 1, P.N_SEEN + 1] == 1.0  # it sees the release
+    c = P.cues(torch.from_numpy(e["x"]), torch.from_numpy(e["m"]))
+    assert round(float(c[k, 0, 13]) * 5000) == 1000 and abs(float(c[0, 0, 13])) < 1e-6  # and so the free level below it
+    assert np.array_equal(e["x"][0], d["x"][0])  # the first picture is the step as it was
+
+
+def test_small_changes_wait_until_the_pupil_is_surer_and_a_slower_speed_never_does():
+    told = [1, 30, 5, 7]  # on a heading, a level and a speed
+
+    def logits(mode=1, hdg=30, alt=5, spd=7, lead=3.0):
+        """The pupil's answers for one aircraft: each as given, ``lead`` ahead of what stands (in log likelihood)."""
+        out = {}
+        for (k, n), want, cur in zip(P.HEADS, (mode, hdg, alt, spd), told):
+            row = torch.full((1, 1, n), -10.0)
+            row[0, 0, cur] = 0.0
+            row[0, 0, want] = lead if want != cur else 0.0
+            out[k] = row
+        return out
+
+    pick = lambda steady, **kw: P.Flight._pick(SimpleNamespace(steady=steady, explore=0.0), logits(**kw), 0, told)  # noqa: E731
+    assert pick(1.0, hdg=31, alt=4, spd=8, lead=0.3) == [1, 31, 4, 8]  # whenever it is the likeliest
+    assert pick(2.0, hdg=31, alt=4, spd=8, lead=0.3) == told  # not yet twice as likely: all three wait
+    assert pick(2.0, hdg=31, alt=4, spd=8, lead=1.0) == [1, 31, 4, 8]
+    assert pick(2.0, hdg=40, lead=0.3) == [1, 40, 5, 7]  # a real turn (50 degrees) never waits
+    assert pick(2.0, spd=6, lead=0.3) == [1, 30, 5, 6]  # nor a slower speed
+    # nor anything given with a change of what it is doing
+    assert pick(2.0, mode=6, hdg=31, alt=4, spd=8, lead=0.3) == [6, 31, 4, 8]
+
+
+def test_caution_shows_the_gap_behind_the_aircraft_ahead_as_smaller_than_it_is():
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    for i, along in enumerate((4.0, 9.0)):  # two on the final, 5 NM apart
+        x[0, i, 0], x[0, i, 16], m[0, i] = along / 40.0, 1.0, True
+    plain, careful = P.cues(x, m)[0], P.cues(x, m, caution=1.0)[0]
+    assert abs(float(plain[1, 2]) * 10 - 5.0) < 1e-4 and abs(float(careful[1, 2]) * 10 - 4.0) < 1e-4
+    assert abs(float(plain[1, 11] - careful[1, 11]) * 10 - 1.0) < 1e-4  # and so its room to spare
+    assert float(careful[0, 2]) == float(plain[0, 2])  # nobody ahead of the first: nothing to be careful of
+    assert float(careful[1, 5]) >= float(plain[1, 5])  # landings reckoned further apart
+
+
+def test_practising_now_and_then_draws_an_answer_from_the_likely_ones():
+    told = [1, 30, 5, 7]
+    logits = {k: torch.full((1, 1, n), -20.0) for k, n in P.HEADS}
+    for (k, _), cur in zip(P.HEADS, told):
+        logits[k][0, 0, cur] = 0.0  # the pupil is sure of what stands
+    logits["spd"][0, 0, 3] = 0.0  # except between two speeds
+    flight = SimpleNamespace(steady=2.0, explore=1.0, rng=random.Random(4), torch_rng=torch.Generator().manual_seed(4))
+    seen = {tuple(P.Flight._pick(flight, logits, 0, told)) for _ in range(200)}
+    assert seen == {(1, 30, 5, 7), (1, 30, 5, 3)}  # only answers it thinks likely are ever drawn
+    flight.explore = 0.0
+    assert {tuple(P.Flight._pick(flight, logits, 0, told)) for _ in range(20)} <= {(1, 30, 5, 7), (1, 30, 5, 3)}
+
+
+def test_the_best_flight_of_each_session_is_kept_with_what_the_pupil_did_as_its_marks(tmp_path):
+    def flight(name, losses, did):
+        rows = [{"session": 40 + n, "arrivals": 10, "landed": 10, "separation_losses": lo, "go_arounds": 0,
+                 "gaps_inside_minimum": 0, "minutes_per_arrival_all": 16.0, "pupil_instructions": 0, "pupil_blocked": 0}
+                for n, lo in enumerate(losses)]
+        steps = {"x": np.zeros((4, P.N_MAX, P.N_FEATURES), dtype=np.float32), "m": np.ones((4, P.N_MAX), dtype=bool),
+                 "y": np.zeros((4, P.N_MAX, 4), dtype=np.int64), "prev": np.zeros((4, P.N_MAX, 4), dtype=np.int64),
+                 "did": np.full((4, P.N_MAX, 4), did, dtype=np.int64), "sid": np.array([0, 0, 1, 1])}
+        P.save_flight(tmp_path / name, rows, steps, 0.0)
+        return tmp_path / name
+
+    a, b = flight("a", [3, 0], 1), flight("b", [1, 2], 2)
+    result = P.best_of([a, b], tmp_path / "best.npz", log=lambda *_: None)
+    assert result["best_of_each_session"]["separation_losses"] == 1  # session 0 from b, session 1 from a
+    z = np.load(tmp_path / "best.npz")
+    assert len(z["x"]) == 4 and float(z["share"]) == 0.0
+    assert sorted(set(z["y"].ravel().tolist())) == [1, 2]  # its own flying, not the teacher's marks
+    assert {(int(s), int(y)) for s, y in zip(z["sid"], z["y"][:, 0, 0])} == {(0, 2), (1, 1)}
+    data, held = P.load([tmp_path / "best.npz"])
+    assert len(data["x"]) == 4 and not held  # all of it is learnt from
+
+
+def _trying(standing, base, outcome):
+    """A Trying with stand-ins around it: two aircraft, copies that come out as ``base`` with nothing changed and as
+    ``outcome(change)`` with a change."""
+    forced = []
+    flight = SimpleNamespace(owner={"AAA1": "pupil", "BBB2": "pupil"}, done=SimpleNamespace(get=standing.get),
+                             force=lambda cs, kind, answer, until: forced.append((cs, kind, answer, until)))
+    world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1"), SimpleNamespace(cs="BBB2"),
+                                           SimpleNamespace(cs="CCC3", cleared="26L", loc=False),
+                                           SimpleNamespace(cs="DDD4", cleared="26L", loc=True)])
+    tries = object.__new__(P.Trying)
+    tries.env, tries.flight = SimpleNamespace(session=SimpleNamespace(t=600.0, world=world)), flight
+    tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
+    tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
+    tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
+    tries.turn_ins = False
+    tries.stats, tries.changes = P.Counter(), []
+    tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
+    return tries, forced
+
+
+def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
+    tries, _ = _trying({"AAA1": [1, 10, 3, 5], "BBB2": [4, 0, 6, 1]}, {}, None)
+    assert tries.alternatives("AAA1") == [("AAA1", 3, 4), ("AAA1", 3, 3), ("AAA1", 3, 6),  # slower, slower still, faster
+                                          ("AAA1", 2, 4),  # a level higher
+                                          ("AAA1", 1, 8), ("AAA1", 1, 12),  # ten degrees either side
+                                          ("AAA1", 0, 1)]  # what it is doing, left as it is
+    assert tries.alternatives("BBB2") == [("BBB2", 3, 2), ("BBB2", 2, 7), ("BBB2", 0, 4)]  # holding, at the slowest speed
+    tries, _ = _trying({"DDD4": [6, 7, 2, 3]}, {}, None)  # on the final approach
+    assert [c for c in tries.alternatives("DDD4") if c[1] == 3] == [("DDD4", 3, 2), ("DDD4", 3, 1), ("DDD4", 3, 4)]
+    tries.gaps = True  # with close gaps as trouble: not sped up to open the gap behind it, and a slower speed stands
+    assert [c for c in tries.alternatives("DDD4") if c[1] == 3] == [("DDD4", 3, 2, 300.0), ("DDD4", 3, 1, 300.0)]
+    assert ("AAA1", 3, 6) not in tries.alternatives("DDD4") and len(tries.alternatives("DDD4")) == 4
+    assert ("AAA1", 3, 6) in _trying({"AAA1": [1, 10, 3, 5]}, {}, None)[0].alternatives("AAA1")
+
+
+def test_an_aircraft_turning_in_is_tried_on_other_headings_kept_until_it_is_on_the_line():
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6], "CCC3": [6, 7, 2, 2], "DDD4": [6, 7, 2, 2]}
+    tries, forced = _trying(standing, {}, None)
+    assert not [c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1]  # off unless asked for
+    tries.turn_ins = True
+    turns = [c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1]  # cleared, not yet on the line
+    assert turns == [("CCC3", 1, 5, 300.0), ("CCC3", 1, 9, 300.0), ("CCC3", 1, 3, 300.0), ("CCC3", 1, 11, 300.0)]
+    assert not [c for c in tries.alternatives("CCC3") if c[1] == 1]  # only where the copy shows it going around
+    assert not [c for c in tries.alternatives("DDD4", going_around=True) if c[1] == 1]  # on the line: a heading would do nothing
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    around = {**quiet, "go_arounds": ["CCC3"]}
+    tries, forced = _trying(standing, around, lambda change: quiet if change[:3] == ("CCC3", 1, 9) else around)
+    tries.turn_ins = True
+    tries.flight.owner["CCC3"] = "pupil"
+    tries.looks = []
+    tries.look()
+    assert forced == [("CCC3", 1, 9, 900.0)]  # held for as long as the copies fly, not for a minute
+    assert tries.changes[0]["held_s"] == 300 and tries.looks[0]["made"] == ("CCC3", 1, 9, 300.0)
+    # a heading that leaves it still cleared and off the line when the copy ends has only put the go-around off
+    put_off = lambda change: {**quiet, "late": ["CCC3"]} if change[:3] == ("CCC3", 1, 9) else around  # noqa: E731
+    tries, forced = _trying(standing, around, put_off)
+    tries.turn_ins = True
+    tries.flight.owner["CCC3"] = "pupil"
+    tries.look()
+    assert not forced
+    # an aircraft on a heading whose old clearance still stands is not turning in: the usual ten degrees for a minute
+    standing["CCC3"] = [1, 30, 2, 2]
+    tries, forced = _trying(standing, {}, None)
+    tries.turn_ins = True
+    assert [c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1] == [("CCC3", 1, 28), ("CCC3", 1, 32)]
+    tries.flight.forced = {"CCC3": {1: (30, 700.0)}}  # unless that heading is a turn-in tried before and still held
+    assert len([c for c in tries.alternatives("CCC3", going_around=True) if c[1] == 1 and len(c) == 4]) == 4
+    tries.flight.forced = {"CCC3": {1: (30, 500.0)}}  # (no longer held)
+    assert not [c for c in tries.alternatives("CCC3", going_around=True) if len(c) == 4]
+
+
+def test_an_approach_that_has_not_come_right_when_a_copy_ends_counts_as_a_go_around():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    tries, _ = _trying({}, {}, None)
+    assert tries.score({**quiet, "late": ["AAA1"]}) == tries.score({**quiet, "go_arounds": ["AAA1"]})
+    assert tries.score(quiet) - tries.score({**quiet, "late": ["AAA1"]}) == 3.0
+    # a level higher that only puts the go-around off past the end of the copy is not made
+    standing = {"AAA1": [6, 7, 2, 2], "BBB2": [1, 20, 4, 6]}
+    around = {**quiet, "go_arounds": ["AAA1"]}
+    tries, forced = _trying(standing, around, lambda change: {**quiet, "late": ["AAA1"]})
+    tries.look()
+    assert not forced
+
+
+def test_an_approach_broken_off_by_the_controller_is_counted_and_a_go_around_is_not_counted_twice():
+    def view(cs, along, lateral=0.5, cleared=None):
+        return SimpleNamespace(cs=cs, along=along, lateral=lateral, cleared=cleared)
+
+    events = []
+    session = SimpleNamespace(t=0.0, log=SimpleNamespace(events=events), world=SimpleNamespace(views=lambda: now))
+    count = P.BrokenOff()
+    steps = [  # AAA1 cleared, taken off the approach and flown past the runway; BBB2 past it, never cleared;
+        # CCC3 sent round by the tower as it passes; DDD4 cleared long ago, well to the side
+        (0.0, [view("AAA1", 4.0, cleared="26L"), view("BBB2", 3.0), view("CCC3", 0.5, cleared="26L"), view("DDD4", 2.0, 6.0)]),
+        (10.0, [view("AAA1", 3.5), view("BBB2", 2.0), view("CCC3", -0.1), view("DDD4", 1.0, 6.0)]),
+        (20.0, [view("AAA1", 1.0), view("BBB2", -0.5), view("CCC3", -0.6), view("DDD4", -1.0, 6.0)]),
+        (80.0, [view("AAA1", -0.5), view("BBB2", -4.0), view("CCC3", -3.0), view("DDD4", -5.0, 6.0)]),
+        (150.0, [view("AAA1", -4.0)]),
+    ]
+    for t, now in steps:
+        session.t = t
+        if t == 20.0:
+            events.append({"kind": "go_around", "cs": "CCC3"})
+        count.step(session)
+    assert count.count == 1 and count.total() == 1  # AAA1 alone
+    session.t, now = 400.0, [view("AAA1", 5.0, cleared="26L")]
+    count.step(session)
+    session.t, now = 410.0, [view("AAA1", -0.2)]
+    count.step(session)
+    assert count.count == 1 and count.total() == 2  # past it again as the session ends: counted too
+
+
+def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_show_no_trouble():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    trouble = {**quiet, "losses": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+    slower_behind = lambda change: quiet if change == ("BBB2", 3, 5) else trouble  # noqa: E731
+    tries, forced = _trying(standing, trouble, slower_behind)
+    tries.look()
+    assert forced == [("BBB2", 3, 5, 660.0)]  # the one change that cleared it, held for a minute
+    assert tries.changes[0]["aircraft"] == "BBB2" and tries.changes[0]["kind"] == "spd" and tries.changes[0]["gain"] == 5.0
+    tries.look()
+    assert len(forced) == 1  # no second look until LOOK_EVERY_S has passed
+    tries, forced = _trying(standing, quiet, slower_behind)
+    tries.look()
+    assert not forced and tries.stats["looks"] == 1 and not tries.stats["looks_with_trouble"]
+    tries, forced = _trying(standing, trouble, lambda change: {**trouble, "aircraft_minutes": 49.0})
+    tries.look()
+    assert not forced  # a change that saves a little time and no trouble is not worth making
+    around = {**quiet, "go_arounds": ["BBB2"]}
+    tries, forced = _trying(standing, around, lambda change: {**quiet, "left_area": ["BBB2"]})
+    tries.look()
+    assert not forced  # a go-around is not worth taking an aircraft out of the radar manoeuvring area for
+    tries, forced = _trying(standing, trouble, lambda change: {**quiet, "left_area": ["BBB2"]})
+    tries.look()
+    assert len(forced) == 1 and tries.changes[0]["gain"] == 2.0  # a loss of separation is
+    close = {**quiet, "gaps": [["AAA1", "BBB2"]]}
+    tries, forced = _trying(standing, close, slower_behind)
+    tries.look()
+    assert not forced  # a close landing gap alone is not trouble to try changes for, unless asked
+    tries, forced = _trying(standing, close, slower_behind)
+    tries.gaps = True
+    tries.look()
+    assert forced == [("BBB2", 3, 5, 660.0)]
+
+
+def test_with_the_runway_idle_the_lowest_aircraft_of_a_stack_is_taken_off_it_if_that_is_no_worse():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    standing = {"AAA1": [4, 0, 7, 3], "BBB2": [4, 0, 6, 3], "EEE5": [5, 0, 6, 3]}
+
+    def holding(on_a_heading=None):
+        tries, forced = _trying(standing, quiet, lambda change: quiet)
+        tries.idle = True
+        tries.flight.owner["EEE5"] = "pupil"
+        if on_a_heading:
+            tries.flight.done = SimpleNamespace(get={**standing, on_a_heading: [1, 30, 5, 3]}.get)
+        world = tries.env.session.world
+        world.views = lambda: [SimpleNamespace(cs="AAA1", alt_ft=8000.0, phase="holding"),
+                               SimpleNamespace(cs="BBB2", alt_ft=7000.0, phase="holding"),
+                               SimpleNamespace(cs="EEE5", alt_ft=7100.0, phase="holding")]
+        world.pilots = {"AAA1": SimpleNamespace(hold_fix="WILLO"), "BBB2": SimpleNamespace(hold_fix="WILLO"),
+                        "EEE5": SimpleNamespace(hold_fix="TIMBA")}
+        return tries, forced
+
+    tries, forced = holding()
+    tries.look()
+    assert forced == [("BBB2", 4, 1, 900.0)]  # the lowest of the two stacks' lowest, kept off its stack five minutes
+    assert tries.stats["idle_releases"] == 1 and tries.changes[0]["kind"] == "off its stack"
+    tries, forced = holding()
+    tries._fly = lambda jobs, horizon_s=None: [{**quiet, "losses": [["BBB2", "X"]] if c and c[0] == "BBB2" else []}
+                                               for _, c in jobs]
+    tries.look()
+    assert forced == [("EEE5", 4, 1, 900.0)]  # the other stack's, where taking that one off ends in a loss of separation
+    tries, forced = holding()
+    tries._fly = lambda jobs, horizon_s=None: [{**quiet, "go_arounds": ["A"] if c else []} for _, c in jobs]
+    tries.look()
+    assert not forced and tries.stats["idle_looks"] == 1  # neither, where both come out worse than leaving them
+    tries, forced = holding(on_a_heading="EEE5")
+    tries.look()
+    assert not forced and not tries.stats["idle_looks"]  # an aircraft is on its way in: the runway is not idle
+    tries, forced = holding(on_a_heading="EEE5")
+    tries.idle_room = 1
+    tries.look()
+    assert forced == [("BBB2", 4, 1, 900.0)]  # unless one on its way in still counts as idle
+    tries.last_look = -1e9
+    tries.look()
+    assert len(forced) == 1  # and not a second within a minute and a half of the first
+    tries, forced = holding(on_a_heading="EEE5")
+    tries.idle_room = 1
+    tries.env.session.world.pilots["AAA1"] = SimpleNamespace(hold_fix=None)  # (on its way to its stack, not yet holding)
+    tries.look()
+    assert not forced  # one aircraft holding is not a queue
+
+
+def test_recordings_from_before_answers_were_held_load_beside_those_with_them(tmp_path):
+    def steps(held=None):
+        z = {"x": np.zeros((3, P.N_MAX, P.N_FEATURES), dtype=np.float32), "m": np.ones((3, P.N_MAX), dtype=bool),
+             "y": np.zeros((3, P.N_MAX, 4), dtype=np.int64), "prev": np.zeros((3, P.N_MAX, 4), dtype=np.int64),
+             "exp": np.zeros((3, P.N_MAX), dtype=np.float32), "stage": np.zeros((3, P.N_MAX), dtype=np.int64),
+             "sid": np.array([1, 1, 2]), "did": np.zeros((3, P.N_MAX, 4), dtype=np.int64)}
+        if held is not None:
+            z["held"] = held
+        return z
+
+    held = np.zeros((3, P.N_MAX, 4), dtype=bool)
+    held[1, 0, 3] = True  # a speed held for the first aircraft at the second step
+    np.savez(tmp_path / "old.npz", share=0.0, noise=0.0, **steps())
+    np.savez(tmp_path / "tried.npz", share=0.0, noise=0.0, **steps(held))
+    data, _ = P.load([tmp_path / "old.npz", tmp_path / "tried.npz"])
+    assert data["held"].shape == (6, P.N_MAX, 4) and int(data["held"].sum()) == 1 and bool(data["held"][4, 0, 3])
+    assert "did" not in data  # only what is learnt from is kept

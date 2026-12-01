@@ -13,4 +13,6 @@ Each folder is one shadow-mode run (`python -m approach.live.shadow`): the look-
 
 The recordings these were made from stay local (`data/raw/live/`, not committed).
 
+A run whose `run.json` names a `trained_network` (from `2026-11-29T1602` on) was flown by a trained network giving every instruction itself, with no planner or look-ahead under it (`run --pupil`, [`approach/ai/pupil.py`](../../approach/ai/pupil.py)); its `run.json` has the network's count of instructions in place of the look-ahead's counts.
+
 The aircraft positions come from [adsb.lol](https://www.adsb.lol)'s live feed, under the Open Database License (ODbL 1.0), so the files in these folders that are made from it are under the ODbL too.

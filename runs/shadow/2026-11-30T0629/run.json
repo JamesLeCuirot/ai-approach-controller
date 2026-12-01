@@ -1,0 +1,158 @@
+{
+ "t0_epoch": 1796020359.0,
+ "start_utc": "2026-11-30 06:32:39",
+ "minutes": 60.0,
+ "runway": "26L",
+ "winds": "NOAA GFS 0.25 degree, run 2026-11-30 00Z + 6 h",
+ "handed_over": 20,
+ "judged": 144,
+ "counts": {
+  "landed": 20,
+  "go_arounds": 0,
+  "separation_losses": 0,
+  "losses_at_stack": 0,
+  "losses_out_of_reach": 0,
+  "wake_infringements": 1,
+  "instructions": 0,
+  "blocked": 0,
+  "decisions": 431,
+  "base_turns": 0,
+  "turns_held": 0
+ },
+ "scores": {
+  "arrivals": 20,
+  "landed": 20,
+  "separation_losses": 0,
+  "wake_violations": 1,
+  "min_spacing_nm": 2.8,
+  "mean_spacing_nm": 5.3,
+  "track_miles_per_arrival": 58.6,
+  "minutes_per_arrival": 17.0,
+  "minutes_per_arrival_all": 17.0,
+  "instructions": 506,
+  "instructions_per_arrival": 25.3,
+  "safety_blocks": 27,
+  "go_arounds": 0,
+  "stable_at_1000ft_pct": 100,
+  "left_rma": 0,
+  "minutes_outside_rma": 0.0,
+  "below_minimum_altitude": 0
+ },
+ "most_behind_clock_s": 66,
+ "planner": {
+  "height_by": "time",
+  "free_speed": "fast",
+  "expedite": true,
+  "straight_in": true,
+  "released_order": true,
+  "slow_room": true,
+  "stack_check": "holders",
+  "final_room": true,
+  "release_where": "first_near",
+  "margin_nm": 0.5,
+  "cancel_missed": true,
+  "overshoot": "rejoin",
+  "expedite_rate": "p75",
+  "downwind": "fresh",
+  "absorb_s": 20,
+  "eta": "speeds",
+  "release_share": 0.8,
+  "fill": true,
+  "release_turn": 120
+ },
+ "trained_network": "pupil_08_practice_round_1.pt",
+ "instructions": 533,
+ "blocked_by_the_safety_check": 27,
+ "trying": {
+  "copies": 456,
+  "looks": 138,
+  "looks_with_trouble": 12,
+  "changes": 12
+ },
+ "changes_made_after_trying": [
+  {
+   "t": 1200,
+   "aircraft": "EJU78AN",
+   "kind": "spd",
+   "answer": 6,
+   "gain": 2.5
+  },
+  {
+   "t": 1230,
+   "aircraft": "EJU62YF",
+   "kind": "spd",
+   "answer": 10,
+   "gain": 2.5
+  },
+  {
+   "t": 1260,
+   "aircraft": "EJU62YF",
+   "kind": "hdg",
+   "answer": 1,
+   "gain": 5.0
+  },
+  {
+   "t": 1320,
+   "aircraft": "EZS42BY",
+   "kind": "hdg",
+   "answer": 17,
+   "gain": 6.5
+  },
+  {
+   "t": 1380,
+   "aircraft": "EZS42BY",
+   "kind": "mode",
+   "answer": 1,
+   "gain": 7.5
+  },
+  {
+   "t": 1470,
+   "aircraft": "EJU78AN",
+   "kind": "hdg",
+   "answer": 15,
+   "gain": 2.5
+  },
+  {
+   "t": 1500,
+   "aircraft": "EZS42BY",
+   "kind": "hdg",
+   "answer": 5,
+   "gain": 1.5
+  },
+  {
+   "t": 1530,
+   "aircraft": "EZS42BY",
+   "kind": "hdg",
+   "answer": 3,
+   "gain": 3.0
+  },
+  {
+   "t": 2460,
+   "aircraft": "EJU37UT",
+   "kind": "spd",
+   "answer": 2,
+   "gain": 5.0
+  },
+  {
+   "t": 2490,
+   "aircraft": "WZZ625",
+   "kind": "spd",
+   "answer": 1,
+   "gain": 1.0
+  },
+  {
+   "t": 2580,
+   "aircraft": "EZY818",
+   "kind": "alt",
+   "answer": 3,
+   "gain": 5.0
+  },
+  {
+   "t": 2640,
+   "aircraft": "EJU37UT",
+   "kind": "spd",
+   "answer": 2,
+   "gain": 2.5
+  }
+ ]
+}
