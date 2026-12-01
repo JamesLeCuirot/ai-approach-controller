@@ -313,7 +313,7 @@ def _trying(standing, base, outcome):
     tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
-    tries.turn_ins, tries.to_go = False, False
+    tries.turn_ins, tries.to_go, tries.margin_nm = False, False, 0.0
     tries.stats, tries.changes = P.Counter(), []
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
@@ -337,6 +337,21 @@ def test_with_to_go_the_minutes_left_to_fly_when_a_copy_ends_count_against_a_cha
     tries.look()
     assert len(forced) == 1 and forced[0][:3] == ("AAA1", 0, 1)  # among those that open the gap, the one that costs least
     assert abs(tries.changes[0]["gain"] - (3.0 - 0.1 * 6.0)) < 1e-9
+
+
+def test_a_pair_that_passes_within_the_margin_of_a_loss_of_separation_counts_in_a_copy():
+    def ac(cs, x, y, alt, loc=False):
+        return SimpleNamespace(cs=cs, x=x, y=y, alt_ft=alt, loc=loc)
+
+    start = {("AAA1", "BBB2"): 6.0, ("AAA1", "CCC3"): 3.2, ("CCC3", "DDD4"): 6.0}
+    views = [ac("AAA1", 0.0, 0.0, 5000), ac("BBB2", 3.2, 0.0, 5300), ac("CCC3", 0.0, 3.2, 5000),
+             ac("DDD4", 0.0, 9.5, 5600, loc=True), ac("EEE5", 3.3, 0.0, 7000)]
+    # 3.2 NM and 300 ft apart, and closing: within half a mile of a loss; the pair no closer than it began is not;
+    # nor is the one 2,000 ft above
+    assert P._near(views, start, 0.5) == {("AAA1", "BBB2")}
+    assert P._near(views, start, 0.0) == set()
+    on_final = [ac("AAA1", 0.0, 0.0, 3000, loc=True), ac("BBB2", 3.1, 0.0, 3300, loc=True)]
+    assert P._near(on_final, {("AAA1", "BBB2"): 5.0}, 0.5) == set()  # the final approach has its own minimum
 
 
 def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
