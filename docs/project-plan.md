@@ -1506,7 +1506,9 @@ Where crews behave as real ones do the AI is a third of a minute per arrival qui
 | With them, as first built (`train48_real_direct`) | 753 | 2 | 3 | 3 | 1 | 16.67 (17.74 / 16.33) |
 | With them and the two rules (`train48_real_direct2`) | 753 | 0 | 3 | 1 | 1 | **16.68** (17.90 / 16.29) |
 
-The two rules cost no time and the losses of separation are gone: 0.43 minutes per arrival quicker than without the direct routes (give or take 0.21: beyond chance), quicker in 39 of the 48 sessions and slower in 6, with no losses of separation either way. Go-arounds are 3 against 1 (2 more, give or take 4: within chance), in sessions 2, 33 and 35; those three are being followed before anything is merged.
+The two rules cost no time and the losses of separation are gone: 0.43 minutes per arrival quicker than without the direct routes (give or take 0.21: beyond chance), quicker in 39 of the 48 sessions and slower in 6, with no losses of separation either way. Go-arounds are 3 against 1 (2 more, give or take 4: within chance), in sessions 2, 33 and 35.
+
+**Two of the three followed so far, and both are the direct routes'.** Each is an arrival handed over close in, high and nearly in line with the runway (an A380 40 NM east at FL140 for 26L; an A321 30 NM west at FL150 for 08R), brought straight in on an expedited descent, and still 2,000 to 3,000 ft above the glide path when it met the final approach. One went around unstable at 1,000 ft; the other flew past the threshold. Two things let them through. The planner plans an expedited descent on a quicker crew than the middle one (`expedite_rate` p75), and these two came down slower. And it gives a straight-in up as too high only while the aircraft is still 3 NM or more from the final approach line, which an arrival in line with the runway never is. So the direct routes stay on the `next` branch a little longer: a straight-in has to be planned on a crew that comes down no faster than most, and one that turns out too high has to be given more miles wherever it is. The third (session 35) is still being followed.
 
 ### The test with the final director (29 November)
 
