@@ -313,10 +313,30 @@ def _trying(standing, base, outcome):
     tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
-    tries.turn_ins = False
+    tries.turn_ins, tries.to_go = False, False
     tries.stats, tries.changes = P.Counter(), []
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
+
+
+def test_with_to_go_the_minutes_left_to_fly_when_a_copy_ends_count_against_a_change():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 100.0}
+    close = {**quiet, "gaps": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+    late = lambda change: {**quiet, "minutes_to_go": 135.0}  # noqa: E731  (the gap opened, the queue 35 minutes later)
+    tries, forced = _trying(standing, close, late)
+    tries.gaps = True
+    tries.look()
+    assert len(forced) == 1 and tries.changes[0]["gain"] == 3.0  # (off: what is left to fly is not looked at)
+    tries, forced = _trying(standing, close, late)
+    tries.gaps, tries.to_go = True, True
+    tries.look()
+    assert not forced  # 35 aircraft-minutes for one close gap: not worth making
+    tries, forced = _trying(standing, close, lambda change: {**quiet, "minutes_to_go": 105.0 + change[2]})
+    tries.gaps, tries.to_go = True, True
+    tries.look()
+    assert len(forced) == 1 and forced[0][:3] == ("AAA1", 0, 1)  # among those that open the gap, the one that costs least
+    assert abs(tries.changes[0]["gain"] - (3.0 - 0.1 * 6.0)) < 1e-9
 
 
 def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():

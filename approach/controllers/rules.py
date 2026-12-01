@@ -138,9 +138,34 @@ REJOIN_THROUGH_NM = 0.3  # turned back once this far through (else a mile throug
 REJOIN_ABOVE_GP_FT = 300.0
 STRAIGHT_MAX_DEG = 30.0  # the track to the start of that leg at most this far off the final course
 STRAIGHT_MAX_OFF_DEG = 90.0  # and the aircraft heading no further than this from the final course
+# straight_reach="wide": as real controllers bring in arrivals from the south-west landing on 08R, an arrival up to
+# this far either side of the extended centreline may be brought straight in, its track to the leg along the course
+# up to this far off the final course (a base leg), and the turn onto the intercept heading may lie outside the RMA
+# (the intercept itself still inside)
+STRAIGHT_WIDE_LAT_NM = 25.0
+STRAIGHT_WIDE_DEG = 75.0  # (a base leg nearly square to the final at most: at 90, turning at 300 kt, it flew on past it)
+STRAIGHT_TOWARDS = 0.4  # ... from outside the RMA only on a track that closes on it by this share of the miles flown
+#                         (the safety check lets an aircraft outside it be turned only towards it: 0.3 there)
+STRAIGHT_AHEAD_S = 30.0  # ... placed ahead of a released aircraft only with this much more to spare: over its long
+#                          way in its landing time is less sure (one landed 28 s late, the one behind 35 s early)
+STRAIGHT_REFIT_NM = 1.0  # ... its join moved for its place in the landing order only by this much or more at a time
+STRAIGHT_SHORT_S = 30.0  # ... sent round by its usual downwind if this far short of getting down by its join point
+STRAIGHT_ROUND_LAT_NM = 3.0  # ... while still this far from the final approach line
+STRAIGHT_ROUND_OUT_NM = 6.0  # ... or this far short of its join point along it: an A380 handed over 40 NM out in line
+#                              with the runway came down at a third of the rate its expedited descent was planned on,
+#                              could not be given up (it was never 3 NM from the line), and met the glide path 2,100 ft
+#                              above it (training session 2 with the look-ahead, 1 Dec 2026)
+STRAIGHT_TURN_ROOM_NM = 0.5  # ... heading for the final approach line, only with this much to spare beyond the room
+#                             its turn onto the course takes at its speed: an arrival from the north-east crossing
+#                             the line at 73 degrees, a mile from it at 250 kt, was brought straight in, flew two and
+#                             a half miles through, was turned back and met the line 1,800 ft above the glide path
+#                             (training session 9 with the look-ahead, 30 Nov 2026: a go-around and a loss of separation)
 # descent="plan": height planning for pilots who descend at real rates
 JOIN_ALT_FT = 3000  # the level given for the join (below the glide path there, which is 3,750 ft at 11 NM)
 BELOW_GLIDE_PATH_FT = 300  # plan to reach the join point this far below the glide path, to join it from below
+HEIGHT_FIRST_ABOVE_FT = 7000.0  # descents="by_speed": above this an aircraft expediting its descent is not slowed
+OWN_SPEED_ABOVE_FT = 10000.0  # inbound_speed="own": above this, an aircraft with nothing to wait for keeps its speed
+PLAN_LOW_FT, PLAN_LOW_KT = 4500.0, 190.0  # descents="by_speed": below this height, planned at no more than this speed
 PLAN_DESCENT_FPM = 800.0  # assumed until the aircraft is seen descending (real arrivals: median 900, slowest tenth 630)
 DESCENT_MARGIN_NM = 2.0  # time to start the descent, and a little to spare
 DESCENT_MARGIN_S = 35.0  # the same, as time (height_by="time"): about 2 NM at a downwind ground speed
@@ -189,6 +214,7 @@ class Plan:
     rejoin_blocked: bool = False  # ... and the turn back was blocked by the safety check
     min_join: float = 0.0  # downwind="fresh": the shortest final the look-ahead has asked for (extend_downwind)
     via: tuple | None = None  # release_turn: on its way in, the place on its way to its stack it can be turned in from
+    straight_given_up: bool = False  # brought straight in once and sent on to its stack after all: not again
 
 
 class RulesController(Controller):
@@ -205,7 +231,7 @@ class RulesController(Controller):
                  overshoot: str = "round", expedite_rate: str = "p50", downwind: str = "kept",
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
                  release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
-                 intercept: str = "heading"):
+                 descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading"):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -252,7 +278,10 @@ class RulesController(Controller):
         that never hold fly 59.8 NM in 16.0 minutes, the planner's in the quietest hours 67.7 NM in 18.8. Tried on
         the same 120 sessions it gained nothing: 26.38 minutes per arrival against 26.19 (better in 57 sessions,
         worse in 47), and with height_by="time" 25.72 against that one's 25.85. Arriving at the stack sooner mostly
-        means holding longer there.
+        means holding longer there. "own": as "keep", and above FL100 no speed is given at all while there is
+        nothing to wait for: the aircraft keeps the speed it was handed over at (a median 270 kt), as real arrivals
+        do until they are slowed, and 250 kt below FL100. With descents that follow the airspeed
+        (descents="by_speed") a faster aircraft comes down faster too.
 
         ``stack_check`` is which aircraft a level in a stack is checked against before one is cleared down into it:
         "near" (every result before 16 Nov 2026), those below it within VACATE_NM; "stack", every aircraft below it
@@ -402,6 +431,22 @@ class RulesController(Controller):
         247 kt and 4,600 ft and went round, unstable at 1,000 ft. With the rule it stays on its way to its stack
         until the turn is no more than this, and its time to touchdown is by way of that place (``via``).
 
+        ``descents``: how the pilots it plans for descend (approach.sim.world.DESCENTS). "by_speed": the time it
+        allows an aircraft to get down (height_by="time") is at the measured rates times how the rate goes with the
+        airspeed it has been given: a real crew slowed to 220 kt at 13,000 ft comes down at about three-quarters of
+        its rate at the usual 259 kt. The world it flies in tells it (approach.ai.env).
+        ``straight_reach`` (with straight_in): "near" as above; "wide" brings straight in an arrival up to
+        STRAIGHT_WIDE_LAT_NM either side of the extended centreline, by a track up to STRAIGHT_WIDE_DEG off the final
+        course (a base leg rather than a line along the final), and lets the turn onto the intercept heading lie
+        outside the RMA as long as the intercept is inside; the other conditions (its slot free, able to get down in
+        time) are the same. Real controllers bring arrivals from the south-west straight onto 08R's final: on the
+        training days 1,734 arrivals landing on 08R were handed over on the approach side more than 8 NM south of the
+        centreline, landing a median 15.8 minutes later, 16% held. On the third live shadow hour (25 November 2026,
+        08R) two of them, AUR8LG and EZY53NC, were flown straight north-east onto the final 10 to 13 NM out in 13.0
+        and 11.4 minutes; the planner sent both to WILLO, then west on a downwind and round, taking 22.5 and 19.1.
+        Re-flown with "wide" (the planner alone, 3 sets of pilots), AUR8LG took 14.0 minutes against 28.7, and the
+        hour 17.42 minutes per arrival against 19.40, with no losses of separation either way. "near" in every result
+        before 25 Nov 2026.
         ``intercept``: the heading an aircraft is turned onto to meet the final approach line. "heading" (every
         result before 30 Nov 2026): 30 degrees off the runway's course, whatever the wind. "track": the heading that
         makes a track 30 degrees off the course in the wind at the aircraft, as a controller allows for drift. On a
@@ -467,8 +512,8 @@ class RulesController(Controller):
             raise ValueError(f"sequence must be arrival, soonest or skip, not {sequence!r}")
         if height_by not in ("distance", "time"):
             raise ValueError(f"height_by must be distance or time, not {height_by!r}")
-        if inbound_speed not in ("standard", "keep"):
-            raise ValueError(f"inbound_speed must be standard or keep, not {inbound_speed!r}")
+        if inbound_speed not in ("standard", "keep", "own"):
+            raise ValueError(f"inbound_speed must be standard, keep or own, not {inbound_speed!r}")
         if stack_check not in ("near", "stack", "zone", "holders"):
             raise ValueError(f"stack_check must be near, stack, zone or holders, not {stack_check!r}")
         self.stack_check = stack_check
@@ -489,6 +534,9 @@ class RulesController(Controller):
         self.release_where = release_where
         self.expedite = expedite
         self.straight_in = straight_in
+        if straight_reach not in ("near", "wide"):
+            raise ValueError(f"straight_reach must be near or wide, not {straight_reach!r}")
+        self.straight_reach = straight_reach
         self.released_order = released_order
         self.slow_room = slow_room
         self.final_room = final_room
@@ -513,6 +561,9 @@ class RulesController(Controller):
         self.release_share = release_share
         self.fill = fill
         self.release_turn = release_turn
+        if descents not in ("by_height", "by_speed"):
+            raise ValueError(f"descents must be by_height or by_speed, not {descents!r}")
+        self.descents = descents
         if intercept not in ("heading", "track"):
             raise ValueError(f"unknown intercept: {intercept}")
         self.intercept = intercept
@@ -799,38 +850,148 @@ class RulesController(Controller):
 
     def _straight_plan(self, t: float, v, p: Plan, need: float) -> Plan | None:
         """straight_in: the plan that brings an aircraft on its way in straight in, or None where it can't be."""
-        if v.along <= 0 or abs(v.lateral) > STRAIGHT_LAT_NM:
+        wide = self.straight_reach == "wide"
+        if v.along <= 0 or abs(v.lateral) > (STRAIGHT_WIDE_LAT_NM if wide else STRAIGHT_LAT_NM):
             return None
         if abs(heading_difference(v.hdg, self.runway.course_true)) > STRAIGHT_MAX_OFF_DEG:
             return None
+        if wide and not self._room_to_turn(v):
+            return None
         side = self.south if abs(v.lateral) < 0.1 else math.copysign(1.0, v.lateral)
-        probe = Plan(**{**vars(p), "side": side, "stage": "downwind", "straight": True, "holding": False})
-        lead = INTERCEPT_LEG_NM * math.cos(math.radians(INTERCEPT_DEG))
-        off = INTERCEPT_LEG_NM * math.sin(math.radians(INTERCEPT_DEG))
-        # the furthest join whose leg along the course starts at most STRAIGHT_MAX_DEG off the final course from here
-        d_max = (v.along - lead - STRAIGHT_LEG_NM
-                 - abs(v.lateral - side * off) / math.tan(math.radians(STRAIGHT_MAX_DEG)))
-        ok = []
-        d = D_JOIN_FIXED_NM
-        while d <= min(d_max, D_JOIN_MAX_NM) + 1e-9:
-            pts = self._points(Plan(**{**vars(probe), "d_join": d}))
-            if all(self._inside(*pts[k], margin=RMA_MARGIN_NM.get(k, 0.0)) for k in ("B", "J")):
-                ok.append(d)  # its intercept inside the RMA (before it, it flies along the final, towards it)
-            d += 0.5
+        # (via: brought straight in, it no longer goes by way of the place it could be turned in from on its way to
+        # its stack. Left in the plan, that detour was counted in the miles it had to come down in: an arrival 25 NM
+        # out at FL150 was taken to have 480 s to its join point when it had 200, was brought straight in, and met
+        # the final approach 3,700 ft above the glide path: training session 33, 1 Dec 2026. The narrower
+        # straight-ins of straight_reach "near" have the same slip, and keep it until the planner has been measured
+        # without it in the world they are used in: every result so far was flown with it.)
+        probe = Plan(**{**vars(p), "side": side, "stage": "downwind", "straight": True, "holding": False,
+                        **({"via": None} if wide else {})})
+        ok = self._straight_joins(v, probe)
         if not ok:
             return None
         lo, hi = min(ok), max(ok)
         probe.d_join = lo
         if self.descent == "plan":
+            if wide and not getattr(v, "expedite", False):
+                probe.want_expedite = False  # decided afresh: slowed for its place, it comes down at the usual rate
             probe.d_join = self._join_for_height(v, probe, lo, hi)
             if not self._height_ok(v, probe, probe.d_join):
                 if not self._expedite_helps(v, probe, probe.d_join):
                     return None
                 probe.want_expedite = True
-        if t + self._eta(v, probe) + SPEED_ABSORB_S < need:
+        if wide:  # its place later than it could land: a join further out (a longer way round), as it is vectored
+            probe.d_join = self._straight_fit(t, v, probe, probe.d_join, hi, need)
+        if t + self._eta(v, probe) + self._straight_absorb(v, probe) < need:
             return None  # its slot is later than speed alone could make it: on to its stack
         probe.level = self._join_level(probe)
         return probe
+
+    def _room_to_turn(self, v) -> bool:
+        """Whether an aircraft heading for the final approach line can turn onto the runway's course before it gets
+        there: the room the turn takes at its speed (r (1 - cos d)) and STRAIGHT_TURN_ROOM_NM."""
+        off = math.radians(heading_difference(v.hdg, self.runway.course_true))
+        if v.lateral * math.sin(off) >= 0:  # (its offset grows with sin(heading - course): it is not closing on it)
+            return True
+        radius = 1.97 * (max(v.tas_kt or v.gs_kt, 120.0) / 247.0) ** 2
+        return abs(v.lateral) >= radius * (1.0 - math.cos(off)) + STRAIGHT_TURN_ROOM_NM
+
+    def _straight_joins(self, v, p: Plan) -> list[float]:
+        """straight_in: the joins (every half mile from the shortest) an aircraft can be brought straight in to from
+        where it is: the leg along the course before the intercept starts no more than STRAIGHT_MAX_DEG off the
+        final course from here (STRAIGHT_WIDE_DEG with straight_reach "wide"), the intercept inside the RMA."""
+        wide = self.straight_reach == "wide"
+        lead = INTERCEPT_LEG_NM * math.cos(math.radians(INTERCEPT_DEG))
+        off = INTERCEPT_LEG_NM * math.sin(math.radians(INTERCEPT_DEG))
+        deg = STRAIGHT_WIDE_DEG if wide else STRAIGHT_MAX_DEG
+        outside = wide and self.rma is not None and not self._inside(v.x, v.y)
+        cot = 0.0 if deg >= 90.0 else 1.0 / math.tan(math.radians(deg))
+        d_max = v.along - lead - STRAIGHT_LEG_NM - abs(v.lateral - p.side * off) * cot
+        ok = []
+        d = D_JOIN_FIXED_NM
+        while d <= min(d_max, D_JOIN_MAX_NM) + 1e-9:
+            pts = self._points(Plan(**{**vars(p), "straight": True, "d_join": d}))
+            if all(self._inside(*pts[k], margin=RMA_MARGIN_NM.get(k, 0.0)) for k in (("J",) if wide else ("B", "J"))) \
+                    and not (outside and not self._closes_on_rma(v, bearing_xy(v.x, v.y, *pts["D"]))):
+                ok.append(d)  # its intercept inside the RMA (before it, it flies along the final, towards it)
+            d += 0.5
+        return ok
+
+    def _closes_on_rma(self, v, track: float) -> bool:
+        """Whether a minute towards this track from outside the RMA (turning onto it at 3 degrees a second, in the
+        wind, as the safety check works it out) ends inside it, or nearer to it by STRAIGHT_TOWARDS of the miles
+        flown."""
+        x, y, hdg = v.x, v.y, v.hdg
+        tas = v.tas_kt or v.gs_kt
+        for _ in range(12):
+            turn = heading_difference(track, hdg)
+            hdg = (hdg + max(-15.0, min(15.0, turn))) % 360
+            x += (tas * math.sin(math.radians(hdg)) + v.wind_e_kt) * 5.0 / 3600.0
+            y += (tas * math.cos(math.radians(hdg)) + v.wind_n_kt) * 5.0 / 3600.0
+        if self.rma.contains(x, y):
+            return True
+        return self.rma.distance_nm(v.x, v.y) - self.rma.distance_nm(x, y) >= STRAIGHT_TOWARDS * tas / 60.0
+
+    def _straight_absorb(self, v, p: Plan) -> float:
+        """Seconds an aircraft brought straight in can lose by slowing down: SPEED_ABSORB_S; with straight_reach
+        "wide", eta "speeds" and release_share, that share of what slowing down on its path takes, as for an
+        aircraft leaving its stack, and only absorb_s for one that must keep its speed to get down (height first:
+        an arrival from 12,600 ft given a place 87 s later than it could land flew on at 300 kt, reached its base leg
+        first, and the aircraft it was to follow went around behind it: the fifth live hour re-flown)."""
+        if self.straight_reach != "wide" or self.eta != "speeds" or self.release_share is None:
+            return SPEED_ABSORB_S
+        if self.descents == "by_speed" and p.want_expedite and v.alt_ft > HEIGHT_FIRST_ABOVE_FT:
+            return self.absorb_s
+        return max(self.absorb_s,
+                   self.release_share * (self._eta_speeds(v, p, slowest=True) - self._eta_speeds(v, p)))
+
+    def _straight_fit(self, t: float, v, p: Plan, lo: float, hi: float, need: float) -> float:
+        """straight_reach="wide": the join between lo and hi that lands an aircraft brought straight in no earlier
+        than ``need`` less what speed takes (absorb_s): the shortest that does, the longest if none does."""
+        d = lo
+        while d + 0.5 <= hi + 1e-9 and t + self._eta(v, p, d) + self.absorb_s < need:
+            d += 0.5
+        return d
+
+    def _straight_height(self, t: float, v, p: Plan, need: float) -> None:
+        """straight_reach="wide": an aircraft brought straight in from far off has no downwind to lengthen, so it
+        is watched on its way down: a longer final while the leg towards one still lies ahead of it; and if it still
+        can't get down by its join point (a crew slow to descend), more track miles: on to its stack after all.
+        Real arrivals are seldom on the final much above the glide path (under 1% more than 300 ft above it
+        6 NM out or further), and those that are close on it at a median 390 ft/min.
+
+        Its join is also moved further out where its place in the landing order (``need``: the earliest it may
+        land) has become later. Never nearer: one brought back to a nearer join when its place came free was still
+        7,000 ft up when cleared for the approach, 14 NM out, and went around (the fifth live hour re-flown)."""
+        joins = self._straight_joins(v, p)
+        if joins:
+            hi = max(joins[-1], p.d_join)
+            if hi > p.d_join:
+                p.d_join = self._join_for_height(v, p, p.d_join, hi)
+            d = self._straight_fit(t, v, p, p.d_join, hi, need)  # never nearer: its height was planned for this one
+            if d - p.d_join >= STRAIGHT_REFIT_NM:
+                p.d_join = d
+        to = self._join_alt(p.d_join)
+        expediting = p.want_expedite or getattr(v, "expedite", False)
+        short = (self._expedite_s(v, to, p) if expediting else self._descent_s(v, to, measured=True)) \
+            - self._time_to_join(v, p)
+        early = need - (t + self._eta(v, p)) - self._straight_absorb(v, p)  # more to lose than it can
+        if max(short, early) > STRAIGHT_SHORT_S and (abs(v.lateral) > STRAIGHT_ROUND_LAT_NM
+                                                     or v.along - p.d_join > STRAIGHT_ROUND_OUT_NM):
+            # back on its way to its stack, to be turned in from there as any other arrival (with the height check)
+            p.stage, p.straight, p.side, p.holding = "inbound", False, self.south, False
+            p.direct_sent, p.alt_cmd, p.hdg_cmd, p.d_join = False, None, None, D_JOIN_MIN_NM
+            # Not brought straight in a second time: an arrival from the south-west handed over at 312 kt was too
+            # high for its join, was sent on to WILLO, and two minutes later, lower and slower, was brought straight
+            # in again where another aircraft was joining from its downwind: 2.5 NM and 877 ft, and it went around
+            # behind it (training session 24 with the look-ahead, 30 Nov 2026).
+            p.straight_given_up = True
+            # Cleared below the stack by now, it is kept out of it (as a go-around back below it is): counted as the
+            # lowest in a stack whose queue it is not at the front of, nothing left TIMBA for 40 minutes (the lowest
+            # leaves first, and it was waiting its turn: training session 6).
+            p.below_stack = v.target_alt < STACK_BASE_FT
+            self.last_plan_t = -1e9
+            why = "too high" if short > STRAIGHT_SHORT_S else "too early for its place"
+            self.notes.append(f"{p.cs} {why} to be brought straight in: on to {p.hold_fix}")
 
     def _join_alt(self, d_join: float) -> float:
         """The height to reach the join point at: a little below the glide path there, and no lower than the level
@@ -863,13 +1024,36 @@ class RulesController(Controller):
         scale = 1.0
         if (p is not None and getattr(v, "expedite", False) and v.vs_fpm < -300
                 and self.now - p.expedite_t >= EXPEDITE_SETTLE_S):
-            scale = min(max(-v.vs_fpm / descent_rate_at(self.airport.icao, fast, v.alt_ft), 0.5), 2.0)
+            now = descent_rate_at(self.airport.icao, fast, v.alt_ft) * self._rate_factor(v, v.alt_ft, planned=False)
+            scale = min(max(-v.vs_fpm / now, 0.5), 2.0)
         t, alt = 0.0, v.alt_ft
         while alt > to_alt + 1.0:
             step = min(250.0, alt - to_alt)
-            t += step / max(400.0, scale * descent_rate_at(self.airport.icao, fast, alt - step / 2.0)) * 60.0
+            mid = alt - step / 2.0
+            rate = descent_rate_at(self.airport.icao, fast, mid) * self._rate_factor(v, mid)
+            t += step / max(400.0, scale * rate) * 60.0
             alt -= step
         return t + DESCENT_MARGIN_S
+
+    def _rate_factor(self, v, alt_ft: float, planned: bool = True) -> float:
+        """descents="by_speed": how much faster or slower than its rate for a height an aircraft descends there
+        (approach.sim.world.speed_factor): at the airspeed it is planned to hold then, or (``planned`` off) at the
+        one it has now. 1 otherwise."""
+        if self.descents != "by_speed":
+            return 1.0
+        from approach.sim.world import speed_factor
+
+        return speed_factor(self.airport.icao, alt_ft, self._planned_cas(v, alt_ft) if planned else v.cas_kt)
+
+    @staticmethod
+    def _planned_cas(v, alt_ft: float) -> float:
+        """descents="by_speed": the airspeed an aircraft is taken to hold at a height on its way down: the one it
+        has been given (its own until then), and no more than PLAN_LOW_KT below PLAN_LOW_FT, where it is on its
+        base leg or about to be."""
+        given = float(getattr(v, "target_spd", 0.0) or v.cas_kt)
+        if alt_ft < OWN_SPEED_ABOVE_FT:
+            given = min(given, float(speed.BANDS_KT["downwind"][1]))  # below it, never left faster than the band
+        return min(given, PLAN_LOW_KT) if alt_ft < PLAN_LOW_FT else given
 
     def _descent_s(self, v, to_alt: float, measured: bool = False) -> float:
         """Seconds needed to get down to `to_alt`: at the aircraft's own rate once it is descending, plus a margin.
@@ -884,12 +1068,14 @@ class RulesController(Controller):
             bands = descent_by_height(self.airport.icao)
             if bands:
                 median = tuple(q["p50"] for _, q in bands)
-                at = lambda alt: descent_rate_at(self.airport.icao, median, alt)  # noqa: E731
-                scale = min(max(-v.vs_fpm / at(v.alt_ft), 0.5), 2.0) if v.vs_fpm < -300 else 1.0
+                at = lambda alt, planned: (descent_rate_at(self.airport.icao, median, alt)  # noqa: E731
+                                           * self._rate_factor(v, alt, planned))
+                scale = min(max(-v.vs_fpm / at(v.alt_ft, False), 0.5), 2.0) if v.vs_fpm < -300 else 1.0
                 t, alt = 0.0, v.alt_ft
                 while alt > to_alt + 1.0:
                     step = min(250.0, alt - to_alt)
-                    t += step / max(400.0, scale * at(alt - step / 2.0)) * 60.0
+                    mid = alt - step / 2.0
+                    t += step / max(400.0, scale * at(mid, True)) * 60.0
                     alt -= step
                 return t + DESCENT_MARGIN_S
         rate = min(-v.vs_fpm, 1100.0) if v.vs_fpm < -300 else PLAN_DESCENT_FPM
@@ -991,30 +1177,80 @@ class RulesController(Controller):
     def _straight_pass(self, t: float, views: dict) -> None:
         """straight_in: bring straight in each aircraft on its way in (not holding) that can be, in the order they were
         first planned. One brought straight in lands behind every aircraft already released and ahead of every one
-        still on its way in or holding, which wait one slot more, as when a real controller brings one straight in."""
+        still on its way in or holding, which wait one slot more, as when a real controller brings one straight in.
+        With ``fill`` and straight_reach "wide" it takes the earliest place among those released that delays nobody,
+        as an aircraft leaving its stack does: behind every aircraft released, an arrival from the south-west that
+        could land in nine minutes waited for one from the east eighteen minutes out (the fifth live hour, 28 Nov
+        2026). (With the narrower straight-ins of "near" it lands behind every aircraft released, as in every result
+        flown with them.)"""
         rank = {"cleared": 0, "base": 1, "downwind": 2}
         released = sorted((q for q in self.plans.values() if q.cs in views and q.stage != "inbound"),
                           key=lambda q: (rank.get(q.stage, 3), q.key))
         last = released[-1] if released else None
-        for p in sorted((q for q in self.plans.values() if q.cs in views and q.stage == "inbound" and not q.holding),
+        line: list[list] | None = None
+        if self.fill and self.straight_reach == "wide":
+            line = []
+            for q in released:
+                self._line_add(line, views, q, len(line))
+        for p in sorted((q for q in self.plans.values() if q.cs in views and q.stage == "inbound" and not q.holding
+                         and not q.straight_given_up),
                         key=lambda q: q.key):
             v = views[p.cs]
-            need = t
-            if last is not None:
-                gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(last.actype, p.actype)) + self._margin()
-                need = max(last.slot_t, last.landing_t) + gap_nm / self._final_gs(v) * 3600.0
-            straight = self._straight_plan(t, v, p, need)
-            if straight is None:
-                continue
+            place = None
+            if line is not None:
+                got = self._straight_place(t, v, p, line, views)
+                if got is None:
+                    continue
+                straight, place, need = got
+            else:
+                need = t
+                if last is not None:
+                    gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(last.actype, p.actype)) + self._margin()
+                    need = max(last.slot_t, last.landing_t) + gap_nm / self._final_gs(v) * 3600.0
+                straight = self._straight_plan(t, v, p, need)
+                if straight is None:
+                    continue
             p.stage, p.side, p.d_join, p.straight = "downwind", straight.side, straight.d_join, True
+            if self.straight_reach == "wide":
+                p.via = None
             p.level, p.want_expedite = straight.level, straight.want_expedite
             p.alt_cmd = None
             p.hdg_cmd = None
-            self.behind_released(p, views)
+            if line is None or place >= len(line):
+                self.behind_released(p, views)
+            else:  # ahead of the released aircraft it has been placed in front of
+                after = line[place][2]
+                before = max((e[2].key for e in line[:place] if e[2].stage == "downwind"), default=after.key - 1.0)
+                p.key = (min(before, after.key - 1e-3) + after.key) / 2.0
             p.landing_t = t + self._eta(v, p)
             p.slot_t = max(p.landing_t, need)
+            if line is not None:
+                self._line_add(line, views, p, place)
             last = p
             self.notes.append(f"{p.cs} straight in, joining at {p.d_join:.1f} NM")
+
+    def _straight_place(self, t: float, v, p: Plan, line: list[list], views: dict):
+        """fill with straight_in: the plan that brings an aircraft straight in, its place in the landing order of
+        those released and the time it must not land before; None where it can't be brought straight in. The
+        earliest place where it lands its gap behind the one before without losing more time than speed can take,
+        and its gap (and FILL_MARGIN_S) ahead of the one after; never ahead of one on base or cleared."""
+        start = 0
+        for i, e in enumerate(line):
+            if e[2].stage != "downwind":
+                start = i + 1
+        for i in range(start, len(line) + 1):
+            need = t if i == 0 else line[i - 1][0] + self._gap_s(line[i - 1][1], p, v)
+            plan = self._straight_plan(t, v, p, need)
+            if plan is None:
+                return None  # it can't be, or its place is later than it could make it, and every later place more so
+            if i < len(line):
+                when, _, q, _, room = line[i]
+                lands = max(t + self._eta(v, plan), need)
+                spare = FILL_MARGIN_S + (STRAIGHT_AHEAD_S if self.straight_reach == "wide" else 0.0)
+                if lands + self._gap_s(p.actype, q, views[q.cs]) + spare > when + room:
+                    continue
+            return plan, i, need
+        return None
 
     def _replan(self, t: float, views: dict) -> None:
         if self.straight_in and self.fixed_paths:
@@ -1131,6 +1367,8 @@ class RulesController(Controller):
                     p.d_join = p.ai_turn_d or self._stretched_join(t, v, p, prev_t, prev_type)
                     if self.descent == "plan" and not p.ai_turn_d:
                         p.d_join = self._join_for_height(v, p, p.d_join, max(p.d_join, self.max_join(p.side)))
+                elif p.stage == "downwind" and p.straight and self.straight_reach == "wide" and self.descent == "plan":
+                    self._straight_height(t, v, p, t if prev_t is None else prev_t + self._gap_s(prev_type, p, v))
                 p.landing_t = t + self._eta(v, p)
                 p.slot_t = p.landing_t
                 p.spare_s = 1e9
@@ -1509,14 +1747,26 @@ class RulesController(Controller):
         limits = speed.band(p.stage, v.along)
         if limits is None:
             return None
-        if p.stage == "inbound" and self.inbound_speed == "keep" and not p.holding and p.wait_s <= 0:
+        own = self.inbound_speed == "own" and v.alt_ft >= OWN_SPEED_ABOVE_FT and v.cas_kt > limits[1]
+        if (self.descents == "by_speed" and p.stage == "downwind" and p.straight and v.alt_ft > HEIGHT_FIRST_ABOVE_FT
+                and (p.want_expedite or getattr(v, "expedite", False))):
+            # Height first, for an aircraft brought straight in (it has no downwind to lengthen): slowed, it would
+            # come down slower (its rate follows its airspeed, most of all high up), so it keeps its speed until it
+            # is down to HEIGHT_FIRST_ABOVE_FT, and slows from there. Not for one on a downwind: kept fast, it lands
+            # before its place and closes on the aircraft ahead (the planner alone had 42 losses of separation on
+            # the 48 training sessions where descent rates follow airspeed, against 20 where they don't).
+            return None if own else speed.in_band(limits[1], limits)
+        if p.stage == "inbound" and self.inbound_speed in ("keep", "own") and not p.holding and p.wait_s <= 0:
+            if own:
+                return None  # above FL100 with nothing to wait for: left at the speed it was handed over at
             return speed.in_band(limits[1], limits)  # nothing to wait for: on to the stack at the top of the band
         free_stages = {"fast": ("downwind", "cleared"), "downwind": ("downwind",),
                        "fast_safe": ("downwind", "cleared")}.get(self.free_speed, ())
         if p.stage in free_stages and p.spare_s > FREE_SPARE_S and (
                 self.free_speed != "fast_safe" or p.stage != "downwind" or self.descent != "plan"
                 or self._time_to_join(v, p) * min(1.0, v.cas_kt / limits[1]) >= self._descent_s(v, self._join_alt(p.d_join))):
-            return self._room_to_slow(v, p, speed.in_band(limits[1], limits), limits)  # nothing ahead: top of band
+            top = self._room_to_slow(v, p, speed.in_band(limits[1], limits), limits)  # nothing ahead: top of band
+            return None if own and p.stage == "downwind" and top >= limits[1] else top
         early = p.slot_t - p.landing_t  # seconds it must lose (positive) or gain (negative)
         if early > SLOT_DEADBAND_S:
             target = limits[0]
@@ -1557,7 +1807,8 @@ class RulesController(Controller):
                 break
             s -= 10
         standard = speed.STANDARD_KT["downwind"]
-        if self.descent == "plan" and s > standard and v.cas_kt > 0:
+        if self.descent == "plan" and s > standard and v.cas_kt > 0 and self.descents != "by_speed":
+            # (not where descent rates follow the airspeed: there a faster aircraft comes down faster too)
             to = self._join_alt(p.d_join)
             expediting = p.want_expedite or getattr(v, "expedite", False)
             down_s = self._expedite_s(v, to, p) if expediting else self._descent_s(v, to, measured=True)
