@@ -33,10 +33,21 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_17_trying_turn_ins_for_go_arounds_and_idle_runway.csv` | The `practice_08` pupil trying before it speaks, with other turn-in headings tried only for an aircraft a copy shows going around (`--turn-ins`) and the look for an idle runway (`--idle`), in the same two halves as `practice_10`: no different beyond chance (5 go-arounds against 8, one more loss of separation), so both stay off. Tracing its one extra loss of separation found two faults in the turn-in headings, since put right | 753 | 3 | 5 | 17.16 |
 | `practice_18_trying_idle_turn_ins_and_close_gaps.csv` | The `practice_08` pupil trying before it speaks with everything of 30 November on (`--idle --turn-ins --gaps`, commit 3207a75: what a copy cannot see past its end is no longer a gain), in the same two halves as `practice_10`: 7 gaps inside the minimum against 49 and 4 go-arounds against 8, but 4 losses of separation against 2 (within chance) and the busiest session 5.6 minutes per arrival slower. The first flight with approaches broken off counted (`approaches_broken_off`): 4 | 752 | 4 | 4 | 17.43 |
 | `practice_19_trying_as_on_29_november_on_todays_code.csv` | The `practice_08` pupil trying before it speaks on today's code with the three options of 30 November off (`fly --trying 2 --no-idle --no-turn-ins --no-gaps`), in the same two halves: the like-for-like row for `practice_18` (`practice_10` was flown a few hours before an aircraft taken out of the radar manoeuvring area counted against a change), and the first flight of plain trying with approaches broken off counted (4). It comes out as `practice_10` did | 752 | 2 | 9 | 17.18 |
+| `practice_20_todays_network_where_crews_fly_as_real_ones.csv` | The `practice_08` pupil alone where the simulated crews come down and slow down as real ones do (`fly --descents by_speed --slowing needed`, 1 December), nothing else changed: the like-for-like row is `practice_15_as_it_is` (45 losses of separation, 35 go-arounds, 17.49) | 752 | 61 | 48 | 17.95 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
 minutes per arrival.
+
+The planner alone as it stands on 1 December (with the rule of 29 November against turning an aircraft in where it
+would have to reverse, which the flight above was flown before), one row a session, flown by the look-ahead's code
+(`approach.ai.lookahead.fly_session` with no look-ahead):
+
+| File | World and planner | Landed | Losses of separation (at the stacks) | Go-arounds | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- |
+| `planner_alone_todays_world.csv` | Today's world, the standard planner | 753 | 20 (5) | 7 | 18 | 17.34 |
+| `planner_alone_where_crews_fly_as_real_ones.csv` | Crews that come down and slow down as real ones do (`descents="by_speed"`, `slowing="needed"`), the standard planner | 753 | 24 (6) | 10 | 19 | 17.30 |
+| `planner_alone_with_direct_routes_where_crews_fly_as_real_ones.csv` | The same world, the planner with its direct routes (`straight_reach="wide"`, `inbound_speed="own"`) | 753 | 33 (13) | 9 | 31 | 17.04 |
 
 `test120_07_busy_hours_go_arounds_slower_at_once.csv`: the pupil of the `practice_07` rows flown once, alone, on the
 120 test sessions (seed 2026, test hours; 1,785 arrivals), to report: 1,780 landed, 172 losses of separation, 99
