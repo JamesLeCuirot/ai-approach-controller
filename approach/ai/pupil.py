@@ -1386,16 +1386,17 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
     the crews in its copies that it has when they are all flown, so that a flight cut short can be carried on.
-    ``planner``: the teacher's settings (approach.live.shadow.PLANNER if not given). ``world``: how the simulated
+    ``planner``: the teacher's settings (approach.live.shadow.FIRST_TEACHER if not given: the planner the first
+    network was taught from; a network taught from another flies with that one). ``world``: how the simulated
     crews fly: approach.sim.world.STANDARD_WORLD if not given (crews that come down and slow down as real ones do,
     the standard from 1 December 2026), OLD_WORLD for a flight as every flight before then was flown; the copies
     flown when trying are of the same world."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
-    from approach.live.shadow import PLANNER
+    from approach.live.shadow import FIRST_TEACHER
     from approach.sim.world import STANDARD_WORLD
 
-    env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=PLANNER if planner is None else planner,
+    env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=FIRST_TEACHER if planner is None else planner,
                        pilots="drifting_handover", go_arounds="no_descent",
                        **(STANDARD_WORLD if world is None else world))
     rows, samples, rng = [], [], random.Random(seed)
@@ -1608,7 +1609,9 @@ def _world_options(a) -> None:
     from approach.sim.world import DESCENTS, SLOWING, STANDARD_WORLD
 
     a.add_argument("--planner", default=None,
-                   help="the teacher's settings as JSON, or a file of them (default: approach.live.shadow.PLANNER)")
+                   help="the teacher's settings as JSON, or a file of them (default: the first network's teacher, "
+                        "approach.live.shadow.FIRST_TEACHER; runs/pupil/planner_with_direct_routes.json for the "
+                        "network taught with the direct routes)")
     a.add_argument("--descents", default=STANDARD_WORLD["descents"], choices=DESCENTS,
                    help="by_speed (the standard from 1 December 2026): the simulated crews' descent rates follow "
                         "their airspeed, as real descents do; by_height: as in every flight before then")

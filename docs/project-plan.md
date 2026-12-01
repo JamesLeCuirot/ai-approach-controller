@@ -1514,7 +1514,17 @@ The two rules cost no time and the losses of separation are gone: 0.43 minutes p
 - *No way out near the line* (session 2). A straight-in too high for its join was given up only while 3 NM or more from the final approach line, which an arrival in line with the runway never is. The A380 came down at a third of the rate its expedited descent was planned on, and could not be given more miles. A straight-in can now be given up while 6 NM or more short of its join point too.
 - *A slow crew after a late release* (session 35). The A320 was kept high on its way to its stack by the look-ahead, turned in from 13,000 ft on an expedited descent planned on a quicker crew than the middle one, slowed to 160 kt, and came down at 800 ft a minute. Not put right yet.
 
-With the first two (the `next` branch at 7ad3b96), sessions 2 and 33 flown again with the look-ahead have no go-arounds, session 2 in 16.0 minutes per arrival against 16.7. The 48 sessions are being flown again (`train48_real_direct3`). The direct routes went onto main on 1 December as options, switched off ([below](#the-main-line-brought-together-and-a-network-for-the-realistic-world-1-december)); switching them on waits for that flight.
+With the first two (the `next` branch at 7ad3b96), sessions 2 and 33 flown again with the look-ahead have no go-arounds, session 2 in 16.0 minutes per arrival against 16.7. The 48 sessions are being flown again (`train48_real_direct3`). The direct routes went onto main on 1 December as options, switched off ([below](#the-main-line-brought-together-and-a-network-for-the-realistic-world-1-december)); switching them on waited for that flight.
+
+**With the two fixes, and switched on (1 December, late).** The 48 sessions with the look-ahead ([`runs/lookahead/train48_real_direct3.json`](../runs/lookahead/train48_real_direct3.json)):
+
+| The AI on 48 training sessions, crews as real ones | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Wake infringements | Minutes per arrival (08R / 26L) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Without the direct routes (`train48_real_base`) | 753 | 0 | 1 | 1 | 2 | 17.11 (18.65 / 16.62) |
+| With them and the two rules of 30 November (`train48_real_direct2`) | 753 | 0 | 3 | 1 | 1 | 16.68 (17.90 / 16.29) |
+| With the two fixes of 1 December as well (`train48_real_direct3`) | 753 | 0 | 1 | 1 | 1 | **16.75** (18.32 / 16.25) |
+
+No losses of separation, one go-around and one landing gap inside the minimum, with or without the direct routes, one wake infringement against two, and 0.36 minutes per arrival quicker with them (give or take 0.16: beyond chance), quicker in 39 of the 48 sessions and slower in 6. The go-arounds of sessions 2 and 33 are gone; the one left is session 35's, the cause not put right. The fixes cost a little of the gain on 08R (18.32 minutes per arrival against 17.90), where a straight-in is now judged on the miles it really has. No more losses of separation and no worse elsewhere is the rule for a change to the controller, so the direct routes are now in the standard planner for the planner with its look-ahead (`approach.live.shadow.PLANNER`), in the standard world they were built for. A trained network flies with its own teacher under it: the first network's is the planner without them (`FIRST_TEACHER`).
 
 ### The test with the final director (29 November)
 
@@ -1921,7 +1931,7 @@ What changes. The commands that fly tests, practice and live hours now fly that 
 
 **The first live hour in it** (1 December, 18:14 to 19:14 UTC, runway 26L, from adsb.fi; [`runs/shadow/2026-12-01T1814`](../runs/shadow/2026-12-01T1814)). Flown by today's network trying before it speaks, as trying is from 1 December. All 19 real arrivals were spotted and handed over, and all 19 landed, with no losses of separation, no wake infringements and no landing gap inside the minimum; one went around, a business jet sent round for closing on the aircraft ahead. 17.7 minutes per arrival against the real controllers' 15.2 on the same 19 aircraft, which they landed with no holding; the network was quicker with 2 of them. It made 11 changes after trying in 157 looks and was never more than 24 seconds behind the clock. So the first hour in the new world is as safe as the hours before it and no quicker: the two and a half minutes to the real controllers are still there on a quiet evening, and they are the direct routes.
 
-What it does not settle. Whether the planner's direct routes are switched on (the look-ahead's flight with the two fixes is still being flown, and the rule is no more losses of separation and no worse elsewhere), and which trained network is the one kept (the new one is quicker and tidier, with 6 losses of separation to 4 on the practice sessions: not yet).
+What it does not settle. Which trained network is the one kept (the new one is quicker and tidier, with 6 losses of separation to 4 on the practice sessions: not yet). The planner's direct routes were a separate question, settled later the same evening by the look-ahead's flight with the two fixes ([above](#the-planner-where-crews-come-down-and-slow-down-as-real-ones-do-and-its-direct-routes-29-november)): they are in the standard planner for the planner with its look-ahead, whose 120 test sessions in the new world are flown with them.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
 

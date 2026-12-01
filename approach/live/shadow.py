@@ -78,11 +78,19 @@ SETTLE_MIN = 40.0  # after the last handover, how long to keep going while the a
 # From 29 November, an aircraft on its way to its stack is not turned towards a downwind's end it would have to
 # reverse at (release_turn: the fifth live hour's go-around). The 120 test sessions were flown with it: 17.32 minutes
 # per arrival against the real controllers' 17.74, 1 loss of separation, no go-arounds.
-PLANNER = {"height_by": "time", "free_speed": "fast", "expedite": True, "straight_in": True, "released_order": True,
-           "slow_room": True, "stack_check": "holders", "final_room": True, "release_where": "first_near",
-           "margin_nm": 0.5, "cancel_missed": True, "overshoot": "rejoin", "expedite_rate": "p75",
-           "downwind": "fresh", "absorb_s": 20, "eta": "speeds", "release_share": 0.8, "fill": True,
-           "release_turn": 120}
+FIRST_TEACHER = {"height_by": "time", "free_speed": "fast", "expedite": True, "straight_in": True,
+                 "released_order": True, "slow_room": True, "stack_check": "holders", "final_room": True,
+                 "release_where": "first_near", "margin_nm": 0.5, "cancel_missed": True, "overshoot": "rejoin",
+                 "expedite_rate": "p75", "downwind": "fresh", "absorb_s": 20, "eta": "speeds", "release_share": 0.8,
+                 "fill": True, "release_turn": 120}
+# From 1 December, with the direct routes real controllers use (straight_reach "wide": straight in from further off
+# the final approach line, by a base leg; inbound_speed "own": no speed given above FL100 while there is nothing to
+# wait for), in the standard world they were built for (crews that come down and slow down as real ones do). On the
+# 48 practice sessions with the look-ahead: 16.75 minutes per arrival against 17.11 (beyond chance), with no losses
+# of separation, 1 go-around and 1 gap inside the minimum either way. FIRST_TEACHER, the planner without them, is
+# the one the first trained network was taught from and flies with (a trained network flies with its own teacher
+# under it: approach.ai.pupil).
+PLANNER = {**FIRST_TEACHER, "inbound_speed": "own", "straight_reach": "wide"}
 # From 26 November, the look-ahead's copies start each crew from what has been seen of it (its rate on radar or at
 # handover, moved on as a drifting crew's would be since): on 48 training sessions, 2 losses of separation against 7
 # and 3 go-arounds against 4, with the same minutes per arrival.
@@ -194,7 +202,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         settle_min: float = SETTLE_MIN, log=print, planner: dict | None = None, pupil: Path | None = None,
         trying: int = 0, idle: bool = True, turn_ins: bool = True, gaps: bool = True,
         to_go: bool = True) -> dict:
-    """``planner``: the planner's settings, PLANNER (those of the latest 120-session test) if not given.
+    """``planner``: the planner's settings: if not given, PLANNER for the planner with its look-ahead, and
+    FIRST_TEACHER under a trained network (the first network's teacher; another network's goes in ``planner``).
     ``pupil``: a trained network (approach.ai.pupil) to give every instruction itself, in place of the planner
     with the look-ahead. ``trying`` (with a pupil): it tries before it speaks (approach.ai.pupil.Trying), flying
     its copies this many at a time; ``idle``, ``turn_ins`` and ``gaps``: with Trying's look for an idle runway,
@@ -203,7 +212,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     against a change (on since 1 December)."""
     from approach.data.gfs import fetch_for_airport
 
-    planner = PLANNER if planner is None else planner
+    planner = (PLANNER if pupil is None else FIRST_TEACHER) if planner is None else planner
 
     env_module.MAX_SKIP = 0  # keep to the clock: never skip ahead through a quiet spell
     airport = egkk.load()
@@ -330,7 +339,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     overall and for each aircraft. ``save``: where to keep the session, for a replay."""
     from approach.data.gfs import fetch_for_airport
 
-    planner = PLANNER if planner is None else planner
+    planner = (PLANNER if pupil is None else FIRST_TEACHER) if planner is None else planner
     env_module.MAX_SKIP = 0
     out = Path(out)
     info = json.loads((out / "run.json").read_text())
@@ -475,7 +484,8 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--runway", default=None)
     ap.add_argument("--settle", type=float, default=SETTLE_MIN, help="minutes to keep going after the last handover")
-    ap.add_argument("--planner", default=None, help="the planner's settings as JSON (default: PLANNER)")
+    ap.add_argument("--planner", default=None,
+                    help="the planner's settings as JSON (default: PLANNER; with --pupil, FIRST_TEACHER)")
     ap.add_argument("--pupil", default=None,
                     help="a trained network (approach.ai.pupil) to give every instruction itself, with no planner "
                          "or look-ahead under it")
