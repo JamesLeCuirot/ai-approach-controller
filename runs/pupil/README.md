@@ -86,3 +86,5 @@ separation, 32 go-arounds and 99 gaps inside the minimum, at 17.54 minutes per a
 did not land were in the busiest session (36 arrivals), where it landed 16. The planner alone on the same sessions: 1,785
 landed, 62, 15, 47, 17.50; the planner with its look-ahead: 1,785, 1, 0, 0, 17.32
 ([`runs/lookahead/test120_sim5_director.csv`](../lookahead/test120_sim5_director.csv)).
+
+`test120_18_trying_with_the_30_november_defaults.csv`: the 120 test sessions flown once by the same pupil trying before it speaks as it is from 30 November (`fly --test --trying 2`, with the idle-runway look, the turn-in headings and close gaps as trouble on; commit 34ee38c, carried on at b505a2e with `--part` after the machine restarted 77 sessions in, their rows kept): 1,784 of 1,785 landed, 14 losses of separation, 16 go-arounds, 3 approaches broken off, 6 gaps inside the minimum, 17.25 minutes per arrival. The busiest hour (session 76, 36 arrivals): all landed, 1 loss of separation, 29.3 minutes per arrival, where `test120_10` landed 16.

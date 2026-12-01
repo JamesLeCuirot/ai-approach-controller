@@ -1811,9 +1811,20 @@ So the close gaps, which were this controller's commonest fault (one landing in 
 
 **Switched on (30 November, evening).** On the user's decision, taken on the recommendation that went with those numbers: the idle-runway look, the turn-in headings and close gaps as trouble are now on whenever the pupil tries before it speaks (`fly --trying N`, and shadow mode's `--trying N`). `--no-idle --no-turn-ins --no-gaps` flies it as the 120 test sessions and the live hours of 29 and 30 November did. It is an exception to the rule for a change here, made knowingly: not fewer losses of separation on the practice sessions (4 against 2, within chance), but 42 fewer close gaps, half the go-arounds, and the two breakdowns cleared.
 
-The morning live hour of 30 November was flown again from its arrivals both ways, with the same crews, to see it work where the live hours are flown. With it on: all 20 landed, no losses of separation, no wake infringements and no close gaps, one go-around, 16.7 minutes per arrival. With it off: two wake infringements and three close gaps, no go-arounds, 17.5 minutes. One hour, so an illustration and no more. Next: the 120 test sessions once, to report, and a live hour.
+The morning live hour of 30 November was flown again from its arrivals both ways, with the same crews, to see it work where the live hours are flown. With it on: all 20 landed, no losses of separation, no wake infringements and no close gaps, one go-around, 16.7 minutes per arrival. With it off: two wake infringements and three close gaps, no go-arounds, 17.5 minutes. One hour, so an illustration and no more. Next: the 120 test sessions once, to report (below), and a live hour.
 
 One thing found while checking. The practice flight of 29 November that all of this is set beside (`practice_10`) was flown a few hours before an aircraft taken out of the radar manoeuvring area was made to count against a change; everything flown since has that rule. So the practice sessions are being flown once more as the code is today with the three options off, which will also count that flight's approaches broken off.
+
+**The 120 test sessions with it on (1 December).** Flown once, to report, never tuned on ([`runs/pupil`](../runs/pupil/README.md), `test120_18`). The machine restarted after 77 of the 120 sessions; their rows were kept and the flight carried on from there.
+
+| The pupil trying, 120 test sessions (1,785 arrivals) | Landed | Losses of separation | Go-arounds | Approaches broken off | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- |
+| As on 29 November | 1,763 | 21 | 32 | not counted | 99 | 17.54 |
+| With the idle-runway look, turn-in headings and close gaps as trouble | 1,784 | 14 | 16 | 3 | 6 | 17.25 |
+
+16 fewer go-arounds (4 to 29 fewer) and 93 fewer close landing gaps (73 to 115 fewer), both beyond chance; 7 fewer losses of separation (18 fewer to 2 more) and 0.29 minutes per arrival quicker (0.85 quicker to 0.07 slower), within it. There are losses of separation in 12 sessions against 15. The busiest hour (36 arrivals), where the pupil had stalled and landed 16, landed all 36 with one loss of separation, in 29.3 minutes per arrival against 41.7: the look for an idle runway took four aircraft off their stacks there, and twelve in the whole test. Without that hour the two flights take the same time (17.00 and 17.04). It costs a quarter more copies (40,110 against 32,035).
+
+So on hours it was never tuned on, the trained network trying is now well ahead of the planner it learnt from on losses of separation (14 against 62), level with it on go-arounds (16 against 15), and leaves almost no close landing gaps. The planner with its look-ahead (1 loss of separation, no go-arounds) is still the controller to beat.
 
 **What else is on main, off.** The planner's `intercept="track"` and the pupil's `fly --turn-in track`.
 
