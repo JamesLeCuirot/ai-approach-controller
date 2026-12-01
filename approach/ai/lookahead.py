@@ -55,7 +55,7 @@ import numpy as np
 from approach.ai.vector import FEATURES_2, N_MAX, OFFSETS, PLANNED, VectorController, VectorEnv
 from approach.geo import distance_xy
 from approach.instructions import Instruction
-from approach.sim.world import DESCENTS, GO_AROUNDS, SLOWING
+from approach.sim.world import DESCENTS, GO_AROUNDS, SLOWING, STANDARD_WORLD
 
 LOOK_EVERY_S = 30
 HORIZON_S = 300
@@ -865,12 +865,14 @@ def main() -> None:
     ap.add_argument("--go-arounds", default="published", choices=GO_AROUNDS,
                     help="how the simulated go-arounds are flown: \"no_descent\" ones sent round from above 3,000 ft "
                          "level off instead of coming down to it (approach.sim.world)")
-    ap.add_argument("--descents", default="by_height", choices=DESCENTS,
-                    help="how the simulated pilots' descent rates are set: \"by_speed\" ones follow the aircraft's "
-                         "airspeed as real descents do (approach.sim.world)")
-    ap.add_argument("--slowing", default="drawn", choices=SLOWING,
-                    help="how the simulated pilots slow down on the glide path: \"needed\" ones as hard as they have "
-                         "to, up to a measured limit, as real crews do (approach.sim.world)")
+    ap.add_argument("--descents", default=STANDARD_WORLD["descents"], choices=DESCENTS,
+                    help="how the simulated pilots' descent rates are set: \"by_speed\" ones (the standard from "
+                         "1 December 2026) follow the aircraft's airspeed as real descents do; \"by_height\" as in "
+                         "every result before then (approach.sim.world)")
+    ap.add_argument("--slowing", default=STANDARD_WORLD["slowing"], choices=SLOWING,
+                    help="how the simulated pilots slow down on the glide path: \"needed\" ones (the standard from "
+                         "1 December 2026) as hard as they have to, up to a measured limit, as real crews do; "
+                         "\"drawn\" as in every result before then (approach.sim.world)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     planner = json.loads(args.planner) if args.planner else {}
@@ -925,8 +927,7 @@ def main() -> None:
                "planner": planner,
                **({"pilots": args.pilots} if args.pilots != "measured" else {}),
                **({"go_arounds": args.go_arounds} if args.go_arounds != "published" else {}),
-               **({"descents": args.descents} if args.descents != "by_height" else {}),
-               **({"slowing": args.slowing} if args.slowing != "drawn" else {}),
+               "descents": args.descents, "slowing": args.slowing,
                "quick_copies": QUICK_COPIES,
                "changes": sum(int(r["changes"]) for r in ai), "back_to_plan": sum(int(r["back_to_plan"]) for r in ai),
                **{f"moves_{k}": sum(int(r.get(f"moves_{k}") or 0) for r in ai) for k in MOVE_KINDS},

@@ -64,7 +64,9 @@ them.
 of the `practice_07` rows, and `pupil_08_practice_round_1.pt` that of the `practice_08` row (17 cues; 436,849 weights each). To fly one as in the row "a slower speed given at once"
 (the code's way of flying now; the rows above it were flown before that):
 
-    PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/pupil_07_busy_hours_go_arounds.pt --sessions 48 --out runs/pupil/again
+    PYTHONPATH=. python -m approach.ai.pupil fly --model runs/pupil/pupil_07_busy_hours_go_arounds.pt --sessions 48 --descents by_height --slowing drawn --out runs/pupil/again
+
+(`--descents by_height --slowing drawn` is the world every row up to `practice_19` and `practice_21` was flown in. From 1 December `fly` and `teach` fly the realistic world unless told otherwise, as the rows from `practice_20` on that say "crews ... as real ones do" were.)
 
 What they learnt from (not kept here: about 70 MB of recordings, made again by the commands in the module's notes):
 100 hours of the teacher alone (seed 3001), 100 disturbed (seed 6001, noise 0.05), 60 disturbed with a pupil aboard

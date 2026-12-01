@@ -52,6 +52,7 @@ from approach.airports import egkk
 from approach.scenarios import Arrival, Scenario
 from approach.session import SessionLog, map_for_replay
 from approach.sim.live import LiveSession
+from approach.sim.world import STANDARD_WORLD
 from approach.live.feed import source_of
 from approach.live.spotter import ARRIVAL_P, Entries, Spotter
 
@@ -95,10 +96,12 @@ PILOTS = "drifting_handover"
 # From 26 November, a simulated go-around sent round from above 3,000 ft levels off instead of coming down to the
 # published missed approach's 3,000 ft into the aircraft ahead (approach.sim.world.GO_AROUNDS).
 GO_AROUNDS = "no_descent"
-# How the simulated pilots' descent rates are set (approach.sim.world.DESCENTS): "by_height" until the planner has
-# been taught that a slowed aircraft comes down slower ("by_speed").
-DESCENTS = "by_height"
-SLOWING = "drawn"  # how they slow down on the glide path (approach.sim.world.SLOWING)
+# How the simulated pilots' descent rates are set and how they slow down on the glide path (approach.sim.world): from
+# 1 December 2026 the standard world, crews that come down and slow down as real ones do (the user's decision; the
+# planner plans for it and the trained network trying holds up in it). The hours before then were flown with
+# "by_height" and "drawn" (run --descents by_height --slowing drawn flies one as they were).
+DESCENTS = STANDARD_WORLD["descents"]
+SLOWING = STANDARD_WORLD["slowing"]
 
 
 class ShadowSession(LiveSession):
@@ -296,7 +299,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     summary = {"t0_epoch": t0, "start_utc": f"{now_utc:%Y-%m-%d %H:%M:%S}", "minutes": minutes, "runway": runway,
                "winds": wind.source, "handed_over": sum(r["handed_over"] for r in judged), "judged": len(judged),
                "counts": env.counts, "scores": sim_log.scores,
-               "most_behind_clock_s": round(behind_max), "planner": planner}
+               "most_behind_clock_s": round(behind_max), "planner": planner,
+               "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING}}
     if la is not None:
         summary.update({"lookahead": {k: v for k, v in la.stats.items()}, "lookahead_settings": LOOKAHEAD})
     else:
@@ -366,7 +370,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     mins = {cs: round((landed[cs] - handed[cs]) / 60, 1) for cs in landed if cs in handed}
     result = {"hour": out.name,
               "flown_by": "planner" if pupil is None else Path(pupil).stem + ("_trying" if tries is not None else ""),
-              "crews": seed,
+              "crews": seed, "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING},
               "runway": info["runway"], "handed_over": len(judged), "landed": len(landed),
               "separation_losses": env.counts["separation_losses"], "go_arounds": env.counts["go_arounds"],
               "wake_infringements": env.counts["wake_infringements"],
@@ -461,6 +465,7 @@ def compare(feed: Path, out: Path, log=print) -> dict:
 
 
 def main() -> None:
+    global DESCENTS, SLOWING  # (the world the hour is flown in: set from the command line below)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("run", "compare", "refly"))
     ap.add_argument("--feed", default=None, help="the recorder's file (approach.live.feed); not needed for refly")
@@ -487,8 +492,15 @@ def main() -> None:
     ap.add_argument("--to-go", action=argparse.BooleanOptionalAction, default=True,
                     help="with --trying: the minutes the aircraft still have to fly when a copy ends count against "
                          "a change")
+    ap.add_argument("--descents", default=DESCENTS, choices=("by_height", "by_speed"),
+                    help="how the simulated crews' descent rates are set (by_height: as in the hours before "
+                         "1 December 2026)")
+    ap.add_argument("--slowing", default=SLOWING, choices=("drawn", "needed"),
+                    help="how the simulated crews slow down on the glide path (drawn: as in the hours before "
+                         "1 December 2026)")
     ap.add_argument("--save", default=None, help="refly: keep the session here, for a replay")
     args = ap.parse_args()
+    DESCENTS, SLOWING = args.descents, args.slowing
     if args.what == "refly":
         refly(Path(args.out), args.seed, json.loads(args.planner) if args.planner else None,
               Path(args.pupil) if args.pupil else None, Path(args.save) if args.save else None,

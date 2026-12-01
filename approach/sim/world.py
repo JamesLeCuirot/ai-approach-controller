@@ -90,6 +90,13 @@ MISSED_APPROACH_FT = 3000
 # windows of steady descent lose much the same height per mile at every speed (a median 220 to 250 ft per NM over
 # the ground from under 220 kt to over 340 kt), not the same height per minute.
 DESCENTS = ("by_height", "by_speed")
+# The standard world for tests and live hours from 1 December 2026 (the user's decision): crews that come down and
+# slow down as real ones do (below). It is what the test, practice and live commands fly unless told otherwise
+# (approach.ai.lookahead, approach.ai.pupil, approach.live.shadow). The simulator's own defaults stay as the old
+# world (descent rates by height alone, a slowing rate drawn for each crew), which every result before then was flown
+# in, so that those can be flown again as they were (--descents by_height --slowing drawn).
+STANDARD_WORLD = {"descents": "by_speed", "slowing": "needed"}
+OLD_WORLD = {"descents": "by_height", "slowing": "drawn"}
 SPEED_FACTOR_BOUNDS = (0.5, 1.8)
 # How a measured pilot slows down on the glide path. "drawn" (every result before 29 Nov 2026): at the one rate drawn
 # for it (the slowest tenth 0.32 kt/s while descending; and from 5 NM, a rate from all arrivals' slowing between 5

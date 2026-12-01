@@ -1354,14 +1354,17 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
     the crews in its copies that it has when they are all flown, so that a flight cut short can be carried on.
     ``planner``: the teacher's settings (approach.live.shadow.PLANNER if not given). ``world``: how the simulated
-    crews fly where that is not the usual way, e.g. {"descents": "by_speed", "slowing": "needed"} (crews that come
-    down and slow down as real ones do: approach.sim.world); the copies flown when trying are of the same world."""
+    crews fly: approach.sim.world.STANDARD_WORLD if not given (crews that come down and slow down as real ones do,
+    the standard from 1 December 2026), OLD_WORLD for a flight as every flight before then was flown; the copies
+    flown when trying are of the same world."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import PLANNER
+    from approach.sim.world import STANDARD_WORLD
 
     env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=PLANNER if planner is None else planner,
-                       pilots="drifting_handover", go_arounds="no_descent", **(world or {}))
+                       pilots="drifting_handover", go_arounds="no_descent",
+                       **(STANDARD_WORLD if world is None else world))
     rows, samples, rng = [], [], random.Random(seed)
     for n, s in enumerate(sessions):
         if part is not None and not part[0] <= n < part[1]:
@@ -1569,14 +1572,16 @@ def load_model(path: Path) -> Pupil:
 # ---- command line --------------------------------------------------------------------------------------------
 def _world_options(a) -> None:
     """teach and fly: the teacher's settings and how the simulated crews fly, where not the usual ones."""
-    from approach.sim.world import DESCENTS, SLOWING
+    from approach.sim.world import DESCENTS, SLOWING, STANDARD_WORLD
 
     a.add_argument("--planner", default=None,
                    help="the teacher's settings as JSON, or a file of them (default: approach.live.shadow.PLANNER)")
-    a.add_argument("--descents", default="by_height", choices=DESCENTS,
-                   help="by_speed: the simulated crews' descent rates follow their airspeed, as real descents do")
-    a.add_argument("--slowing", default="drawn", choices=SLOWING,
-                   help="needed: crews slow down on the glide path as hard as they have to, as real crews do")
+    a.add_argument("--descents", default=STANDARD_WORLD["descents"], choices=DESCENTS,
+                   help="by_speed (the standard from 1 December 2026): the simulated crews' descent rates follow "
+                        "their airspeed, as real descents do; by_height: as in every flight before then")
+    a.add_argument("--slowing", default=STANDARD_WORLD["slowing"], choices=SLOWING,
+                   help="needed (the standard from 1 December 2026): crews slow down on the glide path as hard as "
+                        "they have to, as real crews do; drawn: as in every flight before then")
 
 
 def _planner(args) -> dict | None:
@@ -1586,8 +1591,7 @@ def _planner(args) -> dict | None:
 
 
 def _world(args) -> dict:
-    return {**({"descents": args.descents} if args.descents != "by_height" else {}),
-            **({"slowing": args.slowing} if args.slowing != "drawn" else {})}
+    return {"descents": args.descents, "slowing": args.slowing}
 
 
 def main() -> None:

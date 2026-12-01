@@ -2,6 +2,8 @@
 
 Each folder is one shadow-mode run (`python -m approach.live.shadow`): the look-ahead controller flying the real Gatwick arrivals of that hour in the simulator, in real time, while the real controllers flew the real ones. It is named after the UTC time the run started.
 
+The hours up to `2026-12-01T0628` were flown with the simulated crews of the old world (descent rates by height alone, a slowing rate drawn for each crew). From 1 December 2026 the hours are flown where they come down and slow down as real ones do, the standard from then on (`run.json` records it under `simulated_crews`; `--descents by_height --slowing drawn` flies an hour as the earlier ones were).
+
 | File | What it holds |
 | --- | --- |
 | `run.json` | The run's settings, winds and scores, with the look-ahead's counts |
