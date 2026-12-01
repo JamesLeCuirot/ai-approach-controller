@@ -1319,17 +1319,21 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
         trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
-        trying_turn_ins: bool = True, part: tuple[int, int] | None = None) -> tuple[list[dict], dict]:
+        trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
+        world: dict | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
-    the crews in its copies that it has when they are all flown, so that a flight cut short can be carried on."""
+    the crews in its copies that it has when they are all flown, so that a flight cut short can be carried on.
+    ``planner``: the teacher's settings (approach.live.shadow.PLANNER if not given). ``world``: how the simulated
+    crews fly where that is not the usual way, e.g. {"descents": "by_speed", "slowing": "needed"} (crews that come
+    down and slow down as real ones do: approach.sim.world); the copies flown when trying are of the same world."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import PLANNER
 
     env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=PLANNER if planner is None else planner,
-                       pilots="drifting_handover", go_arounds="no_descent")
+                       pilots="drifting_handover", go_arounds="no_descent", **(world or {}))
     rows, samples, rng = [], [], random.Random(seed)
     for n, s in enumerate(sessions):
         if part is not None and not part[0] <= n < part[1]:
@@ -1535,6 +1539,29 @@ def load_model(path: Path) -> Pupil:
 
 
 # ---- command line --------------------------------------------------------------------------------------------
+def _world_options(a) -> None:
+    """teach and fly: the teacher's settings and how the simulated crews fly, where not the usual ones."""
+    from approach.sim.world import DESCENTS, SLOWING
+
+    a.add_argument("--planner", default=None,
+                   help="the teacher's settings as JSON, or a file of them (default: approach.live.shadow.PLANNER)")
+    a.add_argument("--descents", default="by_height", choices=DESCENTS,
+                   help="by_speed: the simulated crews' descent rates follow their airspeed, as real descents do")
+    a.add_argument("--slowing", default="drawn", choices=SLOWING,
+                   help="needed: crews slow down on the glide path as hard as they have to, as real crews do")
+
+
+def _planner(args) -> dict | None:
+    if args.planner is None:
+        return None
+    return json.loads(Path(args.planner).read_text() if Path(args.planner).is_file() else args.planner)
+
+
+def _world(args) -> dict:
+    return {**({"descents": args.descents} if args.descents != "by_height" else {}),
+            **({"slowing": args.slowing} if args.slowing != "drawn" else {})}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1548,6 +1575,7 @@ def main() -> None:
     a.add_argument("--drill", type=float, default=0.0,
                    help="with --noise: the chance, an established aircraft a step, of a go-around called for practice")
     a.add_argument("--out", type=Path, required=True)
+    _world_options(a)
     a = sub.add_parser("fit", help="teach the pupil the marks")
     a.add_argument("--data", type=Path, nargs="+", required=True)
     a.add_argument("--out", type=Path, required=True)
@@ -1591,6 +1619,7 @@ def main() -> None:
                         "--first), with the same crews in their copies as when all are flown: to carry on a flight "
                         "that was cut short")
     a.add_argument("--out", type=Path, required=True)
+    _world_options(a)
     a = sub.add_parser("best", help="practising: keep the best flight of each session from several tries")
     a.add_argument("--tries", type=Path, nargs="+", required=True, help="the flights (fly --out), without .csv or .npz")
     a.add_argument("--out", type=Path, required=True)
@@ -1603,7 +1632,8 @@ def main() -> None:
             raise SystemExit("--pupil goes with --noise: without it the pupil aboard does nothing")
         aboard = None if args.pupil is None else load_model(args.pupil)
         rows, samples = fly(aboard, sessions_of(args.seed, args.sessions, args.first, args.busy), 1.0,
-                            seed=args.seed, noise=args.noise, drill=args.drill)
+                            seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
+                            world=_world(args))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
     elif args.cmd == "best":
@@ -1623,7 +1653,8 @@ def main() -> None:
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
-                            trying_turn_ins=args.turn_ins, part=tuple(args.part) if args.part else None)
+                            trying_turn_ins=args.turn_ins, part=tuple(args.part) if args.part else None,
+                            planner=_planner(args), world=_world(args))
         save_flight(args.out, rows, None if args.test else samples, args.share)
         print("TOTAL", totals(rows))
 
