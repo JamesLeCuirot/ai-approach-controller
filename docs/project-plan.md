@@ -1873,7 +1873,39 @@ So on hours it was never tuned on, the trained network trying is now well ahead 
 
 (The planner here is the planner as it stands. The 29 losses of separation and 14 go-arounds quoted for the network's teacher were flown before the rule of 29 November against turning an aircraft in where it would have to reverse.) With its direct routes the planner alone is a quarter of a minute per arrival quicker (quicker in 37 sessions, slower in 9) and rougher: 9 more losses of separation, 7 of them at the stacks, and 12 more close landing gaps. With its look-ahead those were cleared ([above](#the-planner-where-crews-come-down-and-slow-down-as-real-ones-do-and-its-direct-routes-29-november)). The network was taught where descent rates go by height alone and each crew slows on the final approach at a rate drawn for it. Flown where crews behave as real ones do, with nothing else changed, it has a third more losses of separation and go-arounds and takes nearly half a minute per arrival longer. Real arrivals are that world, by measurement, so this is the distance between what the network was taught on and what it would meet.
 
-**A network taught there, from the teacher with the direct routes.** Being built the way [the first](#the-first-trained-network-29-november) was: 100 hours of the teacher alone and 100 disturbed, 60 and 60 with today's network aboard, and a first network fitted on those; then 60 busy hours with go-arounds called for practice and 60 more with that network aboard, and fitted on; then practice against the scores, and trying before it speaks. Training hours only; the practice and test sessions are kept apart as before. It changes no result above and no default. It is a second network, to be set beside the first on the same 48 practice sessions in that world.
+**A network taught there, from the teacher with the direct routes.** Built the way [the first](#the-first-trained-network-29-november) was: 100 hours of the teacher alone and 100 disturbed, 60 and 60 with today's network aboard, and a first network fitted on those; then 60 busy hours with go-arounds called for practice and 60 more with that network aboard, and fitted on; then a round of practice against the scores. Training hours only; the practice and test sessions are kept apart as before. It changes no result above and no default. It is a second network, set beside the first on the same 48 practice sessions in that world ([`runs/pupil`](../runs/pupil/README.md), `practice_20` to `practice_26`).
+
+| Alone, 48 practice sessions, crews as real ones | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| Today's network | 752 of 753 | 61 | 48 | 56 | 17.95 |
+| The new network, first fit | 753 | 76 | 61 | 54 | 17.94 |
+| Fitted on, with itself aboard | 753 | 51 | 26 | 49 | **17.25** |
+| After a round of practice against the scores | 753 | 50 | 34 | 49 | 17.42 |
+| Its teacher (the planner with the direct routes, alone) | 753 | 33 | 9 | 31 | 17.04 |
+
+After its second fit the new network has 22 fewer go-arounds than today's network in that world (41 to 5 fewer) and is 0.69 minutes per arrival quicker (1.15 to 0.28), both beyond chance, with 10 fewer losses of separation (41 fewer to 21 more: within chance). It is quicker in 38 of the 48 sessions: the direct routes have come through. The round of practice did nothing for it (8 more go-arounds and 0.16 minutes slower, both within chance), as the second round did nothing for the first network, so the network of the second fit is the one kept (`pupil_24_realistic_world_direct_routes.pt`).
+
+**Both networks trying before they speak, in that world.** As trying is from 1 December, on the same 48 practice sessions:
+
+| Trying, 48 practice sessions, crews as real ones | Landed | Losses of separation | Go-arounds | Approaches broken off | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- |
+| Today's network (`practice_22`) | 751 of 753 | 4 | 4 | 8 | 6 | 17.20 |
+| The new network (`practice_26`) | 753 | 6 | 7 | 0 | 0 | **16.73** |
+| For comparison: today's network in today's world (`practice_21`) | 752 | 4 | 3 | 4 | 5 | 17.02 |
+| For comparison: the planner with its look-ahead in that world, without and with the direct routes | 753 | 0 and 0 | 1 and 3 | | 1 and 1 | 17.11 and 16.68 |
+
+Two things come out of it. Today's network, taught in the old world, holds up in the realistic one once it tries before it speaks: the same 4 losses of separation, a fifth of a minute per arrival slower (0.19, give or take 0.18), where alone it had a third more losses of separation there. And the new network is quicker than it by 0.47 minutes per arrival (0.67 to 0.26: beyond chance), quicker in 34 sessions and slower in 9, leaves no landing gap inside the minimum (6 fewer: 12 to 1 fewer, beyond chance), lands every arrival and breaks off no approach. It also has 2 more losses of separation (4 fewer to 9 more) and 3 more go-arounds (3 fewer to 9 more), both within chance. On time it is level with the planner with its look-ahead and direct routes, which has no losses of separation. So it is not yet a replacement by the rule used here (no more losses of separation): it is the quicker and tidier of the two, with its losses of separation still to be followed one by one, as the first network's were.
+
+**On real arrivals.** Four recorded live hours flown again from the arrivals they handed over, each network trying before it speaks, with the same simulated crews (today's network in today's world, as the live hours were flown, and in the realistic one; the new network in the realistic one):
+
+| Recorded live hour | Runway | Arrivals | The real controllers | Today's network | Today's network, crews as real ones | The new network |
+| --- | --- | --- | --- | --- | --- | --- |
+| 25 November, 17:08 | 08R | 10 | 15.3 | 16.9 | 17.4 | 17.6 |
+| 27 November, 14:11 | 08R | 19 | 14.9 | 17.5 | 17.4 | 17.5 |
+| 30 November, 06:29 | 26L | 20 | 16.1 | 16.5 | 16.6 | 16.6 |
+| 1 December, 06:28 | 26L | 14 | 15.6 | 17.6 | 18.1 | **16.4** |
+
+Minutes per arrival; every arrival landed in every flight, with no losses of separation, and one go-around in all (the new network, 27 November). The new network is clearly quicker on one hour, the quiet morning of 1 December where the real controllers had been quicker with 13 of the 14 (it is now quicker than them with 4), and level with today's network on the other three. Over the 63 arrivals it takes 17.0 minutes per arrival against 17.1 and 17.3, and the real controllers 15.5. On the two 08R hours neither network gains, and the teacher's direct routes gain little there either (the planner alone on 27 November: 17.1 with them, 17.5 without): the minutes left on 08R are the planner's, the arrivals from the west that real controllers bring down and in faster than it plans for ([above](#the-planner-where-crews-come-down-and-slow-down-as-real-ones-do-and-its-direct-routes-29-november)). One set of crews an hour: a picture, not a measurement.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
