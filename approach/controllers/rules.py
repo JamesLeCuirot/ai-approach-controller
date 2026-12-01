@@ -151,6 +151,10 @@ STRAIGHT_AHEAD_S = 30.0  # ... placed ahead of a released aircraft only with thi
 STRAIGHT_REFIT_NM = 1.0  # ... its join moved for its place in the landing order only by this much or more at a time
 STRAIGHT_SHORT_S = 30.0  # ... sent round by its usual downwind if this far short of getting down by its join point
 STRAIGHT_ROUND_LAT_NM = 3.0  # ... while still this far from the final approach line
+STRAIGHT_ROUND_OUT_NM = 6.0  # ... or this far short of its join point along it: an A380 handed over 40 NM out in line
+#                              with the runway came down at a third of the rate its expedited descent was planned on,
+#                              could not be given up (it was never 3 NM from the line), and met the glide path 2,100 ft
+#                              above it (training session 2 with the look-ahead, 1 Dec 2026)
 STRAIGHT_TURN_ROOM_NM = 0.5  # ... heading for the final approach line, only with this much to spare beyond the room
 #                             its turn onto the course takes at its speed: an arrival from the north-east crossing
 #                             the line at 73 degrees, a mile from it at 250 kt, was brought straight in, flew two and
@@ -845,7 +849,11 @@ class RulesController(Controller):
         if wide and not self._room_to_turn(v):
             return None
         side = self.south if abs(v.lateral) < 0.1 else math.copysign(1.0, v.lateral)
-        probe = Plan(**{**vars(p), "side": side, "stage": "downwind", "straight": True, "holding": False})
+        # (via: brought straight in, it no longer goes by way of the place it could be turned in from on its way to
+        # its stack. Left in the plan, that detour was counted in the miles it had to come down in: an arrival 25 NM
+        # out at FL150 was taken to have 480 s to its join point when it had 200, was brought straight in, and met
+        # the final approach 3,700 ft above the glide path: training session 33, 1 Dec 2026.)
+        probe = Plan(**{**vars(p), "side": side, "stage": "downwind", "straight": True, "holding": False, "via": None})
         ok = self._straight_joins(v, probe)
         if not ok:
             return None
@@ -955,7 +963,8 @@ class RulesController(Controller):
         short = (self._expedite_s(v, to, p) if expediting else self._descent_s(v, to, measured=True)) \
             - self._time_to_join(v, p)
         early = need - (t + self._eta(v, p)) - self._straight_absorb(v, p)  # more to lose than it can
-        if max(short, early) > STRAIGHT_SHORT_S and abs(v.lateral) > STRAIGHT_ROUND_LAT_NM:
+        if max(short, early) > STRAIGHT_SHORT_S and (abs(v.lateral) > STRAIGHT_ROUND_LAT_NM
+                                                     or v.along - p.d_join > STRAIGHT_ROUND_OUT_NM):
             # back on its way to its stack, to be turned in from there as any other arrival (with the height check)
             p.stage, p.straight, p.side, p.holding = "inbound", False, self.south, False
             p.direct_sent, p.alt_cmd, p.hdg_cmd, p.d_join = False, None, None, D_JOIN_MIN_NM
@@ -1188,6 +1197,7 @@ class RulesController(Controller):
                 if straight is None:
                     continue
             p.stage, p.side, p.d_join, p.straight = "downwind", straight.side, straight.d_join, True
+            p.via = None
             p.level, p.want_expedite = straight.level, straight.want_expedite
             p.alt_cmd = None
             p.hdg_cmd = None
