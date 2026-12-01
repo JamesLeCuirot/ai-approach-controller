@@ -861,8 +861,11 @@ class RulesController(Controller):
         # (via: brought straight in, it no longer goes by way of the place it could be turned in from on its way to
         # its stack. Left in the plan, that detour was counted in the miles it had to come down in: an arrival 25 NM
         # out at FL150 was taken to have 480 s to its join point when it had 200, was brought straight in, and met
-        # the final approach 3,700 ft above the glide path: training session 33, 1 Dec 2026.)
-        probe = Plan(**{**vars(p), "side": side, "stage": "downwind", "straight": True, "holding": False, "via": None})
+        # the final approach 3,700 ft above the glide path: training session 33, 1 Dec 2026. The narrower
+        # straight-ins of straight_reach "near" have the same slip, and keep it until the planner has been measured
+        # without it in the world they are used in: every result so far was flown with it.)
+        probe = Plan(**{**vars(p), "side": side, "stage": "downwind", "straight": True, "holding": False,
+                        **({"via": None} if wide else {})})
         ok = self._straight_joins(v, probe)
         if not ok:
             return None
@@ -1175,15 +1178,17 @@ class RulesController(Controller):
         """straight_in: bring straight in each aircraft on its way in (not holding) that can be, in the order they were
         first planned. One brought straight in lands behind every aircraft already released and ahead of every one
         still on its way in or holding, which wait one slot more, as when a real controller brings one straight in.
-        With ``fill`` it takes the earliest place among those released that delays nobody, as an aircraft leaving its
-        stack does: behind every aircraft released, an arrival from the south-west that could land in nine minutes
-        waited for one from the east eighteen minutes out (the fifth live hour, 28 Nov 2026)."""
+        With ``fill`` and straight_reach "wide" it takes the earliest place among those released that delays nobody,
+        as an aircraft leaving its stack does: behind every aircraft released, an arrival from the south-west that
+        could land in nine minutes waited for one from the east eighteen minutes out (the fifth live hour, 28 Nov
+        2026). (With the narrower straight-ins of "near" it lands behind every aircraft released, as in every result
+        flown with them.)"""
         rank = {"cleared": 0, "base": 1, "downwind": 2}
         released = sorted((q for q in self.plans.values() if q.cs in views and q.stage != "inbound"),
                           key=lambda q: (rank.get(q.stage, 3), q.key))
         last = released[-1] if released else None
         line: list[list] | None = None
-        if self.fill:
+        if self.fill and self.straight_reach == "wide":
             line = []
             for q in released:
                 self._line_add(line, views, q, len(line))
@@ -1206,7 +1211,8 @@ class RulesController(Controller):
                 if straight is None:
                     continue
             p.stage, p.side, p.d_join, p.straight = "downwind", straight.side, straight.d_join, True
-            p.via = None
+            if self.straight_reach == "wide":
+                p.via = None
             p.level, p.want_expedite = straight.level, straight.want_expedite
             p.alt_cmd = None
             p.hdg_cmd = None
