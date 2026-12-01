@@ -1,0 +1,99 @@
+{
+ "t0_epoch": 1796106523.0,
+ "start_utc": "2026-12-01 06:28:43",
+ "minutes": 60.0,
+ "runway": "26L",
+ "winds": "NOAA GFS 0.25 degree, run 2026-12-01 00Z + 6 h",
+ "handed_over": 14,
+ "judged": 113,
+ "counts": {
+  "landed": 14,
+  "go_arounds": 0,
+  "separation_losses": 0,
+  "losses_at_stack": 0,
+  "losses_out_of_reach": 0,
+  "wake_infringements": 0,
+  "instructions": 0,
+  "blocked": 0,
+  "decisions": 437,
+  "base_turns": 0,
+  "turns_held": 0
+ },
+ "scores": {
+  "arrivals": 14,
+  "landed": 14,
+  "separation_losses": 0,
+  "wake_violations": 0,
+  "min_spacing_nm": 3.2,
+  "mean_spacing_nm": 6.2,
+  "track_miles_per_arrival": 61.8,
+  "minutes_per_arrival": 17.5,
+  "minutes_per_arrival_all": 17.5,
+  "instructions": 344,
+  "instructions_per_arrival": 24.6,
+  "safety_blocks": 6,
+  "go_arounds": 0,
+  "stable_at_1000ft_pct": 100,
+  "left_rma": 0,
+  "minutes_outside_rma": 0.0,
+  "below_minimum_altitude": 0
+ },
+ "most_behind_clock_s": 23,
+ "planner": {
+  "height_by": "time",
+  "free_speed": "fast",
+  "expedite": true,
+  "straight_in": true,
+  "released_order": true,
+  "slow_room": true,
+  "stack_check": "holders",
+  "final_room": true,
+  "release_where": "first_near",
+  "margin_nm": 0.5,
+  "cancel_missed": true,
+  "overshoot": "rejoin",
+  "expedite_rate": "p75",
+  "downwind": "fresh",
+  "absorb_s": 20,
+  "eta": "speeds",
+  "release_share": 0.8,
+  "fill": true,
+  "release_turn": 120
+ },
+ "trained_network": "pupil_08_practice_round_1.pt",
+ "instructions": 350,
+ "blocked_by_the_safety_check": 6,
+ "trying": {
+  "copies": 206,
+  "looks": 139,
+  "looks_with_trouble": 3,
+  "changes": 3
+ },
+ "changes_made_after_trying": [
+  {
+   "t": 1380,
+   "aircraft": "EWG4MJ",
+   "kind": "alt",
+   "answer": 7,
+   "gain": 3.0
+  },
+  {
+   "t": 3000,
+   "aircraft": "EZY18FA",
+   "kind": "spd",
+   "answer": 4,
+   "gain": 2.5
+  },
+  {
+   "t": 3390,
+   "aircraft": "SWR5YD",
+   "kind": "spd",
+   "answer": 1,
+   "gain": 2.98,
+   "held_s": 300
+  }
+ ],
+ "idle_runway_look": true,
+ "turn_in_headings": true,
+ "close_gaps_as_trouble": true
+}
