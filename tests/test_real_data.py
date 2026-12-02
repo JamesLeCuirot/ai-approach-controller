@@ -124,3 +124,15 @@ def test_two_real_windows_overlaid_leave_out_a_handover_on_top_of_another(airpor
     assert [a.callsign for a in both.arrivals] == ["AAA1", "CCC3", "AAA1_2"] and both.duration_s == 4000
     with pytest.raises(ValueError):
         overlay(first, Scenario("c", "Real traffic: three", runway="08R"), airport)
+
+
+def test_the_selected_altitude_and_heading_are_read_from_the_points_of_a_trace_that_carry_them():
+    from approach.data.selected import rows_of
+
+    trace = {"timestamp": 1000.0, "trace": [
+        [5.0, 51.0, 0.0, 9000, 250.0, 270.0, 0, -900, {"nav_altitude_mcp": 8000, "nav_heading": 271.4}, None, None, None, 249],
+        [9.0, 51.0, -0.01, 8950, 250.0, 270.0, 0, -900, None],  # no detail with this point
+        [20.0, 51.0, -0.02, 8800, 250.0, 270.0, 0, -900, {"flight": "EZY1    "}],  # detail, but nothing selected in it
+        [30.0, 51.0, -0.03, 8700, 250.0, 270.0, 0, -900, {"nav_altitude_mcp": 7008}],  # the heading not sent
+        [90.0, 51.0, -0.09, 7000, 250.0, 270.0, 0, 0, {"nav_altitude_mcp": 4000, "nav_heading": 230.0}]]}  # after t1
+    assert rows_of(trace, 1000.0, 1060.0) == [[1005.0, 8000, 271.4, 249, 9000], [1030.0, 7008, None, None, 8700]]
