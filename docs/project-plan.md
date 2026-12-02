@@ -1951,6 +1951,20 @@ By the rule (no more losses of separation and no worse elsewhere) this is not a 
 
 So the two sessions do not count against level holds, and the recommendation stands. They do show the next limit: one change at a look, when two separate pairs can be in trouble at the same look. Next: a second change at such a look, for a pair the first change does not touch, built as an option and measured the same way.
 
+**A second change at a look, and the trouble in any copy** (2 December; `fly --second-change`, off unless asked for). Built first as the second change alone: where the copies flown with the change made still show other aircraft in trouble, the changes tried for them that were worth making on their own are flown again together with the first, and the best is made too if the two together come out better than the first alone. Session 17 flown again with it, up to its loss of separation, showed the second change being made at the look 20 seconds before the loss, for another aircraft: by then nothing tried for the pair cleared it. What that flight showed was the look a minute earlier. Trying flies one copy to see whether there is trouble at all, and only that copy says which aircraft are in trouble; the other copy, flown to weigh the changes, had shown the pair 80 seconds ahead, and nothing was tried for it because the first copy showed a different pair. So the option now does both: at a look where the first copy shows trouble, the aircraft in trouble in any copy have changes tried for them, and a second change is made where it helps.
+
+Today's network on the 48 practice sessions in the standard world, with level holds and the second change ([`runs/pupil`](../runs/pupil/README.md), `practice_30`):
+
+| Today's network trying, 48 practice sessions | Landed | Losses of separation | Go-arounds | Approaches broken off | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- |
+| As trying is | 751 of 753 | 4 | 4 | 8 | 6 | 17.20 |
+| With level holds | 752 | 2 | 6 | 5 | 7 | 17.13 |
+| With level holds and the second change | 752 | 2 | 5 | 5 | 3 | 17.33 |
+
+Beside level holds alone: the same 2 losses of separation, one go-around fewer, 4 close gaps fewer (8 to 1 fewer: beyond chance), and 0.19 minutes per arrival slower (0.06 quicker to 0.61 slower: within chance). 40 of the 48 sessions flew exactly as before; a second change was made 9 times in all, in 6 sessions. The time is two busy sessions: session 6, the busiest practice hour, at 26.0 minutes per arrival against 21.1 (an hour that has come out anywhere from 21 to 31 from one flight to the next), and session 35 at 19.9 against 18.8, with 44 changes made against 15. Session 17 kept its loss of separation, with its go-around and its close gap gone.
+
+Beside trying as it is: 2 losses of separation against 4, 3 close gaps against 6, one more arrival landed and 3 fewer approaches broken off, for one more go-around and 0.12 minutes per arrival; every difference within chance. By the rule that is still a trade-off for today's network (a go-around more, a little slower), so both options stay off and the choice stays with the user. The new network is flying the same next.
+
 ### The realistic world is the standard (1 December, evening)
 
 Put to the user with the numbers above and a recommendation, and decided: **from 1 December tests and live hours are flown where the simulated crews come down and slow down as real ones do** (descent rates that follow the airspeed; slowing on the final approach as hard as it takes, up to a measured limit; both measured from real flights). The reasons given: it is the measured behaviour; the trained network, taught in the old world, holds up in it once it tries before it speaks (the same 4 losses of separation on the 48 practice sessions); the planner with its look-ahead does no worse in it (no losses of separation in either, a third of a minute per arrival quicker); and the direct routes exist only there.
