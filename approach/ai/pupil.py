@@ -536,6 +536,7 @@ class Flight:
         self.withheld: dict[tuple, float] = {}  # (aircraft, kind) -> until when the teacher's are kept back (noise)
         self.noisy: dict[int, tuple] = {}  # a disturbance sent this look -> (aircraft, kind)
         self.samples: list[dict] = []
+        self.orders: list[list[str]] = []  # the aircraft of each step, in the order of its rows
         self.blocked = self.spoken = self.disturbed = 0
         # a pupil with the stack levels among its cues learnt speaking to one aircraft at a time, and flies so
         self.one = model is not None and model.seq >= TURNS_FROM
@@ -840,6 +841,7 @@ class Flight:
                 k["did"][i] = self.done.get(cs)  # what it had actually been told once the step was over
                 k["exp"][i] = float(self.expediting.get(cs, False))
             self.samples.append(k)
+            self.orders.append(cs_list)
             self.open, self.said = None, {}
         self._restore(t)
         if step and self.drill:
@@ -854,7 +856,7 @@ class Flight:
                  "y": np.zeros((N_MAX, 4), dtype=np.int64), "prev": np.zeros((N_MAX, 4), dtype=np.int64),
                  "exp": np.zeros(N_MAX, dtype=np.float32), "stage": np.zeros(N_MAX, dtype=np.int64),
                  "slot": np.full(N_MAX, -1.0, dtype=np.float32), "did": np.zeros((N_MAX, 4), dtype=np.int64),
-                 "sid": np.int32(self.sid), "own": np.zeros(N_MAX, dtype=bool),
+                 "sid": np.int32(self.sid), "own": np.zeros(N_MAX, dtype=bool), "t": np.float32(t),
                  "held": np.zeros((N_MAX, 4), dtype=bool)}  # held: answers held for it after trying (Trying)
             for i, v in enumerate(vs):
                 k["own"][i] = self.owned_by(v.cs) == "pupil"
@@ -1162,7 +1164,7 @@ class Trying:
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
-                 level_holds: bool = True, second: bool = False):
+                 level_holds: bool = True, second: bool = False, record: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1177,6 +1179,15 @@ class Trying:
         self.stats: Counter = Counter()
         self.changes: list[dict] = []
         self.looks: list[dict] | None = [] if keep_looks else None  # each look with trouble, for diagnosis
+        # Every look, to learn from: what each copy flown showed ahead, and at a look with trouble every change tried
+        # with what it gained, not only the one made (fly writes them out beside the flight's steps).
+        self.record: list[dict] | None = [] if record else None
+
+    def _ahead(self, copy: dict) -> dict:
+        """What a copy showed, for the record of a look."""
+        return {"losses": copy["losses"], "go_arounds": copy["go_arounds"], "gaps": copy["gaps"],
+                "late": list(copy.get("late", ())), "minutes": round(copy["aircraft_minutes"], 2),
+                "to_go": round(copy.get("minutes_to_go", 0.0), 2), "score": round(self.score(copy), 3)}
 
     def score(self, copy: dict) -> float:
         return -(5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ())))
@@ -1268,6 +1279,10 @@ class Trying:
         if "error" in base[0]:
             self.stats["errors"] += 1
             return
+        rec = None
+        if self.record is not None:
+            rec = {"t": round(t), "ahead": [self._ahead(base[0])]}
+            self.record.append(rec)
         involved = set()
         for pair in base[0]["losses"] + (base[0]["gaps"] if self.gaps else []):
             involved.update(pair)
@@ -1309,6 +1324,8 @@ class Trying:
             gains.append((cand, round(gain, 2)))
             if gain >= self.min_gain and (best_gain is None or gain > best_gain):
                 best, best_gain = cand, gain
+        if rec is not None:
+            rec.update(ahead=[self._ahead(b) for b in base], tried=gains, made=best)
         if self.looks is not None:
             self.looks.append({"t": round(t), "involved": sorted(involved), "made": best, "tried": gains,
                                "ahead": [{k: b[k] for k in ("losses", "go_arounds", "gaps")} for b in base]})
@@ -1489,7 +1506,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
         trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
         world: dict | None = None, trying_to_go: bool = True,
-        trying_margin_nm: float = 0.0, trying_level_holds: bool = True,
+        trying_margin_nm: float = 0.0, trying_level_holds: bool = True, looks: list | None = None,
         trying_second: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
@@ -1499,7 +1516,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     network was taught from; a network taught from another flies with that one). ``world``: how the simulated
     crews fly: approach.sim.world.STANDARD_WORLD if not given (crews that come down and slow down as real ones do,
     the standard from 1 December 2026), OLD_WORLD for a flight as every flight before then was flown; the copies
-    flown when trying are of the same world."""
+    flown when trying are of the same world. ``looks`` (a list, with trying): every look is added to it, with what
+    its copies showed and every change tried (_looks_of): what trying found out, kept whole to learn from."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import FIRST_TEACHER
@@ -1518,7 +1536,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
-                        level_holds=trying_level_holds, second=trying_second)
+                        level_holds=trying_level_holds, second=trying_second, record=looks is not None)
                  if trying and model is not None else None)
         done, broken = False, BrokenOff()
         while not done:
@@ -1541,11 +1559,35 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if tries is not None else {})})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
+        if looks is not None and tries is not None:
+            looks += _looks_of(tries.record, ctl, n, len(samples))
         samples += ctl.samples
         log(rows[-1], f"{time.time() - t0:.0f} s")
         if tries is not None:
             log("changes made after trying:", tries.changes)
     return rows, ({k: np.stack([s[k] for s in samples]) for k in samples[0]} if samples else {})
+
+
+def _looks_of(record: list[dict], ctl: "Flight", session: int, offset: int) -> list[dict]:
+    """A session's looks, each tied to the step it was made before (``step``: its place among the flight's steps as
+    they are saved) and its aircraft named by their rows in that step (-1: not in it): what each copy showed
+    (``ahead``), every change tried as [row, kind of answer, answer, seconds held or None, gain], and the one made."""
+    times = [float(k["t"]) for k in ctl.samples]
+    out = []
+    for rec in record:
+        j = next((i for i, x in enumerate(times) if x >= rec["t"]), None)
+        if j is None:
+            continue
+        row = {cs: i for i, cs in enumerate(ctl.orders[j])}
+        r = lambda cs: row.get(cs, -1)  # noqa: E731
+        ahead = [{**a, "losses": [[r(x), r(y)] for x, y in a["losses"]], "go_arounds": [r(x) for x in a["go_arounds"]],
+                  "gaps": [[r(x), r(y)] for x, y in a["gaps"]], "late": [r(x) for x in a["late"]]}
+                 for a in rec["ahead"]]
+        change = lambda c: [r(c[0]), int(c[1]), int(c[2]), (float(c[3]) if len(c) > 3 else None)]  # noqa: E731
+        out.append({"session": session, "step": offset + j, "t": rec["t"], "ahead": ahead,
+                    "tried": [change(c) + [g] for c, g in rec.get("tried", [])],
+                    "made": change(rec["made"]) if rec.get("made") is not None else None})
+    return out
 
 
 def totals(rows: list[dict]) -> dict:
@@ -1858,6 +1900,7 @@ def main() -> None:
         from approach.live.shadow import network, teacher_of
 
         model_file = network(args.model)
+        looks = [] if args.trying and not args.test else None
         rows, samples = fly(load_model(model_file),
                             sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
                                         hard=tuple(args.hard) if args.hard else None, splits=args.splits),
@@ -1868,8 +1911,11 @@ def main() -> None:
                             planner=_planner(args) or teacher_of(model_file), world=_world(args),
                             trying_to_go=args.to_go,
                             trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
-                            trying_second=args.second_change)
+                            trying_second=args.second_change, looks=looks)
         save_flight(args.out, rows, None if args.test else samples, args.share)
+        if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
+            with open(f"{args.out}.looks.jsonl", "w") as f:
+                f.writelines(json.dumps(x, separators=(",", ":")) + "\n" for x in looks)
         print("TOTAL", totals(rows))
 
 

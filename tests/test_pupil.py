@@ -314,7 +314,7 @@ def _trying(standing, base, outcome):
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
     tries.turn_ins, tries.to_go, tries.margin_nm, tries.level_holds, tries.second = False, False, 0.0, False, False
-    tries.stats, tries.changes = P.Counter(), []
+    tries.stats, tries.changes, tries.record = P.Counter(), [], None
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
 
@@ -637,3 +637,28 @@ def test_the_kept_network_flies_with_its_own_teacher_and_one_with_none_beside_it
     first = KEPT_NETWORK.with_name("pupil_08_practice_round_1.pt")
     assert first.is_file() and teacher_of(first) is FIRST_TEACHER and teacher_of(tmp_path / "another.pt") is FIRST_TEACHER
     assert network(tmp_path / "another.pt") == tmp_path / "another.pt"
+
+
+def test_a_flight_with_trying_keeps_every_look_and_every_change_tried_to_learn_from():
+    """Not only the change made: what each copy showed ahead at every look, and what every change tried gained."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    trouble = {**quiet, "losses": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+    tries, forced = _trying(standing, trouble, lambda change: quiet if change == ("BBB2", 3, 5) else trouble)
+    tries.record = []
+    tries.look()
+    (rec,) = tries.record
+    assert rec["t"] == 600 and len(rec["ahead"]) == 2 and rec["ahead"][0]["losses"] == [["AAA1", "BBB2"]]
+    assert rec["made"] == ("BBB2", 3, 5) and (("BBB2", 3, 5), 5.0) in rec["tried"]
+    assert len(rec["tried"]) > 3 and all(g == 0.0 for c, g in rec["tried"] if c != ("BBB2", 3, 5))  # the others too
+    tries, forced = _trying(standing, quiet, lambda change: quiet)
+    tries.record = []
+    tries.look()
+    assert len(tries.record) == 1 and len(tries.record[0]["ahead"]) == 1 and "tried" not in tries.record[0]  # one copy
+    # each look is tied to the step it was made before, its aircraft named by their rows in that step
+    ctl = SimpleNamespace(samples=[{"t": np.float32(590.0)}, {"t": np.float32(600.0)}, {"t": np.float32(610.0)}],
+                          orders=[["AAA1"], ["BBB2", "AAA1"], ["BBB2", "AAA1"]])
+    (look,) = P._looks_of([rec], ctl, session=3, offset=100)
+    assert look["session"] == 3 and look["step"] == 101 and look["made"] == [0, 3, 5, None]
+    assert look["ahead"][0]["losses"] == [[1, 0]] and [0, 3, 5, None, 5.0] in look["tried"]
+    assert P._looks_of([{**rec, "t": 700}], ctl, 3, 100) == []  # a look after the flight's last step: left out
