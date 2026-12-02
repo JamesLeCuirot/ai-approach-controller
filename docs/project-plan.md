@@ -1965,6 +1965,18 @@ Beside level holds alone: the same 2 losses of separation, one go-around fewer, 
 
 Beside trying as it is: 2 losses of separation against 4, 3 close gaps against 6, one more arrival landed and 3 fewer approaches broken off, for one more go-around and 0.12 minutes per arrival; every difference within chance. By the rule that is still a trade-off for today's network (a go-around more, a little slower), so both options stay off and the choice stays with the user. The new network is flying the same next.
 
+**The new network with both** (2 December; `practice_31`):
+
+| The new network trying, 48 practice sessions | Landed | Losses of separation | Go-arounds | Approaches broken off | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- |
+| As trying is | 753 of 753 | 6 | 7 | 0 | 0 | 16.73 |
+| With level holds | 753 | 2 | 3 | 0 | 1 | 16.73 |
+| With level holds and the second change | 753 | 1 | 5 | 0 | 0 | 16.82 |
+
+Beside level holds alone: one loss of separation fewer (the one after a go-around in session 9) and the one close gap gone, for 2 more go-arounds (none to 5 more) and 0.08 minutes per arrival (0.01 quicker to 0.20 slower); 39 of the 48 sessions flew exactly as before, and a second change was made 13 times. Session 17's loss of separation beside a stack is still there, as it is for today's network.
+
+So over the two networks the second change is about even: with it, one loss of separation fewer and 5 close gaps fewer, one go-around more, and a tenth to a fifth of a minute per arrival slower in the busy sessions, where it makes many more changes (session 6: 53 changes against 29 for the new network, 26.0 minutes per arrival against 21.1 for today's). It does not earn its place on these 48 sessions, and it did not clear the loss of separation it was built for. It stays off, with no recommendation to switch it on; level holds are where the gain is (10 losses of separation to 4 over the two networks), and the recommendation to switch those on stands. What session 17 still asks for is seeing the trouble sooner: a look every 30 seconds that flies one copy unless that copy shows trouble will miss a pair that one copy in two shows.
+
 ### The realistic world is the standard (1 December, evening)
 
 Put to the user with the numbers above and a recommendation, and decided: **from 1 December tests and live hours are flown where the simulated crews come down and slow down as real ones do** (descent rates that follow the airspeed; slowing on the final approach as hard as it takes, up to a measured limit; both measured from real flights). The reasons given: it is the measured behaviour; the trained network, taught in the old world, holds up in it once it tries before it speaks (the same 4 losses of separation on the 48 practice sessions); the planner with its look-ahead does no worse in it (no losses of separation in either, a third of a minute per arrival quicker); and the direct routes exist only there.
