@@ -104,3 +104,23 @@ def test_a_callsign_used_twice_in_a_window_gets_a_second_name(airport):
            "arrivals": [arrival(1000.0, "EFW0BP"), arrival(1300.0, "EZY1AB"), arrival(1420.0, "EFW0BP")]}
     scenario = real_scenario(day, airport, 0.0, 3600.0, wind=False)
     assert [a.callsign for a in scenario.arrivals] == ["EFW0BP", "EZY1AB", "EFW0BP_2"]
+
+
+def test_two_real_windows_overlaid_leave_out_a_handover_on_top_of_another(airport):
+    from approach.data.real_sessions import overlay
+    from approach.scenarios import Arrival, Scenario
+
+    def at(cs, t, x, y, level):
+        ll = airport.grid.to_latlon(x, y)
+        return Arrival(callsign=cs, actype="A320", fix="WILLO", release_s=t, level_ft=level, speed_kt=0,
+                       lat=ll.lat, lon=ll.lon, track=90.0, gs_kt=280.0)
+
+    first = Scenario("a", "Real traffic: one", runway="26L", arrivals=[at("AAA1", 100.0, -30.0, 10.0, 13000)], duration_s=3000)
+    other = Scenario("b", "Real traffic: two", runway="26L", duration_s=4000, arrivals=[
+        at("AAA1", 900.0, -30.0, 10.0, 13000),  # the same callsign, later: kept under another name
+        at("BBB2", 130.0, -28.0, 10.0, 13500),  # on top of AAA1's handover: left out
+        at("CCC3", 130.0, -28.0, 10.0, 16000)])  # the same place, well above: kept
+    both = overlay(first, other, airport)
+    assert [a.callsign for a in both.arrivals] == ["AAA1", "CCC3", "AAA1_2"] and both.duration_s == 4000
+    with pytest.raises(ValueError):
+        overlay(first, Scenario("c", "Real traffic: three", runway="08R"), airport)

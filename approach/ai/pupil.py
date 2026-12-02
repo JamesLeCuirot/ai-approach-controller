@@ -903,21 +903,51 @@ class Flight:
         return out
 
 
-def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3, test: bool = False) -> list[dict]:
+def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3, test: bool = False,
+                hard: tuple[int, int] | None = None, splits: str = "train") -> list[dict]:
     """Training sessions drawn as every other run draws them (approach.ai.lookahead): an hour of real traffic, where
     in it to start, and the crews. ``busy``: only hours with at least that many real arrivals (a pupil's losses are
     in busy hours, in the holding stacks and on a full final, and a random hour seldom has either). ``test``: the
     hours kept back for testing instead (with seed 2026, the 120 test sessions every test here flies): to report
-    only, never to learn from or to choose anything on."""
+    only, never to learn from or to choose anything on. ``splits``: the days drawn from (approach.ai.env
+    .training_hours: "train", the days every practice session comes from; "train,train2" with the days added on
+    2 December 2026 too). ``hard`` (low, high): harder hours than any real one, for learning and practice only (no
+    real controllers flew them): each session is drawn as usual and a second real hour on the same runway is laid
+    over it (approach.data.real_sessions.overlay), chosen so that the two hours' real arrivals together number
+    between low and high where such an hour exists, and as near as can be where none does. The busiest real hour
+    held has 36; the trained network broke down in it."""
     from approach.ai.env import training_hours
 
-    rng, hours = random.Random(seed), training_hours(min_arrivals=busy)
+    rng, hours = random.Random(seed), training_hours(splits, min_arrivals=busy)
     if test:
         from approach.ai.evaluate import test_hours
 
         hours = test_hours()
-    return [{"id": k, "hour": rng.choice(hours), "offset_s": rng.uniform(0, 3600), "pilot_seed": rng.randrange(1 << 30)}
-            for k in range(first + count)][first:]
+    out = [{"id": k, "hour": rng.choice(hours), "offset_s": rng.uniform(0, 3600), "pilot_seed": rng.randrange(1 << 30)}
+           for k in range(first + count)][first:]
+    if hard is not None and not test:
+        counts = _hour_counts()
+        for s in out:
+            pick = random.Random(seed * 1000003 + s["id"])
+            runway, n = counts[s["hour"]]
+            same = [h for h in hours if h != s["hour"] and counts[h][0] == runway]
+            fits = [h for h in same if hard[0] <= n + counts[h][1] <= hard[1]]
+            if not fits and same:
+                gap = min(abs(n + counts[h][1] - (hard[0] + hard[1]) / 2.0) for h in same)
+                fits = [h for h in same if abs(n + counts[h][1] - (hard[0] + hard[1]) / 2.0) == gap]
+            if fits:
+                s["extra"] = {"hour": pick.choice(fits), "offset_s": pick.uniform(0, 3600)}
+    return out
+
+
+def _hour_counts() -> dict[tuple[str, int], tuple[str, int]]:
+    """(day, hour) -> (the runway in use, the real arrivals) for every hour of real traffic held."""
+    import csv
+
+    from approach.ai.env import REAL_DIR
+
+    rows = csv.DictReader((REAL_DIR / "egkk" / "real_controller_hours.csv").open())
+    return {(r["day"], int(r["hour"])): (r["runway"], int(r["arrivals"])) for r in rows}
 
 
 # ---- trying before speaking ----------------------------------------------------------------------------------
@@ -1483,7 +1513,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         if part is not None and not part[0] <= n < part[1]:
             continue
         t0 = time.time()
-        env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
+        env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True,
+                           **({"extra": s["extra"]} if "extra" in s else {})})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
@@ -1721,6 +1752,12 @@ def main() -> None:
     a.add_argument("--noise", type=float, default=0.0, help="the chance of a disturbance, an aircraft a step")
     a.add_argument("--pupil", type=Path, default=None, help="with --noise: a pupil aboard, the disturbances its own")
     a.add_argument("--busy", type=int, default=3, help="only hours with at least this many real arrivals")
+    a.add_argument("--hard", type=int, nargs=2, default=None, metavar=("LOW", "HIGH"),
+                   help="harder hours than any real one (learning and practice only): a second real hour on the same "
+                        "runway laid over each session's, the two together having this many real arrivals")
+    a.add_argument("--splits", default="train",
+                   help="the days sessions are drawn from: train (the practice sessions' days), or train,train2 with "
+                        "the days added on 2 December 2026 too")
     a.add_argument("--drill", type=float, default=0.0,
                    help="with --noise: the chance, an established aircraft a step, of a go-around called for practice")
     a.add_argument("--out", type=Path, required=True)
@@ -1745,6 +1782,12 @@ def main() -> None:
     a.add_argument("--caution", type=float, default=0.0,
                    help="show the pupil each gap behind the aircraft ahead as this many miles less than it is")
     a.add_argument("--busy", type=int, default=3, help="only hours with at least this many real arrivals")
+    a.add_argument("--hard", type=int, nargs=2, default=None, metavar=("LOW", "HIGH"),
+                   help="harder hours than any real one (learning and practice only): a second real hour on the same "
+                        "runway laid over each session's, the two together having this many real arrivals")
+    a.add_argument("--splits", default="train",
+                   help="the days sessions are drawn from: train (the practice sessions' days), or train,train2 with "
+                        "the days added on 2 December 2026 too")
     a.add_argument("--explore", type=float, default=0.0,
                    help="practising: the chance, an aircraft a look, that an answer is drawn from the likely ones")
     a.add_argument("--try", dest="attempt", type=int, default=0, help="practising: which go at these sessions this is")
@@ -1793,7 +1836,8 @@ def main() -> None:
         if args.pupil is not None and not args.noise:
             raise SystemExit("--pupil goes with --noise: without it the pupil aboard does nothing")
         aboard = None if args.pupil is None else load_model(args.pupil)
-        rows, samples = fly(aboard, sessions_of(args.seed, args.sessions, args.first, args.busy), 1.0,
+        rows, samples = fly(aboard, sessions_of(args.seed, args.sessions, args.first, args.busy,
+                                                hard=tuple(args.hard) if args.hard else None, splits=args.splits), 1.0,
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
                             world=_world(args))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
@@ -1811,7 +1855,8 @@ def main() -> None:
         if args.test and args.share:
             raise SystemExit("the test sessions are flown by the pupil alone")
         rows, samples = fly(load_model(args.model),
-                            sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test),
+                            sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
+                                        hard=tuple(args.hard) if args.hard else None, splits=args.splits),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,

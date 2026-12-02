@@ -422,6 +422,20 @@ def test_with_a_second_change_the_trouble_in_any_copy_has_changes_tried_for_it()
     assert {c[0][0] for c in tries.looks[-1]["tried"]} == {"AAA1", "BBB2"} and len(forced) == 1
 
 
+def test_harder_sessions_lay_a_second_real_hour_on_the_same_runway_over_the_first():
+    usual = P.sessions_of(2028, 6)
+    hard = P.sessions_of(2028, 6, hard=(30, 44))
+    counts = P._hour_counts()
+    for u, h in zip(usual, hard):
+        assert {k: h[k] for k in u} == u  # the session itself is drawn as ever (the practice sessions do not move)
+        extra = h["extra"]["hour"]
+        assert extra != h["hour"] and counts[extra][0] == counts[h["hour"]][0]  # another hour, on the same runway
+        assert 0 <= h["extra"]["offset_s"] <= 3600
+    assert sum(30 <= counts[h["hour"]][1] + counts[h["extra"]["hour"]][1] <= 44 for h in hard) >= 4
+    assert P.sessions_of(2028, 6, hard=(30, 44)) == hard  # and the same again from the same seed
+    assert all("extra" not in s for s in P.sessions_of(2026, 4, test=True, hard=(30, 44)))  # never on the test hours
+
+
 def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
     tries, _ = _trying({"AAA1": [1, 10, 3, 5], "BBB2": [4, 0, 6, 1]}, {}, None)
     assert tries.alternatives("AAA1") == [("AAA1", 3, 4), ("AAA1", 3, 3), ("AAA1", 3, 6),  # slower, slower still, faster

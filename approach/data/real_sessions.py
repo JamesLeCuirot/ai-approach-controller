@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import bisect
 import math
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from approach import scoring, wake
@@ -209,6 +210,38 @@ def real_scenario(day: dict, airport: Airport, start: float, end: float, name: s
         weather=hour if wind else None,
         notes=f"{len(out)} real arrivals handed over at their real positions. Traffic: {day['source']}.",
     )
+
+
+OVERLAY_NM, OVERLAY_FT, OVERLAY_S = 6.0, 1500.0, 120.0  # overlay: handovers closer than this to one already there are left out
+
+
+def overlay(scenario: Scenario, other: Scenario, airport: Airport) -> Scenario:
+    """A harder hour than any real one: the arrivals of a second real window on the same runway added to the
+    first's, each handed over where and when (into its own window) it really was. For training and practice only:
+    no real controllers flew this traffic, so there is nothing real to compare it with. An added arrival handed
+    over within OVERLAY_NM, OVERLAY_FT and OVERLAY_S of one already in the session is left out (two real aircraft
+    from different days in the same place at the same moment are a loss of separation no controller made), and a
+    callsign already in use gets a suffix."""
+    if other.runway != scenario.runway:
+        raise ValueError(f"overlay: {other.name} landed on {other.runway}, {scenario.name} on {scenario.runway}")
+    kept, names = list(scenario.arrivals), {a.callsign for a in scenario.arrivals}
+    for b in sorted(other.arrivals, key=lambda a: a.release_s):
+        bx, by = airport.grid.to_xy(b.lat, b.lon)
+        if any(abs(a.release_s - b.release_s) < OVERLAY_S and abs(a.level_ft - b.level_ft) < OVERLAY_FT
+               and math.hypot(*(u - v for u, v in zip(airport.grid.to_xy(a.lat, a.lon), (bx, by)))) < OVERLAY_NM
+               for a in kept):
+            continue
+        name, k = b.callsign, 1
+        while name in names:
+            k += 1
+            name = f"{b.callsign}_{k}"
+        names.add(name)
+        kept.append(replace(b, callsign=name))
+    kept.sort(key=lambda a: a.release_s)
+    return replace(scenario, name=f"{scenario.name}+{other.name}", arrivals=kept,
+                   title=f"{scenario.title}, with the arrivals of {other.title[14:]}",
+                   duration_s=max(scenario.duration_s, other.duration_s),
+                   notes=f"{len(kept)} arrivals: two real windows overlaid (made harder than real; training only).")
 
 
 def _display_fixes() -> list[str]:

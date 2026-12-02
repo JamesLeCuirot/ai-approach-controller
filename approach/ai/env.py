@@ -379,6 +379,11 @@ class SpeedEnv(gym.Env if gym else object):
             if real_sessions.window_arrivals(day, start, start + self.window_s):
                 break
         scenario = real_sessions.real_scenario(day, self.airport, start, start + self.window_s, wind=False)
+        if options.get("extra"):  # a harder hour than any real one: a second real window's arrivals added (training only)
+            d2, h2 = options["extra"]["hour"]
+            start2 = datetime.fromisoformat(d2).replace(tzinfo=timezone.utc).timestamp() + h2 * 3600 + options["extra"]["offset_s"]
+            other = real_sessions.real_scenario(self._day(d2), self.airport, start2, start2 + self.window_s, wind=False)
+            scenario = real_sessions.overlay(scenario, other, self.airport)
         wind_hour = options.get("wind_hour") or datetime.fromtimestamp(start + self.window_s / 2, tz=timezone.utc).strftime("%Y-%m-%dT%H")
         wind = None
         if "wind_hour" not in options and "hour" not in options and self.rng.random() < self.other_wind_p:
