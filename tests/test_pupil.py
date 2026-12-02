@@ -313,7 +313,7 @@ def _trying(standing, base, outcome):
     tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
-    tries.turn_ins, tries.to_go, tries.margin_nm, tries.level_holds = False, False, 0.0, False
+    tries.turn_ins, tries.to_go, tries.margin_nm, tries.level_holds, tries.second = False, False, 0.0, False, False
     tries.stats, tries.changes = P.Counter(), []
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
@@ -365,6 +365,36 @@ def test_for_an_aircraft_in_a_loss_of_separation_its_descent_stopped_where_it_is
     assert held == [("AAA1", 2, 3, P.LEVEL_HOLD_S), ("AAA1", 2, 4, P.LEVEL_HOLD_S)]
     tries.env.session.world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=3100.0, loc=False)])
     assert [c for c in tries.alternatives("AAA1", losing=True) if len(c) > 3] == [("AAA1", 2, 3, P.LEVEL_HOLD_S)]
+
+
+def test_a_second_change_at_a_look_is_made_for_trouble_the_first_leaves_alone():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 0.0}
+    both = {**quiet, "go_arounds": ["AAA1", "BBB2"]}  # two aircraft about to go around, each for its own reason
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+
+    def each_its_own(change):  # a change for one of them does nothing for the other
+        changed = {c[0] for c in (change if isinstance(change[0], tuple) else [change])}
+        return {**quiet, "go_arounds": [cs for cs in ("AAA1", "BBB2") if cs not in changed]}
+
+    tries, forced = _trying(standing, both, each_its_own)
+    tries.look()
+    assert [f[0] for f in forced] == ["AAA1"]  # off: one change at a look
+    tries, forced = _trying(standing, both, each_its_own)
+    tries.second = True
+    tries.look()
+    assert [f[0] for f in forced] == ["AAA1", "BBB2"] and tries.stats["second_changes"] == 1
+    assert "second" not in tries.changes[0] and tries.changes[1]["second"] and tries.changes[1]["gain"] == 3.0
+    # where the first change leaves nothing in trouble there is no second, and none where the two together are no
+    # better than the first alone
+    tries, forced = _trying(standing, both, lambda change: quiet)
+    tries.second = True
+    tries.look()
+    assert len(forced) == 1 and tries.stats["second_changes"] == 0
+    no_better = lambda change: each_its_own(change if not isinstance(change[0], tuple) else change[0])  # noqa: E731
+    tries, forced = _trying(standing, both, no_better)
+    tries.second = True
+    tries.look()
+    assert len(forced) == 1
 
 
 def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():

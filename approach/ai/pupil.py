@@ -935,6 +935,7 @@ IDLE_ROOM = 3  # and no more than this many on their way in (on a heading, clear
 
 
 LEVEL_HOLD_S = 120.0  # level_holds: how long a descent stopped to let another aircraft pass is held
+SECOND_TRIES = 3  # second: how many second changes are flown together with the first, the best alone first
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
@@ -978,8 +979,8 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     flight.explore = 0.0
     log = {"losses": [], "go_arounds": [], "gaps": []}
     _instrument(env, log)
-    if change is not None:
-        flight.force(change[0], change[1], change[2], env.session.t + (change[3] if len(change) > 3 else hold_s))
+    for c in ([] if change is None else change if isinstance(change[0], (tuple, list)) else [change]):
+        flight.force(c[0], c[1], c[2], env.session.t + (c[3] if len(c) > 3 else hold_s))  # (one change, or several)
     rma = world.airport.rma(env.session.log.meta.get("runway"))
     inside = {v.cs for v in world.views() if rma is not None and rma.contains(v.x, v.y)}
     left, near = set(), set()
@@ -1099,6 +1100,10 @@ class Trying:
     height, an arrival coming down past a stack) are of the kind a controller parts by height, and "a level higher
     than it was told, for a minute" seldom is that: the level it was told is far below it.
 
+    ``second`` (off): a second change at a look (see _second). One change at a look leaves a second pair in trouble
+    at the same look with nothing done for it until the next, thirty seconds on; a loss of separation followed on
+    practice session 17 was such a pair, twenty seconds from it.
+
     ``margin_nm`` (0: off): a pair that comes within this of a loss of separation in a copy, and closer than it was
     when the copy started, counts as a loss of separation there (not pairs both on the final approach). The second
     network's six losses of separation on the practice sessions were each seen coming one and a half to five
@@ -1123,14 +1128,14 @@ class Trying:
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
-                 level_holds: bool = False):
+                 level_holds: bool = False, second: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
         self.env, self.flight, self.workers, self.draws = env, flight, workers, draws
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
-        self.margin_nm, self.level_holds = margin_nm, level_holds
+        self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
         self.idle_room, self.last_release = idle_room, -1e9
         self.crews = LookAhead(known_copies=True, seed=seed)  # (only for what has been seen of each crew: know)
         self.rng = random.Random(seed)
@@ -1262,11 +1267,50 @@ class Trying:
                                "ahead": [{k: b[k] for k in ("losses", "go_arounds", "gaps")} for b in base]})
         if best is None:
             return
-        hold = best[3] if len(best) > 3 else self.hold_s
-        flight.force(best[0], best[1], best[2], t + hold)
-        self.stats["changes"] += 1
-        self.changes.append({"t": round(t), "aircraft": best[0], "kind": HEADS[best[1]][0], "answer": best[2],
-                             "gain": round(best_gain, 2), **({"held_s": round(hold)} if len(best) > 3 else {})})
+        made = [(best, best_gain)]
+        if self.second:
+            also = self._second(best, cands, res, gains, seeds, here)
+            if self.looks is not None:
+                self.looks[-1]["second"] = also
+            made += [also] if also is not None else []
+        for k, (c, gain) in enumerate(made):
+            hold = c[3] if len(c) > 3 else self.hold_s
+            flight.force(c[0], c[1], c[2], t + hold)
+            self.stats["changes"] += 1
+            self.stats["second_changes"] = self.stats.get("second_changes", 0) + k
+            self.changes.append({"t": round(t), "aircraft": c[0], "kind": HEADS[c[1]][0], "answer": c[2],
+                                 "gain": round(gain, 2), **({"held_s": round(hold)} if len(c) > 3 else {}),
+                                 **({"second": True} if k else {})})
+
+    def _second(self, best: tuple, cands: list, res: list, gains: list, seeds: list[int], here: set):
+        """``second``: a second change at the same look, for trouble the first leaves alone. The copies flown with
+        the first change show what trouble is left; of it, the trouble the first change's aircraft is not in. The
+        changes tried for the pupil's aircraft in that, that were worth making on their own, are flown again
+        together with the first (the best SECOND_TRIES of them), and the best is made too if the two together come
+        out better than the first alone by the gain any change needs. (the change, its gain over the first alone)"""
+        n, k = len(seeds), cands.index(best)
+        mine = res[k * n:(k + 1) * n]
+        left = set()
+        for r in mine:
+            for item in r["losses"] + (r["gaps"] if self.gaps else []) + [[cs] for cs in r["go_arounds"]]:
+                if best[0] not in item:
+                    left.update(item)
+        left &= here
+        others = sorted((g for g in gains if g[0][0] in left and g[0][0] != best[0] and g[1] >= self.min_gain),
+                        key=lambda g: -g[1])[:SECOND_TRIES]
+        if not others:
+            return None
+        first_score = float(np.mean([self.score(r) for r in mine]))
+        both = self._fly([(s, [best, c]) for c, _ in others for s in seeds])
+        also = None
+        for j, (c, _) in enumerate(others):
+            rs = both[j * n:(j + 1) * n]
+            if any("error" in r for r in rs):
+                continue
+            gain = float(np.mean([self.score(r) for r in rs])) - first_score
+            if gain >= self.min_gain and (also is None or gain > also[1]):
+                also = (c, gain)
+        return also
 
 
     def _lowest_holders(self, here: set) -> list[str]:
@@ -1398,7 +1442,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
         trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
         world: dict | None = None, trying_to_go: bool = True,
-        trying_margin_nm: float = 0.0, trying_level_holds: bool = False) -> tuple[list[dict], dict]:
+        trying_margin_nm: float = 0.0, trying_level_holds: bool = False,
+        trying_second: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -1425,7 +1470,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
-                        level_holds=trying_level_holds)
+                        level_holds=trying_level_holds, second=trying_second)
                  if trying and model is not None else None)
         done, broken = False, BrokenOff()
         while not done:
@@ -1706,6 +1751,9 @@ def main() -> None:
     a.add_argument("--level-holds", action=argparse.BooleanOptionalAction, default=False,
                    help="with --trying: for an aircraft a copy shows in a loss of separation, try stopping its "
                         "descent at the thousand below or above where it is, for two minutes")
+    a.add_argument("--second-change", action=argparse.BooleanOptionalAction, default=False,
+                   help="with --trying: at a look where the change made leaves other aircraft in trouble, try a "
+                        "second change for them, flown together with the first")
     a.add_argument("--test", action="store_true",
                    help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
                         "report only: the scores are saved and the steps are not")
@@ -1750,7 +1798,8 @@ def main() -> None:
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
                             trying_turn_ins=args.turn_ins, part=tuple(args.part) if args.part else None,
                             planner=_planner(args), world=_world(args), trying_to_go=args.to_go,
-                            trying_margin_nm=args.margin, trying_level_holds=args.level_holds)
+                            trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
+                            trying_second=args.second_change)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         print("TOTAL", totals(rows))
 
