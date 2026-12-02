@@ -1,0 +1,171 @@
+{
+  "controller": "lookahead",
+  "moves": "wide",
+  "hours": "test",
+  "sessions": 120,
+  "seed": 2026,
+  "draws": 3,
+  "min_gain": 1.0,
+  "look_every_s": 30,
+  "horizon_s": 420,
+  "gap_weight": 3.0,
+  "time_weight": 0.1,
+  "releases": true,
+  "go_around_extra": 0.0,
+  "planner": {
+    "height_by": "time",
+    "free_speed": "fast",
+    "expedite": true,
+    "straight_in": true,
+    "released_order": true,
+    "slow_room": true,
+    "stack_check": "holders",
+    "final_room": true,
+    "release_where": "first_near",
+    "margin_nm": 0.5,
+    "cancel_missed": true,
+    "overshoot": "rejoin",
+    "expedite_rate": "p75",
+    "downwind": "fresh",
+    "absorb_s": 20,
+    "eta": "speeds",
+    "release_share": 0.8,
+    "fill": true,
+    "release_turn": 120,
+    "inbound_speed": "own",
+    "straight_reach": "wide"
+  },
+  "pilots": "drifting_handover",
+  "go_arounds": "no_descent",
+  "descents": "by_speed",
+  "slowing": "needed",
+  "quick_copies": true,
+  "changes": 710,
+  "back_to_plan": 354,
+  "moves_set": 382,
+  "moves_set_planned": 204,
+  "moves_hold_level": 226,
+  "moves_release": 150,
+  "moves_extend": 19,
+  "moves_release_now": 32,
+  "moves_release_above": 3,
+  "moves_straight_in": 48,
+  "copies": 88119,
+  "looks": 14582,
+  "looks_with_a_problem": 768,
+  "releases_vetoed": 482,
+  "release_horizon_s": 900,
+  "stack_moves": true,
+  "known_copies": true,
+  "stack_moves_horizon_s": 1200,
+  "stack_moves_retry_s": 120,
+  "seconds_per_look": 4.1,
+  "minutes_per_session": 8.5,
+  "ai": {
+    "sessions": 120,
+    "landed": 1768,
+    "mean_gap_error_nm": 2.297,
+    "gaps_inside_minimum": 0,
+    "separation_losses": 6,
+    "losses_at_stack": 0,
+    "wake_infringements": 1,
+    "go_arounds": 1,
+    "speed_instructions_per_arrival": 0.3,
+    "mean_reward": 8.54,
+    "minutes_per_arrival": 16.9,
+    "arrivals": 1785,
+    "minutes_per_arrival_all": 17.3
+  },
+  "real": {
+    "sessions": 120,
+    "landed": 1776,
+    "mean_gap_error_nm": null,
+    "gaps_inside_minimum": 0,
+    "separation_losses": 4,
+    "losses_at_stack": 0,
+    "wake_infringements": 0,
+    "go_arounds": 14,
+    "speed_instructions_per_arrival": 0.0,
+    "mean_reward": 0.0,
+    "minutes_per_arrival": 17.8
+  },
+  "rules_vector": {
+    "sessions": 120,
+    "landed": 1774,
+    "mean_gap_error_nm": 2.434,
+    "gaps_inside_minimum": 66,
+    "separation_losses": 72,
+    "losses_at_stack": 40,
+    "wake_infringements": 6,
+    "go_arounds": 18,
+    "speed_instructions_per_arrival": 0.0,
+    "mean_reward": 4.27,
+    "minutes_per_arrival": 16.8,
+    "arrivals": 1785,
+    "minutes_per_arrival_all": 17.1
+  },
+  "ai_minus_rules_vector": {
+    "separation_losses": {
+      "difference": -66,
+      "range_95": 23.4,
+      "beyond_chance": true
+    },
+    "losses_at_stack": {
+      "difference": -40,
+      "range_95": 15.8,
+      "beyond_chance": true
+    },
+    "wake_infringements": {
+      "difference": -5,
+      "range_95": 4.3,
+      "beyond_chance": true
+    },
+    "go_arounds": {
+      "difference": -17,
+      "range_95": 8.9,
+      "beyond_chance": true
+    },
+    "gaps_inside_minimum": {
+      "difference": -66,
+      "range_95": 19.5,
+      "beyond_chance": true
+    },
+    "landed": {
+      "difference": -6,
+      "range_95": 26.5,
+      "beyond_chance": false
+    }
+  },
+  "rules_vector_minus_real": {
+    "separation_losses": {
+      "difference": 68,
+      "range_95": 21.9,
+      "beyond_chance": true
+    },
+    "losses_at_stack": {
+      "difference": 40,
+      "range_95": 15.8,
+      "beyond_chance": true
+    },
+    "wake_infringements": {
+      "difference": 6,
+      "range_95": 4.7,
+      "beyond_chance": true
+    },
+    "go_arounds": {
+      "difference": 4,
+      "range_95": 14.4,
+      "beyond_chance": false
+    },
+    "gaps_inside_minimum": {
+      "difference": 66,
+      "range_95": 19.5,
+      "beyond_chance": true
+    },
+    "landed": {
+      "difference": -2,
+      "range_95": 28.0,
+      "beyond_chance": false
+    }
+  }
+}
