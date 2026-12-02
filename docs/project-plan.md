@@ -2000,6 +2000,23 @@ It is quicker, as the practice sessions said it would be: 0.37 minutes per arriv
 
 The mend, built as an option and off until measured (`python -m approach.ai.lookahead --resume-below`): when the look-ahead takes back a level it gave to an aircraft cleared below its stack, the aircraft is given the clearance it had before. It is being flown on the 48 practice sessions beside `train48_real_direct3`; if it is no worse there it is switched on, and the 120 test sessions are flown once more with it, to report beside these.
 
+Sessions 71 and 113 were followed the same way afterwards and are the same: in all four sessions followed, one arrival cleared below its stack, kept at a level by the look-ahead for two minutes, and never brought down again (in session 113 at TIMBA on runway 26L; the other three at WILLO on 08R).
+
+**The six losses of separation, followed** (each test session flown again up to the loss; diagnosis only). They are not one thing.
+
+| Session | Runway | The pair | What happened |
+| --- | --- | --- | --- |
+| 105 | 26L | two leaving TIMBA together, at 9,000 and 9,800 ft, 2.5 NM apart | Both taken off the stack in the same half-minute and cleared to 3,000 ft at 250 kt. Half a minute later the lower one was told 180 kt; slower, it came down more slowly, and the one above came down onto it. |
+| 103 | 26L | the same, at 9,300 and 10,200 ft, 1.2 NM apart | The same: the lower one told 250 kt and then 180 kt 40 seconds later, the higher one still at 250 kt and expediting. |
+| 107 | 08R | two on the downwind side, at 4,200 and 5,100 ft, 2.4 NM apart | The higher, faster one's descent to 3,000 ft was blocked three times by the safety check and then let through; it came down faster than the check's one median crew. |
+| 101 | 26L | two on base, one from each stack, at 4,400 and 5,100 ft | Converging on the base leg; the turns that would have parted them were blocked as bringing them closer. |
+| 12 | 26L | two on base at 3,000 and 3,800 ft | An arrival from the south-east brought direct to base by the direct routes met one turning base from the other side. |
+| 46 | 26L | (not seen again) | Momentary: counted as the session flew, and not by the scoring at its end. |
+
+Two of them (105, 103) are a thing the standard world brought and nothing was checking. Where descent rates follow the airspeed, a speed instruction changes how fast an aircraft comes down, and the safety check tests headings, levels and expedited descents for separation but not speeds: in the old world a speed could not close a vertical gap. The planner gave 250 kt and then 180 kt within the minute, to the lower aircraft of two leaving a stack together. The check for it is built as an option, off until measured (`--speed-check`: the safety check's model tests a speed as it tests a level). One (12) has the direct routes in it. The others are of kinds met before (a pair on base from the two sides; a descent the check let through on its median crew).
+
+So the test says three things the practice sessions did not: the stranded aircraft (a fault, mended, being measured), speeds unchecked where they now matter (a gap, a check built, to be measured), and that 48 practice sessions with no loss of separation were a kinder sample than 120 test sessions with six. Nothing above was tuned on the test; both changes are measured on the practice sessions, and the test is flown again once when they are in.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
