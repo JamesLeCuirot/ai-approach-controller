@@ -383,7 +383,10 @@ class SpeedEnv(gym.Env if gym else object):
             d2, h2 = options["extra"]["hour"]
             start2 = datetime.fromisoformat(d2).replace(tzinfo=timezone.utc).timestamp() + h2 * 3600 + options["extra"]["offset_s"]
             other = real_sessions.real_scenario(self._day(d2), self.airport, start2, start2 + self.window_s, wind=False)
-            scenario = real_sessions.overlay(scenario, other, self.airport)
+            try:
+                scenario = real_sessions.overlay(scenario, other, self.airport)
+            except ValueError:  # the second window landed on the other runway (a day with a runway change, the
+                pass            # window past the hour the runway was told from): the first is flown as it is
         wind_hour = options.get("wind_hour") or datetime.fromtimestamp(start + self.window_s / 2, tz=timezone.utc).strftime("%Y-%m-%dT%H")
         wind = None
         if "wind_hour" not in options and "hour" not in options and self.rng.random() < self.other_wind_p:

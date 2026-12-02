@@ -119,3 +119,17 @@ def test_stage_1b_turns_aircraft_onto_base_when_told():
     env.step(np.r_[[6] * N_MAX, [0] * N_MAX].astype(np.int64))
     assert env.controller.plans[cs].stage != "downwind"
     assert env.counts["base_turns"] == 1
+
+
+@needs_bluesky
+def test_a_harder_session_whose_second_hour_landed_on_the_other_runway_flies_the_first_alone():
+    """The runway of a session's hour is told from the hour it starts in; a window that runs on past a runway change
+    lands on the other one. Such a session (found recording hard hours on 2 December) flies its first hour as it is."""
+    from approach.ai.env import SpeedEnv
+
+    env = SpeedEnv(seed=3, hours=[("2026-07-11", 7)])
+    env.reset(options={"hour": ("2026-07-11", 7), "offset_s": 2940.0})
+    alone = [a.callsign for a in env.session.scenario.arrivals]
+    env.reset(options={"hour": ("2026-07-11", 7), "offset_s": 2940.0,
+                       "extra": {"hour": ("2025-08-24", 10), "offset_s": 2700.0}})
+    assert env.session.scenario.runway == "08R" and [a.callsign for a in env.session.scenario.arrivals] == alone
