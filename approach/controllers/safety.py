@@ -67,13 +67,21 @@ class Track:
 
 
 class SafetyCheck:
-    def __init__(self, airport: Airport, runway: str, lookahead: str = "old", descents: str = "by_height"):
+    def __init__(self, airport: Airport, runway: str, lookahead: str = "old", descents: str = "by_height",
+                 speed_check: bool = False):
+        """``speed_check`` (off; with the model's look-ahead): speed instructions are tested for separation too.
+        Where descent rates follow the airspeed (descents="by_speed"), an aircraft told to slow down comes down more
+        slowly, and one coming down behind it at its own speed can close on it from above; while rates went by
+        height alone a speed could not do that, and speeds were not tested. On the 120 test sessions in the standard
+        world (2 December 2026) two of the look-ahead's losses of separation were an aircraft told 250 kt and then
+        180 kt half a minute later, with another descending onto it 800 ft above."""
         if lookahead not in ("old", "model"):
             raise ValueError("lookahead must be 'old' or 'model'")
         self.airport = airport
         self.runway = airport.runways[runway]
         self.blocks = 0
         self.lookahead = lookahead
+        self.speed_check = speed_check and lookahead == "model"
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
@@ -146,7 +154,8 @@ class SafetyCheck:
         if me is None:
             return False, "no such aircraft"
         ok, reason = self._rules(instr, me)
-        if ok and (instr.kind in ("heading", "altitude") or (instr.kind == "expedite" and self.lookahead == "model")):
+        if ok and (instr.kind in ("heading", "altitude") or (instr.kind == "expedite" and self.lookahead == "model")
+                   or (instr.kind == "speed" and self.speed_check)):
             ok, reason = self._separation(instr, views)
         if not ok:
             self.blocks += 1

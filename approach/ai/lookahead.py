@@ -799,7 +799,8 @@ def _run(args: tuple) -> list[dict]:
     pilots = opts.get("pilots", "measured")
     env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=planner or None, pilots=pilots,
                        go_arounds=opts.get("go_arounds", "published"), descents=opts.get("descents", "by_height"),
-                       slowing=opts.get("slowing", "drawn"), resume_below=bool(opts.get("resume_below")))
+                       slowing=opts.get("slowing", "drawn"), resume_below=bool(opts.get("resume_below")),
+                       speed_check=bool(opts.get("speed_check")))
     policy = None
     if copy:  # the network that copies the look-ahead (approach.ai.imitate) flies instead
         from approach.ai.imitate import CopyDriver, load_copy
@@ -893,6 +894,9 @@ def main() -> None:
                     help="how the simulated pilots' descent rates are set: \"by_speed\" ones (the standard from "
                          "1 December 2026) follow the aircraft's airspeed as real descents do; \"by_height\" as in "
                          "every result before then (approach.sim.world)")
+    ap.add_argument("--speed-check", action=argparse.BooleanOptionalAction, default=False,
+                    help="the safety check tests speed instructions for separation too (where descent rates follow "
+                         "the airspeed, slowing an aircraft slows its descent)")
     ap.add_argument("--resume-below", action=argparse.BooleanOptionalAction, default=False,
                     help="an aircraft cleared below its stack and then kept at a level by the look-ahead has that "
                          "clearance given back when the level is taken back")
@@ -926,7 +930,8 @@ def main() -> None:
     tasks = [([s], args.draws, args.min_gain, not saved, args.moves, args.copy, parts, args.time_weight, args.releases,
               args.go_around_extra, planner, args.stack_moves, args.copy_workers, args.careful_stacks,
               {"pilots": args.pilots, "go_arounds": args.go_arounds, "known_copies": args.known_copies,
-               "descents": args.descents, "slowing": args.slowing, "resume_below": args.resume_below})
+               "descents": args.descents, "slowing": args.slowing, "resume_below": args.resume_below,
+               "speed_check": args.speed_check})
              for s in sessions]
     with Pool(args.workers) as pool:
         rows = [r for part in pool.map(_run, tasks, chunksize=1) for r in part]
@@ -965,6 +970,7 @@ def main() -> None:
                **({"careful_stacks": True} if la.careful_stacks else {}),
                **({"known_copies": True} if args.known_copies else {}),
                **({"resume_below": True} if args.resume_below else {}),
+               **({"speed_check": True} if args.speed_check else {}),
                **({"stack_moves_horizon_s": STACK_MOVES_HORIZON_S, "stack_moves_retry_s": RELEASE_RETRY_S}
                   if la.stack_moves else {}),
                "seconds_per_look": round(sum(float(r["look_s"]) for r in ai) / looks, 1),

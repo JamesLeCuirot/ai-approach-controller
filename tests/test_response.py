@@ -163,6 +163,31 @@ def test_safety_check_with_the_model_blocks_a_turn_into_traffic(airport):
     assert check.review(Instruction("A", "heading", 150), world.views())[0]
 
 
+def test_safety_check_can_test_a_speed_where_slowing_down_slows_the_descent(airport):
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    def pair(gap_ft):  # two aircraft a mile and a half apart on one track, coming down to 3,000 ft at 250 kt
+        world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+        for cs, x, alt in (("LOW", -20.0, 9000), ("HIGH", -21.5, 9000 + gap_ft)):
+            ll = airport.grid.to_latlon(x, -12.0)
+            world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, alt, 250)
+            world.instruct(Instruction(cs, "altitude", 3000))
+        world.step(30)
+        return world.views()
+
+    slow_low, slow_high = Instruction("LOW", "speed", 180), Instruction("HIGH", "speed", 180)
+    views = pair(1200)
+    usual = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed")
+    assert usual.review(slow_low, views)[0]  # as it stands a speed is not tested for separation
+    check = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", speed_check=True)
+    ok, why = check.review(slow_low, views)
+    assert not ok and "HIGH" in why  # slowed, the lower one comes down more slowly and the one above closes on it
+    assert check.review(slow_high, views)[0]  # slowing the higher one opens the gap
+    assert check.review(slow_low, pair(1500))[0]  # with room between them it may slow down
+    assert not SafetyCheck(airport, "26L", descents="by_speed", speed_check=True).speed_check  # the model's look-ahead only
+
+
 def test_stage2_world_as_planned_adds_no_instructions_and_choices_take_effect():
     import torch as th
 
