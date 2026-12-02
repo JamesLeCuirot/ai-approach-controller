@@ -1094,7 +1094,7 @@ class Trying:
     it; and a copy flown on shows aircraft holding safely, which is no trouble to try changes for. The pupil
     trying, on 48 busy training hours, was in it for three minutes in all.
 
-    ``level_holds`` (off): for an aircraft a copy shows in a loss of separation and still coming down, its descent
+    ``level_holds`` (on from 2 December 2026, the user's decision): for an aircraft a copy shows in a loss of separation and still coming down, its descent
     stopped at the thousand below or the thousand above where it is, held for LEVEL_HOLD_S, is tried with the other
     changes. The losses of separation followed on the practice sessions (pairs converging on the base leg at one
     height, an arrival coming down past a stack) are of the kind a controller parts by height, and "a level higher
@@ -1132,7 +1132,7 @@ class Trying:
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
-                 level_holds: bool = False, second: bool = False):
+                 level_holds: bool = True, second: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1459,7 +1459,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
         trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
         world: dict | None = None, trying_to_go: bool = True,
-        trying_margin_nm: float = 0.0, trying_level_holds: bool = False,
+        trying_margin_nm: float = 0.0, trying_level_holds: bool = True,
         trying_second: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
@@ -1766,7 +1766,7 @@ def main() -> None:
     a.add_argument("--margin", type=float, default=0.0,
                    help="with --trying: a pair that comes within this many miles of a loss of separation in a copy "
                         "counts as one (0: only a loss does)")
-    a.add_argument("--level-holds", action=argparse.BooleanOptionalAction, default=False,
+    a.add_argument("--level-holds", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: for an aircraft a copy shows in a loss of separation, try stopping its "
                         "descent at the thousand below or above where it is, for two minutes")
     a.add_argument("--second-change", action=argparse.BooleanOptionalAction, default=False,
