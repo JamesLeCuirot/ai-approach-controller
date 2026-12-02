@@ -934,6 +934,7 @@ IDLE_HOLDING = 2  # the runway counts as idle with at least this many of the pup
 IDLE_ROOM = 3  # and no more than this many on their way in (on a heading, cleared for the approach or going around)
 
 
+LEVEL_HOLD_S = 120.0  # level_holds: how long a descent stopped to let another aircraft pass is held
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
@@ -1092,6 +1093,12 @@ class Trying:
     it; and a copy flown on shows aircraft holding safely, which is no trouble to try changes for. The pupil
     trying, on 48 busy training hours, was in it for three minutes in all.
 
+    ``level_holds`` (off): for an aircraft a copy shows in a loss of separation and still coming down, its descent
+    stopped at the thousand below or the thousand above where it is, held for LEVEL_HOLD_S, is tried with the other
+    changes. The losses of separation followed on the practice sessions (pairs converging on the base leg at one
+    height, an arrival coming down past a stack) are of the kind a controller parts by height, and "a level higher
+    than it was told, for a minute" seldom is that: the level it was told is far below it.
+
     ``margin_nm`` (0: off): a pair that comes within this of a loss of separation in a copy, and closer than it was
     when the copy started, counts as a loss of separation there (not pairs both on the final approach). The second
     network's six losses of separation on the practice sessions were each seen coming one and a half to five
@@ -1115,14 +1122,15 @@ class Trying:
     def __init__(self, env, flight: "Flight", workers: int = 1, draws: int = TRY_DRAWS, seed: int = 0,
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
-                 idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0):
+                 idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
+                 level_holds: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
         self.env, self.flight, self.workers, self.draws = env, flight, workers, draws
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
-        self.margin_nm = margin_nm
+        self.margin_nm, self.level_holds = margin_nm, level_holds
         self.idle_room, self.last_release = idle_room, -1e9
         self.crews = LookAhead(known_copies=True, seed=seed)  # (only for what has been seen of each crew: know)
         self.rng = random.Random(seed)
@@ -1137,10 +1145,10 @@ class Trying:
                  + self.time_weight * (copy["aircraft_minutes"]
                                        + (copy.get("minutes_to_go", 0.0) if self.to_go else 0.0)))
 
-    def alternatives(self, cs: str, going_around: bool = False) -> list[tuple]:
+    def alternatives(self, cs: str, going_around: bool = False, losing: bool = False) -> list[tuple]:
         """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer), and
         for one that is to be held longer than the rest, for how long. ``going_around``: the copy showed this
-        aircraft going around."""
+        aircraft going around. ``losing``: it showed it in a loss of separation."""
         mode, hdg, alt, spd = self.flight.done.get(cs)
         v = next((v for v in self.env.session.world.views() if v.cs == cs), None)
         on_final = bool(getattr(v, "loc", False))
@@ -1153,6 +1161,13 @@ class Trying:
             out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
         if alt and alt + 1 < N_ALT:
             out.append((cs, 2, alt + 1))
+        if self.level_holds and losing and alt and v is not None and not on_final:
+            # coming down towards a loss of separation: its descent stopped at the thousand below or the thousand
+            # above where it is, for long enough for the other aircraft to pass (see the class's notes)
+            for level in (math.floor(v.alt_ft / 1000.0) * 1000.0, math.ceil(v.alt_ft / 1000.0) * 1000.0):
+                c = alt_class(level)
+                if alt < c < N_ALT and (cs, 2, c, LEVEL_HOLD_S) not in out:
+                    out.append((cs, 2, c, LEVEL_HOLD_S))
         tried = getattr(self.flight, "forced", {}).get(cs, {}).get(1, (0, -1e9))[1] > self.env.session.t
         if (going_around and self.turn_ins and hdg and getattr(v, "cleared", None) is not None and not on_final
                 and (mode == 6 or tried)):
@@ -1222,7 +1237,9 @@ class Trying:
         if not involved:
             return
         self.stats["looks_with_trouble"] += 1
-        cands = [c for cs in sorted(involved) for c in self.alternatives(cs, cs in base[0]["go_arounds"])]
+        losing = {cs for pair in base[0]["losses"] for cs in pair}
+        cands = [c for cs in sorted(involved)
+                 for c in self.alternatives(cs, cs in base[0]["go_arounds"], cs in losing)]
         if not cands:
             return
         res = self._fly([(s, None) for s in seeds[1:]] + [(s, c) for c in cands for s in seeds])
@@ -1381,7 +1398,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_gaps: bool = True, trying_idle: bool = True, turn_in: str = "heading",
         trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
         world: dict | None = None, trying_to_go: bool = True,
-        trying_margin_nm: float = 0.0) -> tuple[list[dict], dict]:
+        trying_margin_nm: float = 0.0, trying_level_holds: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -1407,7 +1424,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
-                        turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm)
+                        turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
+                        level_holds=trying_level_holds)
                  if trying and model is not None else None)
         done, broken = False, BrokenOff()
         while not done:
@@ -1685,6 +1703,9 @@ def main() -> None:
     a.add_argument("--margin", type=float, default=0.0,
                    help="with --trying: a pair that comes within this many miles of a loss of separation in a copy "
                         "counts as one (0: only a loss does)")
+    a.add_argument("--level-holds", action=argparse.BooleanOptionalAction, default=False,
+                   help="with --trying: for an aircraft a copy shows in a loss of separation, try stopping its "
+                        "descent at the thousand below or above where it is, for two minutes")
     a.add_argument("--test", action="store_true",
                    help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
                         "report only: the scores are saved and the steps are not")
@@ -1729,7 +1750,7 @@ def main() -> None:
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
                             trying_turn_ins=args.turn_ins, part=tuple(args.part) if args.part else None,
                             planner=_planner(args), world=_world(args), trying_to_go=args.to_go,
-                            trying_margin_nm=args.margin)
+                            trying_margin_nm=args.margin, trying_level_holds=args.level_holds)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         print("TOTAL", totals(rows))
 

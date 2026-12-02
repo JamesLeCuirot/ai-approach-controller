@@ -313,7 +313,7 @@ def _trying(standing, base, outcome):
     tries.crews, tries.rng, tries.draws = SimpleNamespace(know=lambda w: None), random.Random(1), 2
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
-    tries.turn_ins, tries.to_go, tries.margin_nm = False, False, 0.0
+    tries.turn_ins, tries.to_go, tries.margin_nm, tries.level_holds = False, False, 0.0, False
     tries.stats, tries.changes = P.Counter(), []
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
@@ -352,6 +352,19 @@ def test_a_pair_that_passes_within_the_margin_of_a_loss_of_separation_counts_in_
     assert P._near(views, start, 0.0) == set()
     on_final = [ac("AAA1", 0.0, 0.0, 3000, loc=True), ac("BBB2", 3.1, 0.0, 3300, loc=True)]
     assert P._near(on_final, {("AAA1", "BBB2"): 5.0}, 0.5) == set()  # the final approach has its own minimum
+
+
+def test_for_an_aircraft_in_a_loss_of_separation_its_descent_stopped_where_it_is_can_be_tried():
+    tries, _ = _trying({"AAA1": [1, 10, 2, 5], "BBB2": [1, 20, 2, 6]}, {}, None)
+    tries.env.session.world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=4650.0, loc=False)])
+    plain = tries.alternatives("AAA1", losing=True)
+    tries.level_holds = True
+    assert tries.alternatives("AAA1") == plain  # only for an aircraft the copy shows in a loss of separation
+    held = [c for c in tries.alternatives("AAA1", losing=True) if c not in plain]
+    # told 3,000 ft (class 2) and passing 4,650 ft: stopped at 4,000 ft or at 5,000 ft, for two minutes
+    assert held == [("AAA1", 2, 3, P.LEVEL_HOLD_S), ("AAA1", 2, 4, P.LEVEL_HOLD_S)]
+    tries.env.session.world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=3100.0, loc=False)])
+    assert [c for c in tries.alternatives("AAA1", losing=True) if len(c) > 3] == [("AAA1", 2, 3, P.LEVEL_HOLD_S)]
 
 
 def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
