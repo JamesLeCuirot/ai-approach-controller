@@ -1721,9 +1721,9 @@ def _world_options(a) -> None:
     from approach.sim.world import DESCENTS, SLOWING, STANDARD_WORLD
 
     a.add_argument("--planner", default=None,
-                   help="the teacher's settings as JSON, or a file of them (default: the first network's teacher, "
-                        "approach.live.shadow.FIRST_TEACHER; runs/pupil/planner_with_direct_routes.json for the "
-                        "network taught with the direct routes)")
+                   help="the teacher's settings as JSON, or a file of them (default, flying: the settings kept "
+                        "beside the network's file, <network>.teacher.json, and without one the first network's "
+                        "teacher, approach.live.shadow.FIRST_TEACHER; recording: FIRST_TEACHER)")
     a.add_argument("--descents", default=STANDARD_WORLD["descents"], choices=DESCENTS,
                    help="by_speed (the standard from 1 December 2026): the simulated crews' descent rates follow "
                         "their airspeed, as real descents do; by_height: as in every flight before then")
@@ -1771,7 +1771,8 @@ def main() -> None:
     a.add_argument("--held-weight", type=float, default=1.0,
                    help="how many times an answer held after trying counts (flights flown with fly --trying)")
     a = sub.add_parser("fly", help="the pupil flies, the teacher marking every step")
-    a.add_argument("--model", type=Path, required=True)
+    a.add_argument("--model", type=Path, required=True,
+                   help="the network's file, or \"kept\" for the network kept (approach.live.shadow.KEPT_NETWORK)")
     a.add_argument("--sessions", type=int, default=48)
     a.add_argument("--seed", type=int, default=PRACTICE_SEED)
     a.add_argument("--first", type=int, default=0)
@@ -1854,14 +1855,18 @@ def main() -> None:
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
         if args.test and args.share:
             raise SystemExit("the test sessions are flown by the pupil alone")
-        rows, samples = fly(load_model(args.model),
+        from approach.live.shadow import network, teacher_of
+
+        model_file = network(args.model)
+        rows, samples = fly(load_model(model_file),
                             sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
                                         hard=tuple(args.hard) if args.hard else None, splits=args.splits),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
                             trying_turn_ins=args.turn_ins, part=tuple(args.part) if args.part else None,
-                            planner=_planner(args), world=_world(args), trying_to_go=args.to_go,
+                            planner=_planner(args) or teacher_of(model_file), world=_world(args),
+                            trying_to_go=args.to_go,
                             trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
                             trying_second=args.second_change)
         save_flight(args.out, rows, None if args.test else samples, args.share)

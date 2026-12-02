@@ -627,3 +627,13 @@ def test_recordings_from_before_answers_were_held_load_beside_those_with_them(tm
     data, _ = P.load([tmp_path / "old.npz", tmp_path / "tried.npz"])
     assert data["held"].shape == (6, P.N_MAX, 4) and int(data["held"].sum()) == 1 and bool(data["held"][4, 0, 3])
     assert "did" not in data  # only what is learnt from is kept
+
+
+def test_the_kept_network_flies_with_its_own_teacher_and_one_with_none_beside_it_with_the_first(tmp_path):
+    from approach.live.shadow import FIRST_TEACHER, KEPT_NETWORK, PLANNER, network, teacher_of
+
+    assert network("kept") == KEPT_NETWORK and KEPT_NETWORK.is_file() and network(None) is None
+    assert teacher_of(KEPT_NETWORK) == PLANNER  # the planner with the direct routes it was taught from
+    first = KEPT_NETWORK.with_name("pupil_08_practice_round_1.pt")
+    assert first.is_file() and teacher_of(first) is FIRST_TEACHER and teacher_of(tmp_path / "another.pt") is FIRST_TEACHER
+    assert network(tmp_path / "another.pt") == tmp_path / "another.pt"

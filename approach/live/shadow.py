@@ -91,6 +91,24 @@ FIRST_TEACHER = {"height_by": "time", "free_speed": "fast", "expedite": True, "s
 # the one the first trained network was taught from and flies with (a trained network flies with its own teacher
 # under it: approach.ai.pupil).
 PLANNER = {**FIRST_TEACHER, "inbound_speed": "own", "straight_reach": "wide"}
+# The trained network kept from 2 December (the user's decision): the one taught in the standard world from PLANNER,
+# the planner with the direct routes. With trying and its level holds on the 48 practice sessions it had 2 losses of
+# separation, 3 go-arounds, 1 gap inside the minimum and 16.73 minutes per arrival, against the first network's
+# 2, 6, 7 and 17.13. ``--pupil kept`` (here) and ``--model kept`` (approach.ai.pupil) fly it.
+KEPT_NETWORK = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_24_realistic_world_direct_routes.pt"
+
+
+def network(pupil) -> Path | None:
+    """The file of a trained network named on a command line: "kept" is KEPT_NETWORK."""
+    return None if pupil is None else KEPT_NETWORK if str(pupil) == "kept" else Path(pupil)
+
+
+def teacher_of(pupil) -> dict:
+    """The planner a trained network was taught from, which it flies with under it: the settings in the file beside
+    the network (the same name, ending .teacher.json) where there is one, and FIRST_TEACHER, the first network's,
+    where there is not."""
+    beside = Path(pupil).with_suffix(".teacher.json")
+    return json.loads(beside.read_text()) if beside.is_file() else FIRST_TEACHER
 # From 26 November, the look-ahead's copies start each crew from what has been seen of it (its rate on radar or at
 # handover, moved on as a drifting crew's would be since): on 48 training sessions, 2 losses of separation against 7
 # and 3 go-arounds against 4, with the same minutes per arrival.
@@ -203,7 +221,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         trying: int = 0, idle: bool = True, turn_ins: bool = True, gaps: bool = True,
         to_go: bool = True, level_holds: bool = True) -> dict:
     """``planner``: the planner's settings: if not given, PLANNER for the planner with its look-ahead, and
-    FIRST_TEACHER under a trained network (the first network's teacher; another network's goes in ``planner``).
+    its own teacher under a trained network (teacher_of: the settings kept beside the network's file).
     ``pupil``: a trained network (approach.ai.pupil) to give every instruction itself, in place of the planner
     with the look-ahead. ``trying`` (with a pupil): it tries before it speaks (approach.ai.pupil.Trying), flying
     its copies this many at a time; ``idle``, ``turn_ins`` and ``gaps``: with Trying's look for an idle runway,
@@ -213,7 +231,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     tried for an aircraft a copy shows in a loss of separation (on since 2 December)."""
     from approach.data.gfs import fetch_for_airport
 
-    planner = (PLANNER if pupil is None else FIRST_TEACHER) if planner is None else planner
+    pupil = network(pupil)
+    planner = (PLANNER if pupil is None else teacher_of(pupil)) if planner is None else planner
 
     env_module.MAX_SKIP = 0  # keep to the clock: never skip ahead through a quiet spell
     airport = egkk.load()
@@ -341,7 +360,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     overall and for each aircraft. ``save``: where to keep the session, for a replay."""
     from approach.data.gfs import fetch_for_airport
 
-    planner = (PLANNER if pupil is None else FIRST_TEACHER) if planner is None else planner
+    pupil = network(pupil)
+    planner = (PLANNER if pupil is None else teacher_of(pupil)) if planner is None else planner
     env_module.MAX_SKIP = 0
     out = Path(out)
     info = json.loads((out / "run.json").read_text())
@@ -487,10 +507,10 @@ def main() -> None:
     ap.add_argument("--runway", default=None)
     ap.add_argument("--settle", type=float, default=SETTLE_MIN, help="minutes to keep going after the last handover")
     ap.add_argument("--planner", default=None,
-                    help="the planner's settings as JSON (default: PLANNER; with --pupil, FIRST_TEACHER)")
+                    help="the planner's settings as JSON (default: PLANNER; with --pupil, the network's own teacher)")
     ap.add_argument("--pupil", default=None,
                     help="a trained network (approach.ai.pupil) to give every instruction itself, with no planner "
-                         "or look-ahead under it")
+                         "or look-ahead under it: its file, or \"kept\" for the network kept (KEPT_NETWORK)")
     ap.add_argument("--trying", type=int, default=0,
                     help="with --pupil: the network tries before it speaks (approach.ai.pupil.Trying), flying its "
                          "copies this many at a time")
@@ -518,7 +538,7 @@ def main() -> None:
     DESCENTS, SLOWING = args.descents, args.slowing
     if args.what == "refly":
         refly(Path(args.out), args.seed, json.loads(args.planner) if args.planner else None,
-              Path(args.pupil) if args.pupil else None, Path(args.save) if args.save else None,
+              network(args.pupil), Path(args.save) if args.save else None,
               trying=args.trying, idle=args.idle, turn_ins=args.turn_ins, gaps=args.gaps, to_go=args.to_go,
               level_holds=args.level_holds)
         return
@@ -527,7 +547,7 @@ def main() -> None:
     if args.what == "run":
         run(Path(args.feed), Path(args.out), args.minutes, args.copy_workers, args.seed, args.runway, args.settle,
             planner=json.loads(args.planner) if args.planner else None,
-            pupil=Path(args.pupil) if args.pupil else None, trying=args.trying, idle=args.idle,
+            pupil=network(args.pupil), trying=args.trying, idle=args.idle,
             turn_ins=args.turn_ins, gaps=args.gaps, to_go=args.to_go, level_holds=args.level_holds)
     else:
         compare(Path(args.feed), Path(args.out))

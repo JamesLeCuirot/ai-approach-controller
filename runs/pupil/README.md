@@ -65,7 +65,7 @@ would have to reverse, which the flight above was flown before), one row a sessi
 go-arounds, 17.68 minutes per arrival. Nothing about the pupil was chosen on those hours and nothing is learnt from
 them.
 
-`pupil_24_realistic_world_direct_routes.pt` is the network of the `practice_24` row: fly it with the planner with its direct routes for a teacher and the crews that fly as real ones do (`--planner runs/pupil/planner_with_direct_routes.json --descents by_speed --slowing needed`). `pupil_06_one_at_a_time.pt` is the network of the `practice_06` rows and `pupil_07_busy_hours_go_arounds.pt` that
+`pupil_24_realistic_world_direct_routes.pt` is the network of the `practice_24` row, and from 2 December 2026 the network kept (the user's decision): `fly --model kept` flies it, with the planner with its direct routes for a teacher (the settings in `pupil_24_realistic_world_direct_routes.teacher.json` beside it, the same as `planner_with_direct_routes.json`) and the crews that fly as real ones do. A network with no `.teacher.json` beside it flies with the first network's teacher unless `--planner` says otherwise. `pupil_06_one_at_a_time.pt` is the network of the `practice_06` rows and `pupil_07_busy_hours_go_arounds.pt` that
 of the `practice_07` rows, and `pupil_08_practice_round_1.pt` that of the `practice_08` row (17 cues; 436,849 weights each). To fly one as in the row "a slower speed given at once"
 (the code's way of flying now; the rows above it were flown before that):
 
