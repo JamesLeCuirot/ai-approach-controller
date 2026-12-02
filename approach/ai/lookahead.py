@@ -100,10 +100,18 @@ class LookAheadController(VectorController):
     """Stage 2's controller (hold=True), which can also stop an aircraft in or on its way to a stack at a level,
     and extend an aircraft's downwind."""
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, resume_below: bool = False, **kwargs):
         super().__init__(*args, **{**kwargs, "hold": True})
         self.held_level: dict[str, float] = {}
         self.touched: set[str] = set()  # aircraft given a stack level, until they leave the stack
+        # resume_below (off): an aircraft cleared below its stack (brought straight in, then sent on to its stack
+        # after all: Plan.below_stack) and then kept at a level here has that clearance given back when the level is
+        # taken back. The planner gives levels only to the aircraft in a stack, so without this it stays where it
+        # was kept: on one of the 120 test sessions in the standard world (2 December 2026) such an aircraft held at
+        # 12,000 ft for an hour with four more above it, and five did not land.
+        self.resume_below = resume_below
+        self.resume_level: dict[str, float] = {}  # the level each such aircraft was cleared to before it was kept
+        self.resume_retry: dict[str, float] = {}
 
     def decide(self, t: float, views: list) -> list[Instruction]:
         self._stack_order(views)
@@ -142,6 +150,8 @@ class LookAheadController(VectorController):
         if level is None:
             return False
         self.held_level[cs] = level
+        if self.resume_below and p.below_stack and v.target_alt < level:
+            self.resume_level.setdefault(cs, v.target_alt)
         self.touched.add(cs)
         return True
 
@@ -226,7 +236,7 @@ class LookAheadController(VectorController):
 
     def clearances(self, t: float, views: list) -> list[tuple[Instruction, bool]]:
         out = super().clearances(t, views)
-        if not self.held_level:
+        if not self.held_level and not self.resume_level:
             return out
         by_cs = {v.cs: v for v in views}
         for cs in list(self.held_level):
@@ -237,6 +247,15 @@ class LookAheadController(VectorController):
         for cs, level in self.held_level.items():
             if abs(by_cs[cs].target_alt - level) >= 100:
                 out.append((Instruction(cs, "altitude", level), True))
+        for cs, level in list(self.resume_level.items()):  # resume_below: its earlier clearance, once no longer kept
+            if cs in self.held_level:
+                continue
+            p, v = self.rules.plans.get(cs), by_cs.get(cs)
+            if p is None or v is None or p.stage != "inbound" or not p.below_stack or v.target_alt <= level + 100:
+                del self.resume_level[cs]  # given, or the planner's again (vectored off, back in a stack, gone)
+                self.resume_retry.pop(cs, None)
+            elif t >= self.resume_retry.get(cs, -1e9) and not any(i.kind == "altitude" and i.callsign == cs for i, _ in out):
+                out.append((Instruction(cs, "altitude", level), False))
         return out
 
     def on_event(self, event: dict) -> None:
@@ -244,15 +263,20 @@ class LookAheadController(VectorController):
             instr = event["instruction"]
             if instr.kind == "altitude" and instr.callsign in self.held_level:
                 self.held_level.pop(instr.callsign, None)
+            elif instr.kind == "altitude" and instr.callsign in self.resume_level:
+                from approach.controllers.rules import REISSUE_S
+
+                self.resume_retry[instr.callsign] = event.get("t", 0) + REISSUE_S  # ask again shortly
         super().on_event(event)
 
 
 class LookAheadEnv(VectorEnv):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, resume_below: bool = False, **kwargs):
+        self.resume_below = resume_below  # see LookAheadController
         super().__init__(*args, **{**kwargs, "hold": True})
 
     def _make_controller(self, runway: str):
-        self.vector = LookAheadController(self.airport, runway, planner=self.planner)
+        self.vector = LookAheadController(self.airport, runway, planner=self.planner, resume_below=self.resume_below)
         self.vector.name = "rules_vector" if self.teacher else "ai_vector"
         return self.vector.rules, self.vector
 
@@ -775,7 +799,7 @@ def _run(args: tuple) -> list[dict]:
     pilots = opts.get("pilots", "measured")
     env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=planner or None, pilots=pilots,
                        go_arounds=opts.get("go_arounds", "published"), descents=opts.get("descents", "by_height"),
-                       slowing=opts.get("slowing", "drawn"))
+                       slowing=opts.get("slowing", "drawn"), resume_below=bool(opts.get("resume_below")))
     policy = None
     if copy:  # the network that copies the look-ahead (approach.ai.imitate) flies instead
         from approach.ai.imitate import CopyDriver, load_copy
@@ -869,6 +893,9 @@ def main() -> None:
                     help="how the simulated pilots' descent rates are set: \"by_speed\" ones (the standard from "
                          "1 December 2026) follow the aircraft's airspeed as real descents do; \"by_height\" as in "
                          "every result before then (approach.sim.world)")
+    ap.add_argument("--resume-below", action=argparse.BooleanOptionalAction, default=False,
+                    help="an aircraft cleared below its stack and then kept at a level by the look-ahead has that "
+                         "clearance given back when the level is taken back")
     ap.add_argument("--slowing", default=STANDARD_WORLD["slowing"], choices=SLOWING,
                     help="how the simulated pilots slow down on the glide path: \"needed\" ones (the standard from "
                          "1 December 2026) as hard as they have to, up to a measured limit, as real crews do; "
@@ -899,7 +926,7 @@ def main() -> None:
     tasks = [([s], args.draws, args.min_gain, not saved, args.moves, args.copy, parts, args.time_weight, args.releases,
               args.go_around_extra, planner, args.stack_moves, args.copy_workers, args.careful_stacks,
               {"pilots": args.pilots, "go_arounds": args.go_arounds, "known_copies": args.known_copies,
-               "descents": args.descents, "slowing": args.slowing})
+               "descents": args.descents, "slowing": args.slowing, "resume_below": args.resume_below})
              for s in sessions]
     with Pool(args.workers) as pool:
         rows = [r for part in pool.map(_run, tasks, chunksize=1) for r in part]
@@ -937,6 +964,7 @@ def main() -> None:
                "release_horizon_s": la.release_horizon_s, "stack_moves": la.stack_moves,
                **({"careful_stacks": True} if la.careful_stacks else {}),
                **({"known_copies": True} if args.known_copies else {}),
+               **({"resume_below": True} if args.resume_below else {}),
                **({"stack_moves_horizon_s": STACK_MOVES_HORIZON_S, "stack_moves_retry_s": RELEASE_RETRY_S}
                   if la.stack_moves else {}),
                "seconds_per_look": round(sum(float(r["look_s"]) for r in ai) / looks, 1),

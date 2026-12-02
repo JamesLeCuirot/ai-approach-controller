@@ -369,6 +369,39 @@ def test_the_look_ahead_can_stop_a_stack_descent_and_extend_a_downwind(airport):
     assert (ctl.rules.plans["L"].key, ctl.rules.plans["H"].key) == (1.0, 2.0)  # the lower one leaves first
 
 
+def test_an_aircraft_cleared_below_its_stack_gets_that_clearance_back_when_a_level_it_was_kept_at_is_taken_back(airport):
+    from types import SimpleNamespace
+
+    from approach.ai.lookahead import LookAheadController
+
+    def flown(resume_below):
+        ctl = LookAheadController(airport, "26L", resume_below=resume_below)
+        # brought straight in and cleared to 4,000 ft, then sent on to its stack after all: below the stack, so the
+        # planner gives it no level there
+        ctl.rules.plans["A"] = SimpleNamespace(stage="inbound", hdg_cmd=None, spd_cmd=None, alt_cmd=None, below_stack=True)
+        a = SimpleNamespace(cs="A", loc=False, gs=False, along=30.0, alt_ft=12300.0, target_alt=4000.0, target_hdg=90.0,
+                            target_spd=220.0)
+        assert ctl.hold_level("A", [a])  # its descent stopped at 12,000 ft
+        assert [(i.value, own) for i, own in ctl.clearances(0.0, [a]) if i.kind == "altitude"] == [(12000.0, True)]
+        a.target_alt, a.alt_ft = 12000.0, 12000.0
+        ctl.release("A")
+        return ctl, a
+
+    ctl, a = flown(False)
+    assert not any(i.kind == "altitude" for i, _ in ctl.clearances(60.0, [a]))  # off: nothing brings it down again
+    ctl, a = flown(True)
+    assert [(i.value, own) for i, own in ctl.clearances(60.0, [a]) if i.kind == "altitude"] == [(4000.0, False)]
+    ctl.on_event({"kind": "blocked", "t": 60.0, "instruction": Instruction("A", "altitude", 4000.0)})
+    assert not any(i.kind == "altitude" for i, _ in ctl.clearances(70.0, [a]))  # blocked: asked again shortly
+    assert any(i.kind == "altitude" and i.value == 4000.0 for i, _ in ctl.clearances(90.0, [a]))
+    a.target_alt = 4000.0  # given: nothing more to do
+    assert not any(i.kind == "altitude" for i, _ in ctl.clearances(120.0, [a])) and not ctl.resume_level
+    ctl, a = flown(True)
+    ctl.rules.plans["A"].stage = "downwind"  # vectored off meanwhile: the planner's levels again
+    ctl.clearances(60.0, [a])
+    assert not ctl.resume_level
+
+
 def test_the_look_ahead_can_take_an_aircraft_off_a_stack_above_the_lowest_or_straight_in(airport):
     """stack_moves: off a stack above the lowest only when well clear of every aircraft below it there; straight in
     for an aircraft on its way to its stack, not yet holding, low enough to get down at the real rates."""
