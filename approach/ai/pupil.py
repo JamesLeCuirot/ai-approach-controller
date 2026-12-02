@@ -1100,9 +1100,13 @@ class Trying:
     height, an arrival coming down past a stack) are of the kind a controller parts by height, and "a level higher
     than it was told, for a minute" seldom is that: the level it was told is far below it.
 
-    ``second`` (off): a second change at a look (see _second). One change at a look leaves a second pair in trouble
-    at the same look with nothing done for it until the next, thirty seconds on; a loss of separation followed on
-    practice session 17 was such a pair, twenty seconds from it.
+    ``second`` (off): trouble in any of the copies, and a second change at a look. As it stands only the first copy
+    says which aircraft are in trouble (the others are flown to weigh the changes), and one change is made at a look.
+    A loss of separation followed on practice session 17 was a pair that one copy of the two showed 80 seconds
+    ahead, the second copy, at a look where the first showed another pair: nothing was tried for it then, and when
+    both copies showed it, 20 seconds ahead, it was too late. With this on, at a look where the first copy shows
+    trouble, the aircraft in trouble in any copy have changes tried for them; and where the change made leaves
+    other aircraft in trouble, a second change is made for them if it helps (see _second).
 
     ``margin_nm`` (0: off): a pair that comes within this of a loss of separation in a copy, and closer than it was
     when the copy started, counts as a loss of separation there (not pairs both on the final approach). The second
@@ -1242,13 +1246,26 @@ class Trying:
         if not involved:
             return
         self.stats["looks_with_trouble"] += 1
-        losing = {cs for pair in base[0]["losses"] for cs in pair}
-        cands = [c for cs in sorted(involved)
-                 for c in self.alternatives(cs, cs in base[0]["go_arounds"], cs in losing)]
+        if self.second and len(seeds) > 1:  # the trouble in the other copies counts too: flown now, not with the tries
+            base = base + self._fly([(s, None) for s in seeds[1:]])
+            if any("error" in b for b in base):
+                self.stats["errors"] += 1
+                return
+            for b in base[1:]:
+                for pair in b["losses"] + (b["gaps"] if self.gaps else []):
+                    involved.update(pair)
+                involved.update(b["go_arounds"])
+            involved &= here
+        losing = {cs for b in base for pair in b["losses"] for cs in pair}
+        going = {cs for b in base for cs in b["go_arounds"]}
+        cands = [c for cs in sorted(involved) for c in self.alternatives(cs, cs in going, cs in losing)]
         if not cands:
             return
-        res = self._fly([(s, None) for s in seeds[1:]] + [(s, c) for c in cands for s in seeds])
-        base, res = base + res[:len(seeds) - 1], res[len(seeds) - 1:]
+        if len(base) < len(seeds):
+            res = self._fly([(s, None) for s in seeds[1:]] + [(s, c) for c in cands for s in seeds])
+            base, res = base + res[:len(seeds) - 1], res[len(seeds) - 1:]
+        else:
+            res = self._fly([(s, c) for c in cands for s in seeds])
         if any("error" in b for b in base):
             self.stats["errors"] += 1
             return
@@ -1488,6 +1505,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
                      **({"looks": tries.stats["looks"], "looks_with_trouble": tries.stats["looks_with_trouble"],
                          "changes_tried_and_made": tries.stats["changes"], "copies": tries.stats["copies"],
+                         **({"second_changes": tries.stats["second_changes"]} if tries.second else {}),
                          **({"taken_off_stacks": tries.stats["idle_releases"]} if tries.idle else {})}
                         if tries is not None else {})})
         for k in ctl.samples:
@@ -1752,8 +1770,9 @@ def main() -> None:
                    help="with --trying: for an aircraft a copy shows in a loss of separation, try stopping its "
                         "descent at the thousand below or above where it is, for two minutes")
     a.add_argument("--second-change", action=argparse.BooleanOptionalAction, default=False,
-                   help="with --trying: at a look where the change made leaves other aircraft in trouble, try a "
-                        "second change for them, flown together with the first")
+                   help="with --trying: try changes for the aircraft in trouble in any of the copies (not only the "
+                        "first), and where the change made leaves other aircraft in trouble, try a second change "
+                        "for them, flown together with the first")
     a.add_argument("--test", action="store_true",
                    help="fly the hours kept back for testing (--seed 2026 --sessions 120: the 120 test sessions), to "
                         "report only: the scores are saved and the steps are not")

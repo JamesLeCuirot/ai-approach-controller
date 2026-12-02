@@ -397,6 +397,31 @@ def test_a_second_change_at_a_look_is_made_for_trouble_the_first_leaves_alone():
     assert len(forced) == 1
 
 
+def test_with_a_second_change_the_trouble_in_any_copy_has_changes_tried_for_it():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 0.0}
+    first, other = {**quiet, "go_arounds": ["AAA1"]}, {**quiet, "losses": [["BBB2", "CCC3"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+
+    def copies(tries):  # the first copy of a look comes out as ``first``, the other as ``other``; a change clears both
+        seeds = []
+
+        def fly(jobs, horizon_s=None):
+            seeds.extend(seed for seed, _ in jobs[:1] if not seeds)
+            return [dict(quiet if change is not None else first if seed == seeds[0] else other) for seed, change in jobs]
+        tries._fly, tries.looks = fly, []
+
+    tries, forced = _trying(standing, first, None)
+    copies(tries)
+    tries.look()
+    assert tries.looks[-1]["involved"] == ["AAA1"] and len(forced) == 1  # off: the first copy says who is in trouble
+    tries, forced = _trying(standing, first, None)
+    copies(tries)
+    tries.second = True
+    tries.look()
+    assert tries.looks[-1]["involved"] == ["AAA1", "BBB2"]  # (CCC3 is not the pupil's)
+    assert {c[0][0] for c in tries.looks[-1]["tried"]} == {"AAA1", "BBB2"} and len(forced) == 1
+
+
 def test_the_changes_tried_for_an_aircraft_start_from_what_it_has_been_told():
     tries, _ = _trying({"AAA1": [1, 10, 3, 5], "BBB2": [4, 0, 6, 1]}, {}, None)
     assert tries.alternatives("AAA1") == [("AAA1", 3, 4), ("AAA1", 3, 3), ("AAA1", 3, 6),  # slower, slower still, faster
