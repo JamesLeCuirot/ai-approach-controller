@@ -756,7 +756,8 @@ def test_paced_by_the_judge_trying_looks_sooner_where_it_marks_an_aircraft_and_w
 def test_every_change_tried_in_a_round_of_flights_is_kept_to_learn_from_and_learnt(tmp_path):
     """Six one-session flights flown trying. In each, at the second step, a slower speed tried for the first
     aircraft gained 5 and a slower one still cost 2; a higher level gained nothing; trying made the first and held
-    it for two steps. Made ready: the held answer is the mark where it was held, each aircraft and kind of answer
+    it for two steps. Made ready: the marks are what was flown (the held answer where it was held; nowhere the
+    teacher's own plan for an aircraft the pupil was flying), each aircraft and kind of answer
     has the answer that stood first and the answers tried after it, best first, and the sixth flight is kept out,
     steps and tries. A pupil taught the tries comes to prefer the speed that gained."""
     import json
@@ -771,6 +772,7 @@ def test_every_change_tried_in_a_round_of_flights_is_kept_to_learn_from_and_lear
         z["x"][:, 0, 0], z["x"][:, 1, 0] = 0.3, 0.4
         z["prev"][:, 0], z["y"][:, 0], z["did"][:, 0] = [1, 10, 4, 7], [1, 10, 4, 7], [1, 10, 4, 7]
         z["held"][1:3, 0, 3], z["did"][1:3, 0, 3] = True, 6  # the slower speed, held for two steps
+        z["y"][:, 0] = [5, 0, 9, 10]  # the teacher's own plan for it (holding, high and fast): not the lesson
         np.savez(tmp_path / f"{name}.npz", share=0.0, **z)
         looks = [{"session": sid, "step": 0, "t": 0, "ahead": [], "tried": [], "made": None},
                  {"session": sid, "step": 1, "t": 10, "ahead": [],
@@ -784,6 +786,7 @@ def test_every_change_tried_in_a_round_of_flights_is_kept_to_learn_from_and_lear
     assert got["of_them_with_a_change_worth_making"] == 6 and got["of_them_kept_out"] == 2
     data, _ = P.load([tmp_path / "round.npz"])
     assert data["y"][:4, 0, 3].tolist() == [7, 6, 6, 7] and sorted(set(data["sid"].tolist())) == [0, 1, 2, 3, 4]
+    assert data["y"][:4, 0, :3].tolist() == [[1, 10, 4]] * 4
     tries, kept_out = P.load_tried([tmp_path / "round.npz"])
     assert len(tries["x"]) == 10 and len(kept_out["x"]) == 2
     speed = next(i for i in range(10) if tries["kind"][i] == 3)

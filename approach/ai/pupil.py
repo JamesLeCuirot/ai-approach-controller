@@ -1728,10 +1728,16 @@ def tried(flights: list[Path], out: Path, log=print) -> dict:
     Trying made one of them, the best, if it gained enough; the rest of what it found out was thrown away. Two
     things are kept here, in one file:
 
-    - the flights' steps, to learn from as any recording (fit --data): the teacher's marks, and where an answer was
-      held after trying, that answer, for as long as it was held (the change trying made is the lesson there, and
-      the teacher would have said something else). Every TRIED_HELD_OUT-th session is left out, steps and tries,
-      and its tries kept apart to measure on;
+    - the flights' steps, to learn from as any recording (fit --data), the mark at each step being what the aircraft
+      had actually been told once it was over: the pupil's own flying with the changes trying made in it, held for
+      as long as they were held. Not the teacher's marks. In a flight the pupil flies itself the teacher's answer
+      is its own plan's, for an hour it would have run another way (aircraft held that the pupil has brought in),
+      and it stays at odds with what stands for as long as the pupil does not follow: in these flights it differed
+      from what stood at about half of all aircraft-steps (42% for what the aircraft is doing, 48% its level, 53%
+      its speed, against 3 to 8% in a recording the teacher flies), and a network taught them with the round sent
+      aircraft back to the stacks in quiet hours (647 losses of separation alone on the 240 practice sessions
+      against 211; 3 December). Every TRIED_HELD_OUT-th session is left out, steps and tries, and its tries kept
+      apart to measure on;
     - every look's tries (fit --tried): for an aircraft and a kind of answer (heading, level or speed), the answer
       that stood and each answer tried, with what each gained. The pupil is taught to prefer among them as the
       copies came out: not only the one change made, but that the others tried were worse, or as good, and where
@@ -1745,9 +1751,7 @@ def tried(flights: list[Path], out: Path, log=print) -> dict:
     sessions = looks_n = 0
     for f in flights:
         z = dict(np.load(f"{f}.npz"))
-        y = z["y"].copy()
-        y[z["held"]] = z["did"][z["held"]]
-        z["y"] = y
+        z["y"] = z["did"]  # what was flown (see above: not the teacher's marks)
         sid = sessions + np.cumsum(np.r_[0, z["sid"][1:] != z["sid"][:-1]])  # sessions numbered through the round
         sessions = int(sid[-1]) + 1
         z["sid"] = sid.astype(np.int64)
