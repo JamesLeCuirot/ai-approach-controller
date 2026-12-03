@@ -136,3 +136,20 @@ def test_the_selected_altitude_and_heading_are_read_from_the_points_of_a_trace_t
         [30.0, 51.0, -0.03, 8700, 250.0, 270.0, 0, -900, {"nav_altitude_mcp": 7008}],  # the heading not sent
         [90.0, 51.0, -0.09, 7000, 250.0, 270.0, 0, 0, {"nav_altitude_mcp": 4000, "nav_heading": 230.0}]]}  # after t1
     assert rows_of(trace, 1000.0, 1060.0) == [[1005.0, 8000, 271.4, 249, 9000], [1030.0, 7008, None, None, 8700]]
+
+
+def test_instructions_are_read_from_what_a_crew_selected_and_the_airspeed_it_flew():
+    from approach.data.real_instructions import instructions
+
+    # readings every 15 s: [t, selected altitude, selected heading, airspeed, altitude]; the track: [t, lat, lon, alt, ...]
+    sel_alt = [9000] * 4 + [8500] + [7008] * 8 + [3008] * 6 + [3000] * 2 + [5000] * 4  # 8500: passed through on the way
+    sel_hdg = [270.0] * 6 + [272.1] * 4 + [300.2] * 10 + [0.0] + [300.2] * 4
+    ias = [250] * 8 + [240, 228] + [220, 221, 219, 220, 222, 220] + [200, 185] + [180, 181, 179, 180, 180, 181, 180]
+    alt = [9000 - 280 * i if i < 22 else 2800 for i in range(25)]
+    rows = [[15.0 * i, sel_alt[i], sel_hdg[i], ias[i], alt[i]] for i in range(25)]
+    track = [[15.0 * i, 51.0, 0.0, alt[i], 250.0, 270.0, -900] for i in range(25)]
+    got = [(e["t"], e["kind"], e["value"]) for e in instructions({"track": track}, rows)]
+    assert (75.0, "level", 7000) in got and (195.0, "level", 3000) in got
+    assert not any(k == "level" and v in (8500, 5000) for _, k, v in got)  # passed through; the missed-approach altitude
+    assert [(t, v) for t, k, v in got if k == "heading"] == [(150.0, 300)]  # 272 is no turn; the single 0 did not stay
+    assert [(t, v) for t, k, v in got if k == "speed"] == [(150.0, 220), (255.0, 180)]
