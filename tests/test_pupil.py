@@ -662,3 +662,38 @@ def test_a_flight_with_trying_keeps_every_look_and_every_change_tried_to_learn_f
     assert look["session"] == 3 and look["step"] == 101 and look["made"] == [0, 3, 5, None]
     assert look["ahead"][0]["losses"] == [[1, 0]] and [0, 3, 5, None, 5.0] in look["tried"]
     assert P._looks_of([{**rec, "t": 700}], ctl, 3, 100) == []  # a look after the flight's last step: left out
+
+
+def test_a_real_arrival_is_recorded_as_what_its_controller_had_it_doing():
+    """From its track and what its crew selected: on its way to a stack, then turned in and cleared for the approach,
+    its level and speed as they were given."""
+    import math
+
+    from approach.ai.real_recording import RealAircraft
+
+    ap = P.airport()
+    geo, rwy = P.geometry("26L"), ap.runways["26L"]
+    c = math.radians(rwy.course_true)
+    tx, ty = ap.xy(rwy.threshold)
+
+    def point(t, along, lateral, alt, gs, trk):
+        ll = ap.grid.to_latlon(tx - along * math.sin(c) + lateral * math.cos(c), ty - along * math.cos(c) - lateral * math.sin(c))
+        return [1000.0 + t, ll.lat, ll.lon, alt, gs, trk % 360.0, -700]
+
+    south = rwy.course_true - 90.0  # from the north side straight towards the final approach line
+    track = [point(t, 15.0, 8.0 - 8.0 * t / 120.0, 5000 - 10 * t, 240.0, south) for t in range(0, 120, 5)]
+    track += [point(t, 15.0 - 15.0 * (t - 120) / 300.0, 0.0, max(3800 - 12 * (t - 120), 300), 180.0, rwy.course_true)
+              for t in range(120, 420, 5)]
+    mag = lambda true: ap.true_to_magnetic(true)  # noqa: E731
+    rows = [[1000.0 + t, 4000 if t < 60 else 3008, mag(south) if t < 100 else mag(rwy.course_true), 220 if t < 150 else 180,
+             track[t // 5][3]] for t in range(0, 420, 10)]
+    arrival = {"callsign": "TST1", "type": "A320", "wake": "M", "landed_t": 1420.0, "track": track, "hold_t": None,
+               "handover": {"t": 1000.0, "lat": track[0][1], "lon": track[0][2], "alt": 5000.0, "gs": 240.0, "track": south}}
+    a = RealAircraft(arrival, rows, "TIMBA", "26L", ap, geo)
+    assert a.standing(1020.0) == [2 + P.FIXES.index("TIMBA"), 0, P.alt_class(4000), 0]  # on its way, at its level
+    assert a.standing(1070.0)[2] == P.alt_class(3000)
+    after = a.standing(1130.0)  # turned onto the final approach course: its last heading before the localiser
+    assert after[0] == 6 and after[1] == P.hdg_class(rwy.course_true, geo) and 1115.0 <= a.loc_t <= 1140.0
+    assert a.standing(1200.0)[3] == P.spd_class(180) and a.standing(1140.0)[3] == 0
+    v = a.view(1300.0, None, ap, rwy, 1000.0, {})
+    assert v["loc"] and v["cleared"] == "26L" and abs(v["lateral"]) < 0.05 and abs(v["along"] - 6.0) < 0.2
