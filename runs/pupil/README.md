@@ -73,6 +73,16 @@ The first pass against the network kept: 91 fewer losses of separation (36 to 15
 
 `pupil_39_judge_of_trouble_ahead.pt` (3 December) is the first pass taught on with the second pass's lessons and, beside its answers, a judge of trouble ahead (`fit --risk-weight 1`: for each aircraft, whether it is in a loss of separation or going around in the next five minutes, told from how each recording went on). Alone on the 240 sessions (`wide_240_practice_sessions_judge_of_trouble_ahead.csv`): 3,883 landed, 211 losses of separation, 111 go-arounds, 304 gaps inside the minimum, 16.89 minutes per arrival: level with the first pass, and beside the second pass (the same lessons without the judge) 19 fewer losses of separation, 25 fewer go-arounds and 0.13 minutes quicker, none beyond chance. The judge itself, on hours it has not learnt from: of a look that finds trouble and one that does not, it scores the first higher 88% of the time on real hours and 82% on hard ones; looking only where it says 0.022 or more would keep 99% of the looks that find trouble on real hours and skip half of all looks.
 
+**A round of its own flying, and every change tried in it** (3 December). Round 1 is the network kept, trying before it speaks, on hard hours (`fly --trying --hard 26 36`, with every look and every change tried kept beside the steps). `python -m approach.ai.pupil tried` makes a round ready and `fit --tried` teaches every change tried in it beside the marks ([the plan](../../docs/project-plan.md) has the method). Each network below is the first hard-hours pass taught on with the judge network's lessons and the round; none is kept in the repository.
+
+| Alone, 240 sessions | File | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- |
+| The round's steps taught from the teacher's marks, with the tries (a mistake: in a flight the network flies itself those marks are the teacher's own plan's) | `wide_240_practice_sessions_round_1_from_the_teachers_marks.csv` | 3,777 | 647 | 490 | 258 | 20.58 |
+| The round as flown (16 flights) | `wide_240_practice_sessions_round_1_as_flown.csv` | 3,881 | 218 | 118 | 282 | 16.88 |
+| The round as flown and every change tried (3,584 of them) | `wide_240_practice_sessions_round_1_with_every_change_tried.csv` | 3,881 | 205 | 123 | 299 | 16.94 |
+
+The last two are within chance of the judge network (211, 111, 304, 16.89) and of each other on everything: at this size a round teaches nothing that can be measured.
+
 
 | File | World and planner | Landed | Losses of separation (at the stacks) | Go-arounds | Gaps inside the minimum | Minutes per arrival |
 | --- | --- | --- | --- | --- | --- | --- |
