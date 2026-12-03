@@ -581,6 +581,7 @@ class Flight:
         self.withheld: dict[tuple, float] = {}  # (aircraft, kind) -> until when the teacher's are kept back (noise)
         self.noisy: dict[int, tuple] = {}  # a disturbance sent this look -> (aircraft, kind)
         self.samples: list[dict] = []
+        self.judged: dict[str, float] = {}  # the judge's mark for each aircraft at the last step (a network with one)
         self.orders: list[list[str]] = []  # the aircraft of each step, in the order of its rows
         self.blocked = self.spoken = self.disturbed = 0
         # a pupil with the stack levels among its cues learnt speaking to one aircraft at a time, and flies so
@@ -921,6 +922,9 @@ class Flight:
                 with torch.no_grad():
                     logits, exp, _ = self.model(torch.from_numpy(k["x"][None]), torch.from_numpy(k["m"][None]))
                 self.pupil_want = {}
+                if getattr(self.model, "judges", False):  # trouble ahead, as its judge reads this picture
+                    marks = torch.sigmoid(logits["risk"][0]).max(-1).values
+                    self.judged = {v.cs: float(marks[i]) for i, v in enumerate(vs)}
                 for i, v in enumerate(vs):
                     want = [int(logits[h][0, i].argmax()) for h, _ in HEADS]
                     if self.owner[v.cs] != "pupil":
@@ -999,6 +1003,7 @@ def _hour_counts() -> dict[tuple[str, int], tuple[str, int]]:
 
 # ---- trying before speaking ----------------------------------------------------------------------------------
 LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
+JUDGE_SOON_S, JUDGE_LATEST_S = 10, 90  # paced by the judge: the soonest a look follows another, and the longest wait
 TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
@@ -1209,7 +1214,8 @@ class Trying:
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
-                 level_holds: bool = True, second: bool = False, record: bool = False):
+                 level_holds: bool = True, second: bool = False, record: bool = False,
+                 judge: tuple[float, float] | None = None):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1217,6 +1223,11 @@ class Trying:
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
         self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
+        # Paced by the network's judge of trouble ahead, (low, high): no look while its highest mark for an aircraft
+        # is under low (but one every JUDGE_LATEST_S all the same); where a mark is high or more, a look as soon as
+        # JUDGE_SOON_S after the last, with every set of crews flown to see whether there is trouble (not the first
+        # alone). None: a look every LOOK_EVERY_S, as ever.
+        self.judge = judge
         self.idle_room, self.last_release = idle_room, -1e9
         self.crews = LookAhead(known_copies=True, seed=seed)  # (only for what has been seen of each crew: know)
         self.rng = random.Random(seed)
@@ -1309,34 +1320,50 @@ class Trying:
         env, flight = self.env, self.flight
         world = env.session.world
         t = env.session.t
-        if t - self.last_look < LOOK_EVERY_S:
-            return
-        self.last_look = t
+        since = t - self.last_look
         here = {v.cs for v in world.views() if flight.owner.get(v.cs) == "pupil"}
+        marked = False
+        if self.judge is None:
+            if since < LOOK_EVERY_S:
+                return
+        else:  # (an aircraft the judge has not seen yet counts as marked: it is looked at)
+            top = max((flight.judged.get(cs, 1.0) for cs in here), default=0.0)
+            marked = top >= self.judge[1]
+            if since < (JUDGE_SOON_S if marked else LOOK_EVERY_S):
+                return
+            if here and top < self.judge[0] and since < JUDGE_LATEST_S:
+                if getattr(self, "_skipped_after", None) != self.last_look:  # (counted once for a wait)
+                    self._skipped_after = self.last_look
+                    self.stats["looks_skipped"] += 1
+                return
+            self.stats["looks_soon"] += since < LOOK_EVERY_S
+        self.last_look = t
         if not here:
             return
         self.crews.know(world)
         seeds = [self.rng.randrange(1 << 30) for _ in range(self.draws)]
         if self.idle and self._release(t, here, seeds):
             return
-        base = self._fly([(seeds[0], None)])  # the first copy: is there trouble ahead at all?
+        # The first copy: is there trouble ahead at all? (Marked by the judge: every set of crews, at once.)
+        base = self._fly([(s, None) for s in (seeds if marked else seeds[:1])])
         self.stats["looks"] += 1
-        if "error" in base[0]:
+        if any("error" in b for b in base):
             self.stats["errors"] += 1
             return
         rec = None
         if self.record is not None:
-            rec = {"t": round(t), "ahead": [self._ahead(base[0])]}
+            rec = {"t": round(t), "ahead": [self._ahead(b) for b in base]}
             self.record.append(rec)
         involved = set()
-        for pair in base[0]["losses"] + (base[0]["gaps"] if self.gaps else []):
-            involved.update(pair)
-        involved.update(base[0]["go_arounds"])
+        for b in base:
+            for pair in b["losses"] + (b["gaps"] if self.gaps else []):
+                involved.update(pair)
+            involved.update(b["go_arounds"])
         involved &= here
         if not involved:
             return
         self.stats["looks_with_trouble"] += 1
-        if self.second and len(seeds) > 1:  # the trouble in the other copies counts too: flown now, not with the tries
+        if self.second and len(base) < len(seeds):  # the trouble in the other copies counts too: flown now, not with the tries
             base = base + self._fly([(s, None) for s in seeds[1:]])
             if any("error" in b for b in base):
                 self.stats["errors"] += 1
@@ -1552,7 +1579,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
         world: dict | None = None, trying_to_go: bool = True,
         trying_margin_nm: float = 0.0, trying_level_holds: bool = True, looks: list | None = None,
-        trying_second: bool = False) -> tuple[list[dict], dict]:
+        trying_second: bool = False, trying_judge: tuple[float, float] | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -1581,7 +1608,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
-                        level_holds=trying_level_holds, second=trying_second, record=looks is not None)
+                        level_holds=trying_level_holds, second=trying_second, record=looks is not None,
+                        judge=trying_judge if getattr(model, "judges", False) else None)
                  if trying and model is not None else None)
         done, broken = False, BrokenOff()
         while not done:
@@ -1600,7 +1628,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **({"looks": tries.stats["looks"], "looks_with_trouble": tries.stats["looks_with_trouble"],
                          "changes_tried_and_made": tries.stats["changes"], "copies": tries.stats["copies"],
                          **({"second_changes": tries.stats["second_changes"]} if tries.second else {}),
-                         **({"taken_off_stacks": tries.stats["idle_releases"]} if tries.idle else {})}
+                         **({"taken_off_stacks": tries.stats["idle_releases"]} if tries.idle else {}),
+                         **({"looks_skipped": tries.stats["looks_skipped"], "looks_soon": tries.stats["looks_soon"]}
+                            if tries.judge else {})}
                         if tries is not None else {})})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
@@ -1823,6 +1853,7 @@ def load_model(path: Path) -> Pupil:
     state = torch.load(path)
     model = Pupil(n_cues=state["inp.0.weight"].shape[1] - N_FEATURES)
     model.load_state_dict(state, strict=False)  # (an older pupil has no slot head; it is not used flying)
+    model.judges = "risk.weight" in state  # taught to judge trouble ahead (fit --risk-weight): Trying can be paced by it
     model.eval()
     return model
 
@@ -1927,6 +1958,10 @@ def main() -> None:
     a.add_argument("--level-holds", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: for an aircraft a copy shows in a loss of separation, try stopping its "
                         "descent at the thousand below or above where it is, for two minutes")
+    a.add_argument("--judge", type=float, nargs=2, default=None, metavar=("LOW", "HIGH"),
+                   help="with --trying, for a network taught to judge trouble ahead: no look while its highest mark "
+                        "is under LOW (one every 90 s all the same); where a mark is HIGH or more, a look as soon as "
+                        "10 s after the last, with every set of crews flown to see whether there is trouble")
     a.add_argument("--second-change", action=argparse.BooleanOptionalAction, default=False,
                    help="with --trying: try changes for the aircraft in trouble in any of the copies (not only the "
                         "first), and where the change made leaves other aircraft in trouble, try a second change "
@@ -1984,7 +2019,8 @@ def main() -> None:
                             planner=_planner(args) or teacher_of(model_file), world=_world(args),
                             trying_to_go=args.to_go,
                             trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
-                            trying_second=args.second_change, looks=looks)
+                            trying_second=args.second_change, looks=looks,
+                            trying_judge=tuple(args.judge) if args.judge else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:

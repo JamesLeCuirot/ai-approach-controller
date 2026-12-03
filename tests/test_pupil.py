@@ -314,7 +314,8 @@ def _trying(standing, base, outcome):
     tries.hold_s, tries.min_gain, tries.time_weight, tries.last_look, tries.gaps = 60.0, 1.0, 0.1, -1e9, False
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
     tries.turn_ins, tries.to_go, tries.margin_nm, tries.level_holds, tries.second = False, False, 0.0, False, False
-    tries.stats, tries.changes, tries.record = P.Counter(), [], None
+    tries.stats, tries.changes, tries.record, tries.judge = P.Counter(), [], None, None
+    flight.judged = {}
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
 
@@ -718,3 +719,35 @@ def test_trouble_ahead_is_told_from_how_a_recording_went_on():
     assert got[45, 2, 1] == 1 and got[15, 2, 1] == 1 and got[14, 2, 1] == 0 and (got[:, 3:] == 0).all()
     two = P.trouble_ahead({"x": x, "m": m, "sid": (np.arange(steps) >= first - 10).astype(np.int64)})
     assert two[first - 11, 0, 0] == 0 and two[first - 10, 0, 0] == 1  # another session: nothing carries across
+
+
+def test_paced_by_the_judge_trying_looks_sooner_where_it_marks_an_aircraft_and_waits_where_it_marks_none():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    trouble = {**quiet, "losses": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+    slower_behind = lambda change: quiet if change == ("BBB2", 3, 5) else trouble  # noqa: E731
+    tries, forced = _trying(standing, trouble, slower_behind)
+    tries.judge, tries.last_look = (0.02, 0.15), 560.0  # 40 s since the last look
+    tries.flight.judged = {"AAA1": 0.01, "BBB2": 0.005}
+    tries.look()
+    assert not forced and tries.stats["looks"] == 0 and tries.stats["looks_skipped"] == 1  # nothing marked: it waits
+    tries.last_look = 505.0  # 95 s: a look all the same
+    tries.look()
+    assert len(forced) == 1 and tries.stats["looks"] == 1
+    tries, forced = _trying(standing, trouble, slower_behind)
+    tries.judge, tries.last_look = (0.02, 0.15), 588.0  # 12 s since the last look
+    tries.flight.judged = {"AAA1": 0.3, "BBB2": 0.01}
+    tries.look()
+    assert len(forced) == 1 and tries.stats["looks_soon"] == 1  # marked: looked at 12 s after the last
+    tries, forced = _trying(standing, trouble, slower_behind)
+    tries.judge, tries.last_look = (0.02, 0.15), 588.0
+    tries.flight.judged = {"AAA1": 0.1, "BBB2": 0.05}
+    tries.look()
+    assert not forced and tries.stats["looks"] == 0  # between the two: every 30 s, as ever
+    # marked: every set of crews is flown to see whether there is trouble, not the first alone
+    flown = []
+    tries, forced = _trying(standing, quiet, slower_behind)
+    tries._fly = lambda jobs, horizon_s=None: (flown.append(len(jobs)) or [dict(quiet) for _ in jobs])
+    tries.judge, tries.flight.judged = (0.02, 0.15), {"AAA1": 0.5, "BBB2": 0.5}
+    tries.look()
+    assert flown == [2]
