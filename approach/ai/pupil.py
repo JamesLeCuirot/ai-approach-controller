@@ -1715,6 +1715,140 @@ def best_of(tries: list[Path], out: Path, log=print) -> dict:
     return result
 
 
+# ---- learning from every change tried --------------------------------------------------------------------------
+TRIED_MAX = 8  # the most answers of one kind weighed for one aircraft at one look: the one that stood and those tried
+TRIED_TEMP = 2.0  # how sharply a better result is preferred (a loss of separation less in every copy gains 5)
+TRIED_HELD_OUT = 6  # every so many-th session of a round's flights is kept out of its lessons, to measure on
+
+
+def tried(flights: list[Path], out: Path, log=print) -> dict:
+    """A round of the pupil's own flying made ready to learn from. The flights were flown trying before speaking
+    (fly --trying: a flight's steps in <flight>.npz, its looks in <flight>.looks.jsonl), and at each look that
+    showed trouble every change tried was flown in copies and came out with a gain or a loss against doing nothing.
+    Trying made one of them, the best, if it gained enough; the rest of what it found out was thrown away. Two
+    things are kept here, in one file:
+
+    - the flights' steps, to learn from as any recording (fit --data): the teacher's marks, and where an answer was
+      held after trying, that answer, for as long as it was held (the change trying made is the lesson there, and
+      the teacher would have said something else). Every TRIED_HELD_OUT-th session is left out, steps and tries,
+      and its tries kept apart to measure on;
+    - every look's tries (fit --tried): for an aircraft and a kind of answer (heading, level or speed), the answer
+      that stood and each answer tried, with what each gained. The pupil is taught to prefer among them as the
+      copies came out: not only the one change made, but that the others tried were worse, or as good, and where
+      no change gained anything, to leave the aircraft as it is.
+
+    A change of what the aircraft is doing ("not yet": kind 0) is left out of the tries: it says the pupil's next
+    change of that came too soon, not which answer is better in this picture. The time a tried answer was held is
+    not kept: the lesson is the picture at the look."""
+    keep: dict[str, list] = {}
+    groups = {k: [] for k in ("x", "m", "row", "kind", "cls", "gain", "out")}
+    sessions = looks_n = 0
+    for f in flights:
+        z = dict(np.load(f"{f}.npz"))
+        y = z["y"].copy()
+        y[z["held"]] = z["did"][z["held"]]
+        z["y"] = y
+        sid = sessions + np.cumsum(np.r_[0, z["sid"][1:] != z["sid"][:-1]])  # sessions numbered through the round
+        sessions = int(sid[-1]) + 1
+        z["sid"] = sid.astype(np.int64)
+        out_of = sid % TRIED_HELD_OUT == TRIED_HELD_OUT - 1  # kept out of the lessons, steps and tries, to measure on
+        for name in KEPT:
+            if name in z:
+                keep.setdefault(name, []).append(z[name][~out_of])
+        with open(f"{f}.looks.jsonl") as fh:
+            looks = [json.loads(line) for line in fh]
+        for look in looks:
+            step = look["step"]
+            by: dict[tuple[int, int], dict[int, float]] = {}
+            for row, kind, answer, _, gain in look["tried"]:
+                if row >= 0 and kind in (1, 2, 3):
+                    mine = by.setdefault((row, kind), {})
+                    mine[answer] = max(gain, mine.get(answer, -1e9))  # (tried held for two lengths: the better)
+            for (row, kind), answers in by.items():
+                stood = int(z["prev"][step, row, kind])
+                answers.pop(stood, None)
+                best = sorted(answers.items(), key=lambda a: -a[1])[:TRIED_MAX - 1]
+                if not best:
+                    continue
+                pad = TRIED_MAX - 1 - len(best)
+                for k, v in zip(groups, (z["x"][step], z["m"][step], row, kind, [stood] + [a for a, _ in best] + [-1] * pad,
+                                         [0.0] + [g for _, g in best] + [0.0] * pad, bool(out_of[step]))):
+                    groups[k].append(v)
+            looks_n += bool(look["tried"])
+    data = {k: np.concatenate(v) for k, v in keep.items()}
+    types = {"x": np.float32, "m": bool, "row": np.int64, "kind": np.int64, "cls": np.int64, "gain": np.float32, "out": bool}
+    shapes = {"x": (N_MAX, N_FEATURES), "m": (N_MAX,), "cls": (TRIED_MAX,), "gain": (TRIED_MAX,)}
+    n = len(groups["row"])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out, share=0.0, noise=0.0, **data,
+                        **{f"tried_{k}": np.array(v, dtype=types[k]).reshape(n, *shapes.get(k, ())) for k, v in groups.items()})
+    gains = np.array(groups["gain"], dtype=np.float32).reshape(n, TRIED_MAX)
+    result = {"flights": len(flights), "sessions": sessions, "steps_to_learn_from": int(len(data["x"])),
+              "answers_held_after_trying": int(data["held"].any(-1).sum()), "looks_with_changes_tried": looks_n,
+              "aircraft_and_kinds_weighed": n, "of_them_with_a_change_worth_making": int((gains.max(1) >= TRY_MIN_GAIN).sum()),
+              "of_them_kept_out": int(np.sum(groups["out"]))}
+    log(result)
+    return result
+
+
+def load_tried(paths: list[Path]) -> tuple[dict, dict]:
+    """The tries of rounds made ready (tried), each with its picture: those to learn from, and those of the sessions
+    kept out (every TRIED_HELD_OUT-th of a round), to measure on."""
+    sets = []
+    for p in paths:
+        z = np.load(p)
+        sets.append({k: z[f"tried_{k}"] for k in ("x", "m", "row", "kind", "cls", "gain", "out")})
+    d = {k: np.concatenate([s[k] for s in sets]) for k in sets[0]}
+    out = d.pop("out")
+    return {k: v[~out] for k, v in d.items()}, {k: v[out] for k, v in d.items()}
+
+
+def _tried_logits(model, d: dict, idx):
+    """For these tries: the pupil's scores for the answer that stood and the answers tried (those not there: far
+    below), and which are there."""
+    logits, _, _ = model(torch.from_numpy(d["x"][idx]), torch.from_numpy(d["m"][idx]))
+    rows, kinds, cls = torch.from_numpy(d["row"][idx]), d["kind"][idx], torch.from_numpy(d["cls"][idx])
+    there = cls >= 0
+    z = torch.zeros(cls.shape)
+    for j in (1, 2, 3):
+        sel = torch.from_numpy(np.nonzero(kinds == j)[0])
+        if len(sel):
+            z[sel] = logits[HEADS[j][0]][sel, rows[sel]].gather(1, cls[sel].clamp(min=0))
+    return z.masked_fill(~there, -1e9), there
+
+
+def tried_loss(model, d: dict, idx, temp: float = TRIED_TEMP) -> torch.Tensor:
+    """How far the pupil's preference among the answer that stood and the answers tried is from how they came out:
+    each answer counts as its gain says (a tried answer less the gain any change needs, TRY_MIN_GAIN: a change is
+    made only where it is worth it), the better the more, ``temp`` setting how sharply."""
+    z, there = _tried_logits(model, d, idx)
+    gain = torch.from_numpy(d["gain"][idx]).clone()
+    gain[:, 1:] -= TRY_MIN_GAIN
+    q = torch.softmax((gain / temp).masked_fill(~there, -1e9), 1)
+    return -(q * torch.log_softmax(z, 1)).masked_fill(~there, 0.0).sum(1).mean()
+
+
+def tried_measure(model, d: dict) -> dict:
+    """On tries (those kept out): where a change tried was worth making, how often the pupil by itself prefers such
+    a change to the answer that stood; where none was, how often it prefers the answer that stood; and over them
+    all, what the answer it prefers gained in the copies (the answer that stood: nothing), beside the best there
+    was to gain, and how often it prefers a change that cost more than a change has to gain."""
+    model.eval()
+    with torch.no_grad():
+        z, there = _tried_logits(model, d, np.arange(len(d["x"])))
+    model.train()
+    pick = z.argmax(1).numpy()
+    gain = d["gain"][np.arange(len(pick)), pick]
+    worth = d["gain"].max(1) >= TRY_MIN_GAIN
+    return {"where_a_change_was_worth_making": int(worth.sum()),
+            "prefers_such_a_change_pct": round(100 * float((gain[worth] >= TRY_MIN_GAIN).mean()), 1) if worth.any() else None,
+            "where_none_was": int((~worth).sum()),
+            "prefers_what_stood_pct": round(100 * float((pick[~worth] == 0).mean()), 1) if (~worth).any() else None,
+            "gain_of_what_it_prefers": round(float(gain.mean()), 2) if len(gain) else None,
+            "best_there_was": round(float(d["gain"].max(1).mean()), 2) if len(gain) else None,
+            "prefers_a_change_that_cost_pct": round(100 * float((gain <= -TRY_MIN_GAIN).mean()), 1) if len(gain) else None}
+
+
 # ---- learning ------------------------------------------------------------------------------------------------
 KEPT = ("x", "m", "y", "prev", "exp", "stage", "slot", "sid", "held", "risk")  # what is learnt from, of a recording
 
@@ -1740,14 +1874,19 @@ def load(paths: list[Path], risk: bool = False) -> tuple[dict, dict]:
 
 
 def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: float = 10.0, start: Path | None = None,
-        threads: int = 2, log=print, held_weight: float = 1.0, risk_weight: float = 0.0) -> Pupil:
+        threads: int = 2, log=print, held_weight: float = 1.0, risk_weight: float = 0.0,
+        tries: tuple[dict, dict] | None = None, tried_weight: float = 1.0, tried_temp: float = TRIED_TEMP,
+        tried_passes: float = 4.0) -> Pupil:
     """Teach the pupil the marks: for each aircraft at each step, what it should be doing after it. The steps where
     that changes (an instruction is due) count ``change_weight`` times: they are few, and they are the ones that
     matter. An answer that was held for the aircraft after trying (flights flown with Trying) counts
     ``held_weight`` times on top of that, for as long as it was held: those are the instructions the trying found
     to matter, a few hundred among millions. A pupil that speaks to one aircraft at a time learns each answer from
     the picture as it stands when its turn comes (in_turn). ``risk_weight`` (the steps loaded with risk): how
-    much learning to judge each aircraft's trouble ahead counts beside its answers (0: not learnt)."""
+    much learning to judge each aircraft's trouble ahead counts beside its answers (0: not learnt). ``tries``
+    (load_tried: those to learn from, those kept out): among the batches of marks, batches of what trying found
+    out, the pupil taught to prefer among the answers tried as they came out (tried_loss), counting
+    ``tried_weight`` and gone through ``tried_passes`` times an epoch."""
     torch.set_num_threads(threads)
     torch.manual_seed(0)
     np.random.seed(0)
@@ -1791,11 +1930,20 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
             total = total + 0.5 * nn.functional.smooth_l1_loss(logits["slot"][known], slot[known], beta=0.1)
         return total, logits
 
+    # the tries: a batch of 64 with every so many-th batch of marks, so that they are gone through tried_passes
+    # times an epoch (a few thousand tries beside hundreds of thousands of pictures: every batch would be learning
+    # them by heart)
+    tried_every = 0
+    if tries is not None and len(tries[0]["x"]):
+        tried_every = max(1, round((n / 256) / max(tried_passes * len(tries[0]["x"]) / 64, 1e-9)))
     for ep in range(epochs):
         perm, tot, t0 = np.random.permutation(n), 0.0, time.time()
         for i in range(0, n, 256):
             idx = np.sort(perm[i:i + 256])
             loss, _ = loss_of(data, idx)
+            if tried_every and (i // 256) % tried_every == 0:
+                loss = loss + tried_weight * tried_loss(
+                    model, tries[0], np.sort(np.random.choice(len(tries[0]["x"]), 64)), tried_temp)
             opt.zero_grad()
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -1804,7 +1952,8 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
             tot += float(loss) * len(idx)
         last = ep + 1 == epochs
         log(f"epoch {ep + 1}: loss {tot / n:.4f} ({time.time() - t0:.0f} s)",
-            measure(model, held) if held and (last or ep % 2) else "")
+            measure(model, held) if held and (last or ep % 2) else "",
+            *([{"tries_kept_out": tried_measure(model, tries[1])}] if tries is not None and len(tries[1]["x"]) else []))
         out.parent.mkdir(parents=True, exist_ok=True)
         torch.save(model.state_dict(), out)
     return model
@@ -1915,6 +2064,17 @@ def main() -> None:
                    help="how many times an answer held after trying counts (flights flown with fly --trying)")
     a.add_argument("--risk-weight", type=float, default=0.0,
                    help="learn to judge each aircraft's trouble ahead beside its answers, counting this much (0: no)")
+    a.add_argument("--tried", type=Path, nargs="+", default=None,
+                   help="rounds of the pupil's own flying made ready (the tried command): learn from every change "
+                        "tried in them as well (their steps are learnt from if they are among --data too)")
+    a.add_argument("--tried-weight", type=float, default=1.0, help="how much the tries count beside the marks")
+    a.add_argument("--tried-passes", type=float, default=4.0, help="how many times an epoch the tries are gone through")
+    a.add_argument("--tried-temp", type=float, default=TRIED_TEMP,
+                   help="how sharply a better result among the answers tried is preferred (lower: more sharply)")
+    a = sub.add_parser("tried", help="a round of flights flown trying, made ready to learn every change tried from")
+    a.add_argument("--flights", type=Path, nargs="+", required=True,
+                   help="the flights (fly --trying --out), without .csv or .npz")
+    a.add_argument("--out", type=Path, required=True)
     a = sub.add_parser("fly", help="the pupil flies, the teacher marking every step")
     a.add_argument("--model", type=Path, required=True,
                    help="the network's file, or \"kept\" for the network kept (approach.live.shadow.KEPT_NETWORK)")
@@ -1994,12 +2154,22 @@ def main() -> None:
         print("TOTAL", totals(rows))
     elif args.cmd == "best":
         best_of(args.tries, args.out)
+    elif args.cmd == "tried":
+        tried(args.flights, args.out)
     elif args.cmd == "fit":
         data, held = load(args.data, risk=bool(args.risk_weight))
         print(len(data["x"]), "steps,", int(data["m"].sum()), "aircraft-steps to learn from;", len(held.get("x", [])),
               "steps held out")
+        tries = load_tried(args.tried) if args.tried else None
+        if tries is not None:
+            print(len(tries[0]["x"]), "aircraft and kinds of answer with changes tried to learn from;",
+                  len(tries[1]["x"]), "kept out")
+            start = load_model(args.start) if args.start else None
+            if start is not None and len(tries[1]["x"]):
+                print("before:", {"tries_kept_out": tried_measure(start, tries[1])})
         fit(data, held, args.out, args.epochs, args.change_weight, args.start, held_weight=args.held_weight,
-            risk_weight=args.risk_weight)
+            risk_weight=args.risk_weight, tries=tries, tried_weight=args.tried_weight, tried_temp=args.tried_temp,
+            tried_passes=args.tried_passes)
     else:
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")

@@ -751,3 +751,56 @@ def test_paced_by_the_judge_trying_looks_sooner_where_it_marks_an_aircraft_and_w
     tries.judge, tries.flight.judged = (0.02, 0.15), {"AAA1": 0.5, "BBB2": 0.5}
     tries.look()
     assert flown == [2]
+
+
+def test_every_change_tried_in_a_round_of_flights_is_kept_to_learn_from_and_learnt(tmp_path):
+    """Six one-session flights flown trying. In each, at the second step, a slower speed tried for the first
+    aircraft gained 5 and a slower one still cost 2; a higher level gained nothing; trying made the first and held
+    it for two steps. Made ready: the held answer is the mark where it was held, each aircraft and kind of answer
+    has the answer that stood first and the answers tried after it, best first, and the sixth flight is kept out,
+    steps and tries. A pupil taught the tries comes to prefer the speed that gained."""
+    import json
+
+    def flight(name, sid):
+        z = {"x": np.zeros((4, P.N_MAX, P.N_FEATURES), dtype=np.float32), "m": np.zeros((4, P.N_MAX), dtype=bool),
+             "y": np.zeros((4, P.N_MAX, 4), dtype=np.int64), "prev": np.zeros((4, P.N_MAX, 4), dtype=np.int64),
+             "exp": np.zeros((4, P.N_MAX), dtype=np.float32), "stage": np.zeros((4, P.N_MAX), dtype=np.int64),
+             "slot": np.full((4, P.N_MAX), -1.0, dtype=np.float32), "sid": np.full(4, sid),
+             "did": np.zeros((4, P.N_MAX, 4), dtype=np.int64), "held": np.zeros((4, P.N_MAX, 4), dtype=bool)}
+        z["m"][:, :2] = True
+        z["x"][:, 0, 0], z["x"][:, 1, 0] = 0.3, 0.4
+        z["prev"][:, 0], z["y"][:, 0], z["did"][:, 0] = [1, 10, 4, 7], [1, 10, 4, 7], [1, 10, 4, 7]
+        z["held"][1:3, 0, 3], z["did"][1:3, 0, 3] = True, 6  # the slower speed, held for two steps
+        np.savez(tmp_path / f"{name}.npz", share=0.0, **z)
+        looks = [{"session": sid, "step": 0, "t": 0, "ahead": [], "tried": [], "made": None},
+                 {"session": sid, "step": 1, "t": 10, "ahead": [],
+                  "tried": [[0, 3, 5, None, -2.0], [0, 3, 6, None, 5.0], [0, 2, 5, None, 0.0], [0, 2, 5, 120.0, -0.5],
+                            [0, 0, 1, None, 3.0], [-1, 3, 6, None, 9.0]], "made": [0, 3, 6, None]}]
+        (tmp_path / f"{name}.looks.jsonl").write_text("".join(json.dumps(x) + "\n" for x in looks))
+        return tmp_path / name
+
+    got = P.tried([flight(f"f{k}", 7) for k in range(6)], tmp_path / "round.npz", log=lambda *a: None)
+    assert got["sessions"] == 6 and got["steps_to_learn_from"] == 20 and got["aircraft_and_kinds_weighed"] == 12
+    assert got["of_them_with_a_change_worth_making"] == 6 and got["of_them_kept_out"] == 2
+    data, _ = P.load([tmp_path / "round.npz"])
+    assert data["y"][:4, 0, 3].tolist() == [7, 6, 6, 7] and sorted(set(data["sid"].tolist())) == [0, 1, 2, 3, 4]
+    tries, kept_out = P.load_tried([tmp_path / "round.npz"])
+    assert len(tries["x"]) == 10 and len(kept_out["x"]) == 2
+    speed = next(i for i in range(10) if tries["kind"][i] == 3)
+    assert tries["row"][speed] == 0 and tries["cls"][speed].tolist() == [7, 6, 5, -1, -1, -1, -1, -1]
+    assert tries["gain"][speed].tolist()[:3] == [0.0, 5.0, -2.0]
+    level = next(i for i in range(10) if tries["kind"][i] == 2)
+    assert tries["cls"][level].tolist()[:3] == [4, 5, -1] and tries["gain"][level][1] == 0.0  # the better of the two
+    torch.manual_seed(0)
+    model = P.Pupil()
+    opt = torch.optim.Adam(model.parameters(), lr=1e-3)
+    before = float(P.tried_loss(model, tries, np.arange(10)))
+    for _ in range(40):
+        loss = P.tried_loss(model, tries, np.arange(10))
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    assert float(loss) < before
+    m = P.tried_measure(model, kept_out)
+    assert m["where_a_change_was_worth_making"] == 1 and m["prefers_such_a_change_pct"] == 100.0
+    assert m["where_none_was"] == 1 and m["prefers_what_stood_pct"] == 100.0 and m["gain_of_what_it_prefers"] == 2.5
