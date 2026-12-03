@@ -410,6 +410,47 @@ def retold(row: np.ndarray, old, new, offsets: tuple[float, float]) -> None:
         row[15] = float(new[0] == 6)  # cleared for the approach
 
 
+AHEAD_S, STEP_S = 300.0, 10.0  # trouble ahead: how far ahead is looked for it, and the seconds between two steps
+
+
+def trouble_ahead(d: dict, horizon_s: float = AHEAD_S) -> np.ndarray:
+    """For each aircraft at each step of a recording: is it in a loss of separation, and is it going around, at
+    some moment in the next ``horizon_s`` seconds of the same flight? Worked out from the recording alone: the
+    places and heights in the later steps' rows say when two aircraft were inside the minimum (as the training
+    world counts it: 3 NM and 1,000 ft, 2.5 NM for two on the localiser inside 10 NM, not the runway's own rules
+    inside 2 NM), and an aircraft is followed from one step to the next by where it is. A recording is flown, so
+    nothing has to be flown again to know how each picture turned out: this is what a judge of trouble ahead can
+    be taught from. Returns [steps, aircraft, 2] (loss of separation ahead, go-around ahead), 0 or 1."""
+    x, m, sid = d["x"], d["m"], d["sid"]
+    S, N = m.shape
+    along, lateral, alt = x[..., 0] * 40.0, x[..., 1] * 40.0, x[..., 2] * 15000.0
+    loc, around = x[..., 16] > 0.5, x[..., 20] > 0.5
+    now = np.zeros((S, N), dtype=bool)
+    for i in range(0, S, 4096):
+        s = slice(i, i + 4096)
+        dist = np.hypot(along[s, :, None] - along[s, None, :], lateral[s, :, None] - lateral[s, None, :])
+        both = m[s, :, None] & m[s, None, :] & ~np.eye(N, dtype=bool)
+        on_final = loc[s, :, None] & loc[s, None, :]
+        near = np.maximum(along[s, :, None], along[s, None, :])
+        need = np.where(on_final & (near < 10.0), 2.5, 3.0) - 0.1
+        lost = both & (np.abs(alt[s, :, None] - alt[s, None, :]) < 900.0) & ~(on_final & (near < 2.0)) & (dist < need)
+        now[s] = lost.any(-1)
+    steps = int(round(horizon_s / STEP_S))
+    far = steps + 1
+    to = np.full((S, N, 2), far, dtype=np.int32)  # steps until its next loss of separation, and its next go-around
+    for k in range(S - 1, -1, -1):
+        if k + 1 < S and sid[k + 1] == sid[k]:
+            # the same aircraft in the next step: the nearest row there, if it is near enough to be it
+            gap = np.hypot(along[k, :, None] - along[k + 1, None, :], lateral[k, :, None] - lateral[k + 1, None, :])
+            gap = np.where(m[k + 1][None, :] & (np.abs(alt[k, :, None] - alt[k + 1, None, :]) < 700.0), gap, 1e9)
+            j = gap.argmin(-1)
+            same = m[k] & (gap[np.arange(N), j] < 1.5)
+            to[k] = np.where(same[:, None], np.minimum(to[k + 1][j] + 1, far), far)
+        to[k, now[k] & m[k], 0] = 0
+        to[k, around[k] & m[k], 1] = 0
+    return ((to <= steps) & m[..., None]).astype(np.float32)
+
+
 def landing_order(x: np.ndarray, m: np.ndarray) -> np.ndarray:
     """The aircraft of each step in the order of their miles to go (those not there last): the order the pupil speaks
     to them in."""
@@ -488,6 +529,9 @@ class Pupil(nn.Module):
         self.exp = nn.Linear(d, 1)
         self.stage = nn.Linear(d, len(STAGES))
         self.slot = nn.Linear(d, 1)  # the time to its landing slot in the teacher's plan: something more to learn from
+        # A judge of trouble ahead (trouble_ahead): for each aircraft, a loss of separation and a go-around in the
+        # next five minutes. Not used when it flies; learnt beside its answers where fit is asked to (risk_weight).
+        self.risk = nn.Linear(d, 2)
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
         if self.seq:
@@ -495,6 +539,7 @@ class Pupil(nn.Module):
         h = self.enc(self.inp(x), src_key_padding_mask=~mask)
         out = {k: head(h) for k, head in self.out.items()}
         out["slot"] = self.slot(h).squeeze(-1)
+        out["risk"] = self.risk(h)
         return out, self.exp(h).squeeze(-1), self.stage(h)
 
 
@@ -1641,18 +1686,20 @@ def best_of(tries: list[Path], out: Path, log=print) -> dict:
 
 
 # ---- learning ------------------------------------------------------------------------------------------------
-KEPT = ("x", "m", "y", "prev", "exp", "stage", "slot", "sid", "held")  # what is learnt from, of a recording
+KEPT = ("x", "m", "y", "prev", "exp", "stage", "slot", "sid", "held", "risk")  # what is learnt from, of a recording
 
 
-def load(paths: list[Path]) -> tuple[dict, dict]:
+def load(paths: list[Path], risk: bool = False) -> tuple[dict, dict]:
     """Steps to learn from and steps held out to measure on: every tenth session the teacher flew alone and
-    undisturbed."""
+    undisturbed. ``risk``: with each aircraft's trouble ahead worked out for every step (trouble_ahead)."""
     train, held = [], []
     for p in paths:
         z = dict(np.load(p))
         share, noise = float(z.pop("share", 0.0)), float(z.pop("noise", 0.0))
         z.setdefault("slot", np.full(z["m"].shape, -1.0, dtype=np.float32))
         z.setdefault("held", np.zeros((*z["m"].shape, 4), dtype=bool))  # (recordings from before answers were held)
+        if risk:
+            z["risk"] = trouble_ahead(z)
         z = {k: v for k, v in z.items() if k in KEPT}
         out = (z["sid"] % 10 == 0) if share >= 1.0 and not noise else np.zeros(len(z["sid"]), dtype=bool)
         train.append({k: v[~out] for k, v in z.items()})
@@ -1663,13 +1710,14 @@ def load(paths: list[Path]) -> tuple[dict, dict]:
 
 
 def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: float = 10.0, start: Path | None = None,
-        threads: int = 2, log=print, held_weight: float = 1.0) -> Pupil:
+        threads: int = 2, log=print, held_weight: float = 1.0, risk_weight: float = 0.0) -> Pupil:
     """Teach the pupil the marks: for each aircraft at each step, what it should be doing after it. The steps where
     that changes (an instruction is due) count ``change_weight`` times: they are few, and they are the ones that
     matter. An answer that was held for the aircraft after trying (flights flown with Trying) counts
     ``held_weight`` times on top of that, for as long as it was held: those are the instructions the trying found
     to matter, a few hundred among millions. A pupil that speaks to one aircraft at a time learns each answer from
-    the picture as it stands when its turn comes (in_turn)."""
+    the picture as it stands when its turn comes (in_turn). ``risk_weight`` (the steps loaded with risk): how
+    much learning to judge each aircraft's trouble ahead counts beside its answers (0: not learnt)."""
     torch.set_num_threads(threads)
     torch.manual_seed(0)
     np.random.seed(0)
@@ -1704,6 +1752,9 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
             return total, logits
         total = total + nn.functional.binary_cross_entropy_with_logits(exp[m], T(d["exp"][idx])[m])
         total = total + 0.3 * nn.functional.cross_entropy(stage[m], T(d["stage"][idx])[m])
+        if risk_weight and "risk" in d:
+            total = total + risk_weight * nn.functional.binary_cross_entropy_with_logits(
+                logits["risk"][m], T(d["risk"][idx])[m])
         slot = T(d["slot"][idx])
         known = m & (slot >= 0)
         if known.any():
@@ -1734,18 +1785,37 @@ def measure(model: Pupil, d: dict) -> dict:
     gets exactly; and of those where it did not, how often the pupil would have spoken."""
     model.eval()
     hit = np.zeros((len(HEADS), 4))
+    judged = []
     with torch.no_grad():
         for i in range(0, len(d["x"]), 512):
             sl = slice(i, i + 512)
             logits, _, _ = model(torch.from_numpy(d["x"][sl]), torch.from_numpy(d["m"][sl]))
+            if "risk" in d:
+                judged.append((logits["risk"].numpy()[d["m"][sl]], d["risk"][sl][d["m"][sl]]))
             for j, (k, _) in enumerate(HEADS):
                 m = d.get("wm" if k == "mode" else "w", d["m"])[sl]
                 pred, y, prev = logits[k].argmax(-1).numpy(), d["y"][sl][..., j], d["prev"][sl][..., j]
                 c = (y != prev) & m
                 hit[j] += [(pred[c] == y[c]).sum(), c.sum(), ((pred != prev) & (pred != 0) & ~c & m).sum(), (~c & m).sum()]
     model.train()
-    return {k: {"changes_right_pct": round(100 * hit[j][0] / max(hit[j][1], 1)), "changes": int(hit[j][1]),
-                "speaks_unasked_pct": round(100 * hit[j][2] / max(hit[j][3], 1), 2)} for j, (k, _) in enumerate(HEADS)}
+    out = {k: {"changes_right_pct": round(100 * hit[j][0] / max(hit[j][1], 1)), "changes": int(hit[j][1]),
+               "speaks_unasked_pct": round(100 * hit[j][2] / max(hit[j][3], 1), 2)} for j, (k, _) in enumerate(HEADS)}
+    if judged:  # the judge of trouble ahead: how often an aircraft with trouble ahead is ranked above one without
+        score, truth = np.concatenate([a for a, _ in judged]), np.concatenate([b for _, b in judged])
+        out["trouble_ahead"] = {name: {"ranked_right_pct": _ranked_right(score[:, j], truth[:, j]),
+                                       "with_it_pct": round(100 * float(truth[:, j].mean()), 2)}
+                                for j, name in enumerate(("loss_of_separation", "go_around"))}
+    return out
+
+
+def _ranked_right(score: np.ndarray, truth: np.ndarray) -> float:
+    """Of a pair of aircraft-steps, one with trouble ahead and one without, how often the first is scored higher."""
+    pos = truth > 0.5
+    if not pos.any() or pos.all():
+        return float("nan")
+    ranks = np.empty(len(score))
+    ranks[np.argsort(score, kind="stable")] = np.arange(1, len(score) + 1)
+    return round(100 * float((ranks[pos].sum() - pos.sum() * (pos.sum() + 1) / 2) / (pos.sum() * (~pos).sum())), 1)
 
 
 def load_model(path: Path) -> Pupil:
@@ -1812,6 +1882,8 @@ def main() -> None:
     a.add_argument("--change-weight", type=float, default=10.0)
     a.add_argument("--held-weight", type=float, default=1.0,
                    help="how many times an answer held after trying counts (flights flown with fly --trying)")
+    a.add_argument("--risk-weight", type=float, default=0.0,
+                   help="learn to judge each aircraft's trouble ahead beside its answers, counting this much (0: no)")
     a = sub.add_parser("fly", help="the pupil flies, the teacher marking every step")
     a.add_argument("--model", type=Path, required=True,
                    help="the network's file, or \"kept\" for the network kept (approach.live.shadow.KEPT_NETWORK)")
@@ -1888,10 +1960,11 @@ def main() -> None:
     elif args.cmd == "best":
         best_of(args.tries, args.out)
     elif args.cmd == "fit":
-        data, held = load(args.data)
+        data, held = load(args.data, risk=bool(args.risk_weight))
         print(len(data["x"]), "steps,", int(data["m"].sum()), "aircraft-steps to learn from;", len(held.get("x", [])),
               "steps held out")
-        fit(data, held, args.out, args.epochs, args.change_weight, args.start, held_weight=args.held_weight)
+        fit(data, held, args.out, args.epochs, args.change_weight, args.start, held_weight=args.held_weight,
+            risk_weight=args.risk_weight)
     else:
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")

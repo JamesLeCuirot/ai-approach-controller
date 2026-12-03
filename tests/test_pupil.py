@@ -697,3 +697,24 @@ def test_a_real_arrival_is_recorded_as_what_its_controller_had_it_doing():
     assert a.standing(1200.0)[3] == P.spd_class(180) and a.standing(1140.0)[3] == 0
     v = a.view(1300.0, None, ap, rwy, 1000.0, {})
     assert v["loc"] and v["cleared"] == "26L" and abs(v["lateral"]) < 0.05 and abs(v["along"] - 6.0) < 0.2
+
+
+def test_trouble_ahead_is_told_from_how_a_recording_went_on():
+    """Two aircraft closing on each other at the same height: each is marked as having a loss of separation ahead
+    from five minutes before they are inside the minimum, and not before; a third, well clear, never is."""
+    steps = 60
+    x = np.zeros((steps, P.N_MAX, P.N_FEATURES), dtype=np.float32)
+    m = np.zeros((steps, P.N_MAX), dtype=bool)
+    m[:, :3] = True
+    for k in range(steps):
+        x[k, 0, 0], x[k, 1, 0] = (20.0 - 0.2 * k) / 40.0, (4.0 + 0.2 * k) / 40.0  # 16 NM apart, closing 0.4 NM a step
+        x[k, 0, 2] = x[k, 1, 2] = 5000.0 / 15000.0
+        x[k, 2, 0], x[k, 2, 2] = 30.0 / 40.0, 9000.0 / 15000.0
+    x[45:, 2, 20] = 1.0  # the third goes around from step 45
+    got = P.trouble_ahead({"x": x, "m": m, "sid": np.zeros(steps, dtype=np.int64)})
+    first = next(k for k in range(steps) if abs((20.0 - 0.2 * k) - (4.0 + 0.2 * k)) < 2.9)  # inside 3 NM from here
+    assert got[first, 0, 0] == 1 and got[first - 30, 0, 0] == 1 and got[first - 31, 0, 0] == 0
+    assert (got[:, 2, 0] == 0).all() and (got[:, :2, 1] == 0).all()
+    assert got[45, 2, 1] == 1 and got[15, 2, 1] == 1 and got[14, 2, 1] == 0 and (got[:, 3:] == 0).all()
+    two = P.trouble_ahead({"x": x, "m": m, "sid": (np.arange(steps) >= first - 10).astype(np.int64)})
+    assert two[first - 11, 0, 0] == 0 and two[first - 10, 0, 0] == 1  # another session: nothing carries across
