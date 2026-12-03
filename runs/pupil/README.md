@@ -49,6 +49,9 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_33_network_taught_on_with_hard_hours_trying.csv` | The same network trying before it speaks, level holds on (`fly --trying 2`), like for like with `practice_28`: no losses of separation against 2 (none to 5 fewer), 7 go-arounds against 3 (10 more to 1 fewer), 3 gaps inside the minimum against 1, the same minutes per arrival; every arrival landed in both. The first flight of the 48 practice sessions by a trained network with no loss of separation | 753 | 0 | 7 | 16.71 |
 | `practice_34_network_taught_from_real_hours_alone.csv` | A network taught from nothing on 507 real sessions recorded in the teacher's form (`approach.ai.real_recording`: what the real controllers had each aircraft doing, read from what its crew selected and flew; 887,040 aircraft-steps), flown alone: it cannot fly alone. A third of the arrivals landed; 44% of its aircraft-steps were spent holding (3% for the network of `practice_32`), and its cleared aircraft were on the localiser 6% of the time (82%). In the real hours every cleared aircraft went on to land, so it never saw one going astray | 255 | 703 | 767 | 53.0 |
 | `practice_35_network_taught_on_with_real_hours.csv` | The network of `practice_32` taught on (5 passes) with 252 of those real sessions beside part of what it had (the teacher alone, the recordings with a network aboard, part of the hard hours; real hours 38% of the steps), flown alone: beside `practice_32`, 49 losses of separation against 44, 31 go-arounds against 19 (17 against 4 on 08R), 57 gaps inside the minimum against 45, 2 arrivals not landed, 0.24 minutes per arrival slower, each within chance; what it tells aircraft, and how often, is unchanged. No gain from the real hours mixed in this way | 751 | 49 | 31 | 17.21 |
+| `practice_36_second_hard_hours_pass.csv` | The network of `practice_32` taught on again with 100 more hard hours recorded with it aboard (not kept in the repository), flown alone: 39 losses of separation against 44, 17 go-arounds against 19, within chance; on the wider measure below it is level with `practice_32` | 753 | 39 | 17 | 16.88 |
+| `practice_37_second_hard_hours_pass_trying.csv` | The same network trying before it speaks, level holds on, like for like with `practice_28` and `practice_33`: 3 losses of separation, 5 go-arounds, 4 gaps inside the minimum: within chance of both | 753 | 3 | 5 | 16.67 |
+| `practice_38_third_hard_hours_pass.csv` | A third pass, its hard hours drawn from the 30 days added on 3 December too (not kept in the repository), flown alone: no gain on the second (42 losses of separation, 16 go-arounds) | 753 | 42 | 16 | 16.97 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
@@ -57,6 +60,17 @@ minutes per arrival.
 The planner alone as it stands on 1 December (with the rule of 29 November against turning an aircraft in where it
 would have to reverse, which the flight above was flown before), one row a session, flown by the look-ahead's code
 (`approach.ai.lookahead.fly_session` with no look-ahead):
+**A wider measure for networks flying alone** (3 December). On the 48 practice sessions two networks flying alone have to differ by twenty-odd losses of separation before the difference is beyond chance. `wide_192_more_practice_sessions_<network>.csv` are 192 more sessions drawn as the practice sessions are (`fly --sessions 240 --part 48 240`: seed 2028, sessions 48 to 239; nothing is ever learnt from that seed), flown alone by the network kept and by the three hard-hours passes. With the first 48 that is 240 sessions and 3,883 arrivals each:
+
+| Alone, 240 sessions | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| The network kept (`pupil_24`) | 3,881 | 300 | 167 | 311 | 17.24 |
+| First hard-hours pass (`pupil_32`) | 3,882 | 209 | 120 | 278 | 16.97 |
+| Second pass | 3,881 | 230 | 136 | 308 | 17.01 |
+| Third pass | 3,883 | 223 | 114 | 299 | 16.92 |
+
+The first pass against the network kept: 91 fewer losses of separation (36 to 150), 47 fewer go-arounds (12 to 81), 0.28 minutes per arrival quicker (0.11 to 0.45), all beyond chance. The three passes are within chance of one another.
+
 
 | File | World and planner | Landed | Losses of separation (at the stacks) | Go-arounds | Gaps inside the minimum | Minutes per arrival |
 | --- | --- | --- | --- | --- | --- | --- |
