@@ -59,15 +59,18 @@ def _types(groups: dict[str, str]) -> dict[str, str]:
 
 
 TYPE_CATEGORY = {
-    # UK arrival categories from the CAA list, for every type in data/real plus the scenarios' types.
+    # UK arrival categories from the CAA list, for every type in data/real plus the scenarios' types. The seven
+    # types that came with the 30 days added on 3 December 2026 (C560, CRJ2, E35L, GA6C, GL7T, PC24, PRM1: ten
+    # arrivals) are placed by their maximum take-off masses against the UK bands (Light to 17 t, Small to 40 t,
+    # Lower Medium to 104 t).
     "UK": _types({
         "J": "A388",
         "H": "A310 A332 A333 A338 A339 A343 A359 A35K B744 B748 B763 B764 B772 B773 B77L B77W B788 B789 B78X",
         "U": "B752 B753",
         "M": "A20N A21N A319 A320 A321 B38M B39M B733 B734 B736 B737 B738 B739 BCS1 BCS3 E190 E195 E290 E295 "
-             "GL5T GLEX GLF5 GLF6",
-        "S": "AT75 AT76 CL35 CRJ9 DH8D E145 E170 F2TH F900",
-        "L": "C172 C208 C42 C56X C650 C68A C750 DA62 E55P EFOX H25C LJ45 LJ60 PC12",
+             "GA6C GL5T GL7T GLEX GLF5 GLF6",
+        "S": "AT75 AT76 CL35 CRJ2 CRJ9 DH8D E145 E170 E35L F2TH F900",
+        "L": "C172 C208 C42 C560 C56X C650 C68A C750 DA62 E55P EFOX H25C LJ45 LJ60 PC12 PC24 PRM1",
     }),
     # Provisional, from the stage 0 spec.
     "RECAT-EU": _types({
@@ -84,7 +87,7 @@ APPROACH_SPEED_KT = {"J": 150, "H": 150, "U": 145, "M": 140, "S": 125, "L": 90}
 # turboprop's): about 110 to 130 kt. At 90 kt the simulated pilot of a Citation Latitude (C68A) was still at 138 kt
 # at 1,000 ft against the 115 kt allowed, and went around four times in one training session (19 Nov 2026). 17 of
 # the 26,258 real Gatwick arrivals are these types.
-LIGHT_JET_TYPES = frozenset("C56X C650 C68A C750 E55P H25C LJ45 LJ60".split())
+LIGHT_JET_TYPES = frozenset("C560 C56X C650 C68A C750 E55P H25C LJ45 LJ60 PC24 PRM1".split())
 LIGHT_JET_APPROACH_KT = 120
 
 
