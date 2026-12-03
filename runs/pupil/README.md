@@ -71,6 +71,8 @@ would have to reverse, which the flight above was flown before), one row a sessi
 
 The first pass against the network kept: 91 fewer losses of separation (36 to 150), 47 fewer go-arounds (12 to 81), 0.28 minutes per arrival quicker (0.11 to 0.45), all beyond chance. The three passes are within chance of one another.
 
+`pupil_39_judge_of_trouble_ahead.pt` (3 December) is the first pass taught on with the second pass's lessons and, beside its answers, a judge of trouble ahead (`fit --risk-weight 1`: for each aircraft, whether it is in a loss of separation or going around in the next five minutes, told from how each recording went on). Alone on the 240 sessions (`wide_240_practice_sessions_judge_of_trouble_ahead.csv`): 3,883 landed, 211 losses of separation, 111 go-arounds, 304 gaps inside the minimum, 16.89 minutes per arrival: level with the first pass, and beside the second pass (the same lessons without the judge) 19 fewer losses of separation, 25 fewer go-arounds and 0.13 minutes quicker, none beyond chance. The judge itself, on hours it has not learnt from: of a look that finds trouble and one that does not, it scores the first higher 88% of the time on real hours and 82% on hard ones; looking only where it says 0.022 or more would keep 99% of the looks that find trouble on real hours and skip half of all looks.
+
 
 | File | World and planner | Landed | Losses of separation (at the stacks) | Go-arounds | Gaps inside the minimum | Minutes per arrival |
 | --- | --- | --- | --- | --- | --- | --- |
