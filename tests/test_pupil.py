@@ -634,6 +634,7 @@ def test_the_kept_network_flies_with_its_own_teacher_and_one_with_none_beside_it
     from approach.live.shadow import FIRST_TEACHER, KEPT_NETWORK, PLANNER, network, teacher_of
 
     assert network("kept") == KEPT_NETWORK and KEPT_NETWORK.is_file() and network(None) is None
+    assert KEPT_NETWORK.name == "pupil_32_hard_hours.pt"  # the first hard-hours pass, from 4 December 2026
     assert teacher_of(KEPT_NETWORK) == PLANNER  # the planner with the direct routes it was taught from
     first = KEPT_NETWORK.with_name("pupil_08_practice_round_1.pt")
     assert first.is_file() and teacher_of(first) is FIRST_TEACHER and teacher_of(tmp_path / "another.pt") is FIRST_TEACHER

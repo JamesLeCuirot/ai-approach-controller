@@ -66,8 +66,8 @@ would have to reverse, which the flight above was flown before), one row a sessi
 
 | Alone, 240 sessions | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
 | --- | --- | --- | --- | --- | --- |
-| The network kept (`pupil_24`) | 3,881 | 300 | 167 | 311 | 17.24 |
-| First hard-hours pass (`pupil_32`) | 3,882 | 209 | 120 | 278 | 16.97 |
+| The network kept until 4 December (`pupil_24`) | 3,881 | 300 | 167 | 311 | 17.24 |
+| First hard-hours pass (`pupil_32`), the network kept from 4 December | 3,882 | 209 | 120 | 278 | 16.97 |
 | Second pass | 3,881 | 230 | 136 | 308 | 17.01 |
 | Third pass | 3,883 | 223 | 114 | 299 | 16.92 |
 
@@ -79,7 +79,7 @@ The first pass against the network kept: 91 fewer losses of separation (36 to 15
 
 | With trying, 12 hard hours | File | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival | Copies flown |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| The network kept (`pupil_24`), a look every 30 s | `hard_hours_12_kept_network_trying.csv` | 402 | 16 | 4 | 12 | 21.43 | 27,039 |
+| The network kept until 4 December (`pupil_24`), a look every 30 s | `hard_hours_12_kept_network_trying.csv` | 402 | 16 | 4 | 12 | 21.43 | 27,039 |
 | The first hard-hours pass (`pupil_32`), a look every 30 s | `hard_hours_12_first_hard_hours_pass_trying.csv` | 402 | 1 | 3 | 10 | 20.25 | 16,064 |
 | The judge network (`pupil_39`), a look every 30 s | `hard_hours_12_judge_network_trying.csv` | 395 | 0 | 1 | 11 | 20.70 | 17,678 |
 | The judge network, paced by its judge (`--judge 0.022 0.15`) | `hard_hours_12_judge_network_trying_paced_by_its_judge.csv` | 402 | 6 | 1 | 2 | 21.01 | 43,652 |
@@ -108,7 +108,9 @@ The last two are within chance of the judge network (211, 111, 304, 16.89) and o
 go-arounds, 17.68 minutes per arrival. Nothing about the pupil was chosen on those hours and nothing is learnt from
 them.
 
-`pupil_24_realistic_world_direct_routes.pt` is the network of the `practice_24` row, and from 2 December 2026 the network kept (the user's decision): `fly --model kept` flies it, with the planner with its direct routes for a teacher (the settings in `pupil_24_realistic_world_direct_routes.teacher.json` beside it, the same as `planner_with_direct_routes.json`) and the crews that fly as real ones do. A network with no `.teacher.json` beside it flies with the first network's teacher unless `--planner` says otherwise. `pupil_06_one_at_a_time.pt` is the network of the `practice_06` rows and `pupil_07_busy_hours_go_arounds.pt` that
+`pupil_32_hard_hours.pt` is the first hard-hours pass (the `practice_32` row) and from 4 December 2026 the network kept (the user's decision): `fly --model kept` flies it, with the same teacher as the network it replaces.
+
+`pupil_24_realistic_world_direct_routes.pt` is the network of the `practice_24` row, and from 2 to 4 December 2026 was the network kept (the user's decision): `fly --model kept` flew it, with the planner with its direct routes for a teacher (the settings in `pupil_24_realistic_world_direct_routes.teacher.json` beside it, the same as `planner_with_direct_routes.json`) and the crews that fly as real ones do. A network with no `.teacher.json` beside it flies with the first network's teacher unless `--planner` says otherwise. `pupil_06_one_at_a_time.pt` is the network of the `practice_06` rows and `pupil_07_busy_hours_go_arounds.pt` that
 of the `practice_07` rows, and `pupil_08_practice_round_1.pt` that of the `practice_08` row (17 cues; 436,849 weights each). To fly one as in the row "a slower speed given at once"
 (the code's way of flying now; the rows above it were flown before that):
 

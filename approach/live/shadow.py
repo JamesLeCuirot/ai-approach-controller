@@ -91,11 +91,15 @@ FIRST_TEACHER = {"height_by": "time", "free_speed": "fast", "expedite": True, "s
 # the one the first trained network was taught from and flies with (a trained network flies with its own teacher
 # under it: approach.ai.pupil).
 PLANNER = {**FIRST_TEACHER, "inbound_speed": "own", "straight_reach": "wide"}
-# The trained network kept from 2 December (the user's decision): the one taught in the standard world from PLANNER,
-# the planner with the direct routes. With trying and its level holds on the 48 practice sessions it had 2 losses of
-# separation, 3 go-arounds, 1 gap inside the minimum and 16.73 minutes per arrival, against the first network's
-# 2, 6, 7 and 17.13. ``--pupil kept`` (here) and ``--model kept`` (approach.ai.pupil) fly it.
-KEPT_NETWORK = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_24_realistic_world_direct_routes.pt"
+# The trained network kept, the user's decision each time. From 4 December 2026: the first hard-hours pass, the
+# network of 2 December taught on with recordings of hours harder than any real one (a second real hour laid over
+# each). Alone on 240 practice sessions it had 209 losses of separation against that network's 300, 120 go-arounds
+# against 167 and was 0.28 minutes per arrival quicker (all beyond chance); with trying on twelve hard hours, every
+# arrival landed with 1 loss of separation against 16, 1.2 minutes per arrival quicker. From 2 to 4 December the
+# network kept was pupil_24_realistic_world_direct_routes.pt (taught in the standard world from PLANNER), which
+# stays in the repository with its results. ``--pupil kept`` (here) and ``--model kept`` (approach.ai.pupil) fly
+# the network kept.
+KEPT_NETWORK = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_32_hard_hours.pt"
 
 
 def network(pupil) -> Path | None:
