@@ -1,0 +1,164 @@
+{
+ "t0_epoch": 1796397598.0,
+ "start_utc": "2026-12-04 15:19:58",
+ "minutes": 60.0,
+ "runway": "08R",
+ "winds": "NOAA GFS 0.25 degree, run 2026-12-04 06Z + 9 h",
+ "handed_over": 22,
+ "judged": 194,
+ "counts": {
+  "landed": 22,
+  "go_arounds": 0,
+  "separation_losses": 0,
+  "losses_at_stack": 0,
+  "losses_out_of_reach": 0,
+  "wake_infringements": 0,
+  "instructions": 0,
+  "blocked": 0,
+  "decisions": 464,
+  "base_turns": 0,
+  "turns_held": 0
+ },
+ "scores": {
+  "arrivals": 22,
+  "landed": 22,
+  "separation_losses": 0,
+  "wake_violations": 0,
+  "min_spacing_nm": 3.1,
+  "mean_spacing_nm": 5.2,
+  "track_miles_per_arrival": 65.9,
+  "minutes_per_arrival": 17.2,
+  "minutes_per_arrival_all": 17.2,
+  "instructions": 540,
+  "instructions_per_arrival": 24.5,
+  "safety_blocks": 10,
+  "go_arounds": 0,
+  "stable_at_1000ft_pct": 100,
+  "left_rma": 0,
+  "minutes_outside_rma": 0.0,
+  "below_minimum_altitude": 0
+ },
+ "most_behind_clock_s": 22,
+ "planner": {
+  "height_by": "time",
+  "free_speed": "fast",
+  "expedite": true,
+  "straight_in": true,
+  "released_order": true,
+  "slow_room": true,
+  "stack_check": "holders",
+  "final_room": true,
+  "release_where": "first_near",
+  "margin_nm": 0.5,
+  "cancel_missed": true,
+  "overshoot": "rejoin",
+  "expedite_rate": "p75",
+  "downwind": "fresh",
+  "absorb_s": 20,
+  "eta": "speeds",
+  "release_share": 0.8,
+  "fill": true,
+  "release_turn": 120,
+  "inbound_speed": "own",
+  "straight_reach": "wide"
+ },
+ "simulated_crews": {
+  "descents": "by_speed",
+  "slowing": "needed"
+ },
+ "trained_network": "pupil_32_hard_hours.pt",
+ "instructions": 550,
+ "blocked_by_the_safety_check": 10,
+ "trying": {
+  "copies": 455,
+  "looks": 151,
+  "looks_with_trouble": 12,
+  "changes": 11,
+  "second_changes": 0
+ },
+ "changes_made_after_trying": [
+  {
+   "t": 1530,
+   "aircraft": "AUR606A",
+   "kind": "alt",
+   "answer": 9,
+   "gain": 2.65,
+   "held_s": 120
+  },
+  {
+   "t": 3150,
+   "aircraft": "EZY37XH",
+   "kind": "spd",
+   "answer": 6,
+   "gain": 2.51
+  },
+  {
+   "t": 3210,
+   "aircraft": "EZY15WZ",
+   "kind": "alt",
+   "answer": 3,
+   "gain": 4.99
+  },
+  {
+   "t": 3240,
+   "aircraft": "EZY15WZ",
+   "kind": "hdg",
+   "answer": 47,
+   "gain": 5.58
+  },
+  {
+   "t": 3330,
+   "aircraft": "AFR1706",
+   "kind": "spd",
+   "answer": 9,
+   "gain": 2.58
+  },
+  {
+   "t": 3390,
+   "aircraft": "EZY15WZ",
+   "kind": "spd",
+   "answer": 4,
+   "gain": 3.03
+  },
+  {
+   "t": 3420,
+   "aircraft": "EZY15WZ",
+   "kind": "alt",
+   "answer": 3,
+   "gain": 1.6
+  },
+  {
+   "t": 3540,
+   "aircraft": "EXS74CY",
+   "kind": "hdg",
+   "answer": 42,
+   "gain": 2.59
+  },
+  {
+   "t": 3570,
+   "aircraft": "NOZ1308",
+   "kind": "hdg",
+   "answer": 42,
+   "gain": 2.45
+  },
+  {
+   "t": 4140,
+   "aircraft": "NOZ1308",
+   "kind": "hdg",
+   "answer": 51,
+   "gain": 2.97
+  },
+  {
+   "t": 4230,
+   "aircraft": "NOZ1308",
+   "kind": "spd",
+   "answer": 4,
+   "gain": 3.03
+  }
+ ],
+ "idle_runway_look": true,
+ "turn_in_headings": true,
+ "close_gaps_as_trouble": true,
+ "minutes_to_go_counted": true,
+ "level_holds_tried": true
+}
