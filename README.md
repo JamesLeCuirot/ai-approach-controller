@@ -132,7 +132,7 @@ Nothing here uses a GPU: the network is small and the simulator runs on ordinary
 ./scripts/setup_machine.sh
 ```
 
-It makes the virtual environment (with the CPU build of PyTorch), installs the requirements, fetches the sector file and the winds for every hour of real traffic, and runs a quick check. Sessions are then flown in pieces side by side, one process a piece, for example the first 60 of the 240 practice sessions:
+It makes the virtual environment (with the CPU build of PyTorch), installs the requirements, fetches the sector file and the winds for every hour of real traffic (an hour or two the first time), and runs a quick check. Sessions are then flown in pieces side by side, one process a piece, for example the first 60 of the 240 practice sessions:
 
 ```bash
 .venv/bin/python -m approach.ai.pupil fly --model kept --sessions 240 --part 0 60 --out outputs/wide_0
