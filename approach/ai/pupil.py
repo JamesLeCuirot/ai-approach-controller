@@ -1022,7 +1022,8 @@ SIFT_KEEP = 6  # sift: how many of the changes that helped with the first set of
 QUICK_BEYOND_NM = 20.0  # quicker: only an aircraft this far from the runway or further is left at its speed,
 QUICK_ABOVE_KT = 20.0  # and only one being slowed to this much or more below the speed it is flying;
 QUICK_HOLD_S = 180.0  # how long its speed is then left as it is, before the pupil answers freely again;
-QUICK_MIN_GAIN = 0.02  # how much better the copies must come out (an aircraft-minute is 0.1), with no trouble in any;
+QUICK_MIN_GAIN = 0.03  # how much better the copies must come out (an aircraft-minute is 0.1), with no trouble in any;
+QUICK_HORIZON_S = 600  # how far those copies are flown: what an aircraft kept fast does to the queue comes later
 QUICK_TRIES = 2  # how many aircraft it is tried for at a look, the furthest out first,
 QUICK_EVERY_S = 120.0  # and how long before it is tried again for the same aircraft
 OWN_SPEED_ABOVE_FT = 10000.0  # quicker: above this an aircraft never told a speed keeps its own; below it, 250 kt at most
@@ -1232,8 +1233,10 @@ class Trying:
     or more below the speed it is flying (not one holding, on the final approach or going around) is tried left
     at its speed for QUICK_HOLD_S: at the speed it had been told before if that was faster, else at the ten knots
     it is flying, 250 kt at most (one never told a speed, above 10,000 ft: told none). Each is flown with every set
-    of crews, QUICK_TRIES aircraft at a look, the furthest out first. The one that comes out best is made if none
-    of its copies shows any trouble and they come out QUICK_MIN_GAIN better than leaving the pupil to it. The
+    of crews, QUICK_TRIES aircraft at a look, the furthest out first, in copies flown QUICK_HORIZON_S (twice as far
+    as a look's: what an aircraft kept fast does to the queue it joins comes later than five minutes). The one that
+    comes out best is made if none of its copies shows any trouble and they come out QUICK_MIN_GAIN better than
+    leaving the pupil to it; nothing is made where the copies with nothing changed show trouble that far ahead. The
     minutes still to fly when a copy ends are reckoned with each landing no sooner than its place behind the one
     before (minutes_to_go), so an aircraft with a queue ahead gains nothing by keeping its speed and is slowed as
     the pupil would.
@@ -1503,6 +1506,10 @@ class Trying:
         return also
 
 
+    @staticmethod
+    def _trouble(copy: dict) -> bool:
+        return bool(copy["losses"] or copy["go_arounds"] or copy["gaps"] or copy.get("late") or copy.get("left_area"))
+
     def _quicker(self, t: float, here: set, seeds: list[int], base: list[dict]) -> None:
         """The look for time (see the class), at a look whose first copy showed no trouble: an aircraft far out
         that the pupil is slowing is tried left at its speed, and is if the copies come out as safe and quicker."""
@@ -1530,18 +1537,19 @@ class Trying:
             return
         self.stats["looks_for_time"] += 1
         n = len(seeds)
-        res = self._fly([(s, None) for s in seeds[len(base):]] + [(s, c) for c in cands for s in seeds])
-        base, res = base + res[:n - len(base)], res[n - len(base):]
+        res = self._fly([(s, None) for s in seeds] + [(s, c) for c in cands for s in seeds], QUICK_HORIZON_S)
+        base, res = res[:n], res[n:]
         if any("error" in r for r in base):
             self.stats["errors"] += 1
             return
+        if any(self._trouble(r) for r in base):
+            return  # trouble further ahead than a look sees, with nothing changed: left to the looks to come
         base_score = float(np.mean([self.score(b) for b in base]))
         best, best_gain = None, None
         for k, c in enumerate(cands):
             self.quick_last[c[0]] = t
             mine = res[k * n:(k + 1) * n]
-            if any("error" in r or r["losses"] or r["go_arounds"] or r["gaps"] or r.get("late") or r.get("left_area")
-                   for r in mine):
+            if any("error" in r or self._trouble(r) for r in mine):
                 continue
             gain = float(np.mean([self.score(r) for r in mine])) - base_score
             if gain >= QUICK_MIN_GAIN and (best_gain is None or gain > best_gain):

@@ -871,11 +871,11 @@ def test_the_look_for_time_leaves_an_aircraft_at_its_speed_only_where_it_is_as_s
         return tries, forced, jobs
 
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 99.5})
-    assert [c for _, c in jobs] == [None, None, ("AAA1", 3, 0, 180.0), ("AAA1", 3, 0, 180.0)]
+    assert [c for _, c in jobs] == [None, None, None, ("AAA1", 3, 0, 180.0), ("AAA1", 3, 0, 180.0)]
     assert forced == [("AAA1", 3, 0, 780.0)] and tries.stats["changes_for_time"] == 1
     assert tries.changes == [{"t": 600, "aircraft": "AAA1", "kind": "spd", "answer": 0, "gain": 0.05, "held_s": 180,
                               "for_time": True}]
-    tries, forced, _ = flown(lambda k, change: {**quiet, "minutes_to_go": 95.0, "go_arounds": ["CCC3"] if k == 2 else []})
+    tries, forced, _ = flown(lambda k, change: {**quiet, "minutes_to_go": 95.0, "go_arounds": ["CCC3"] if k == 3 else []})
     assert not forced and tries.stats["looks_for_time"] == 1  # quicker, and a go-around with one set of crews
     tries, forced, _ = flown(lambda k, change: dict(quiet))
     assert not forced  # a queue ahead of it: nothing gained by keeping its speed
