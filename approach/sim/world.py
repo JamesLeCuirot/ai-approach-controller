@@ -414,6 +414,34 @@ class Pilot:
         return wake.approach_speed(self.actype)
 
 
+
+def _remember_last_wind(field) -> None:
+    """BlueSky asks its wind field for the wind at the aircraft three times in every update, and two of the three
+    are the question it has just asked, word for word (the same places and heights: the aircraft have not moved in
+    between). The last question and its answer are kept, and the same question again is answered from them: the
+    answers are the same to the last bit, and the look-ups, a quarter of the simulator's time, come down by about
+    two thirds. Called each time the field is built (set_wind), so nothing is remembered across fields."""
+    import numpy as np
+
+    # BlueSky keeps its wind field behind a proxy that holds the field's methods as its own attributes, and reaches
+    # the look-up through the proxy's: so the remembering look-up is put there, and on the field itself.
+    ref = vars(field).get("_refobj", field)
+    if getattr(ref, "_ask_wind", None) is None:
+        ref._ask_wind = type(ref).getdata.__get__(ref)  # BlueSky's own look-up, kept the first time round
+    last = [None, None]
+
+    def getdata(lat, lon, alt=0.0):
+        key = (np.asarray(lat, dtype=float).tobytes(), np.asarray(lon, dtype=float).tobytes(),
+               np.asarray(alt, dtype=float).tobytes())
+        if key != last[0]:
+            last[0], last[1] = key, ref._ask_wind(lat, lon, alt)
+        return tuple(np.array(v, copy=True) for v in last[1])  # (a copy: a caller may change what it is given)
+
+    ref.getdata = getdata
+    if ref is not field:
+        vars(field)["getdata"] = getdata
+
+
 class World:
     def __init__(self, airport: Airport, runway: str, seed: int = 1, pilot_delay_s: tuple[float, float] = (3.0, 6.0),
                  wind: "WindProfile | None" = None, sim_dt: float | None = None, pilots: str = "bluesky",
@@ -473,6 +501,7 @@ class World:
         self.bs.traf.wind.addpointvne(lat.ravel(), lon.ravel(), vnorth, veast, alt_m)
         if self.bs.traf.wind.fe is None:
             raise RuntimeError("BlueSky could not build the wind field from the weather grid")
+        _remember_last_wind(self.bs.traf.wind)
         self.wind = wind
 
     # ---- traffic -----------------------------------------------------------------

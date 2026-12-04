@@ -428,3 +428,35 @@ def test_known_copies_draw_a_crew_from_where_it_was_last_seen(airport):
     world.known_places = {}
     redraw_pilots(world, 3)
     assert world.pilots["FAST1"].descent_u != pytest.approx(u_seen)
+
+
+def test_the_same_wind_question_again_is_answered_from_the_last_answer_to_the_last_bit(airport):
+    """BlueSky asks for the wind at the aircraft several times an update with the same places and heights. The last
+    answer is kept and given again: the same numbers, a fresh copy each time, and a new question is asked anew."""
+    import numpy as np
+    from approach.data.gfs import GRID_DEG, WindProfile
+    from approach.sim.world import World
+
+    lats = [50.0 + GRID_DEG * k for k in range(9)]
+    lons = [-1.0 + GRID_DEG * k for k in range(9)]
+    grid = lambda value: [[value + 0.3 * i + 0.1 * j for j in range(len(lons))] for i in range(len(lats))]  # noqa: E731
+    profile = WindProfile(valid="", source="test", lats=lats, lons=lons, heights_ft=[200.0, 6000.0, 13400.0],
+                          u_kt=[grid(10.0), grid(30.0), grid(50.0)], v_kt=[grid(0.0), grid(5.0), grid(9.0)])
+    world = World(airport, "26L", wind=profile)
+    field = world.bs.traf.wind
+    asked = []
+    raw = field._ask_wind
+    field._ask_wind = lambda *a: asked.append(1) or raw(*a)
+    try:
+        world.set_wind(profile)  # (built again: the memory starts empty and asks through the counter)
+        lat, lon, alt = np.array([51.0, 51.3]), np.array([0.0, 0.2]), np.array([1500.0, 3000.0])
+        first = field.getdata(lat, lon, alt)
+        again = field.getdata(lat.copy(), lon.copy(), alt.copy())
+        assert len(asked) == 1 and all(np.array_equal(a, b) for a, b in zip(first, again))
+        assert all(np.array_equal(a, b) for a, b in zip(first, raw(lat, lon, alt)))  # as BlueSky answers it
+        again[0][:] = 99.0  # what a caller does with its answer does not reach the next one
+        assert np.array_equal(field.getdata(lat, lon, alt)[0], first[0]) and len(asked) == 1
+        moved = field.getdata(lat + 0.1, lon, alt)
+        assert len(asked) == 2 and not np.array_equal(moved[0], first[0])
+    finally:
+        field._ask_wind = raw
