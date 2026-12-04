@@ -1019,6 +1019,13 @@ IDLE_ROOM = 3  # and no more than this many on their way in (on a heading, clear
 LEVEL_HOLD_S = 120.0  # level_holds: how long a descent stopped to let another aircraft pass is held
 SECOND_TRIES = 3  # second: how many second changes are flown together with the first, the best alone first
 SIFT_KEEP = 6  # sift: how many of the changes that helped with the first set of crews are flown with the others
+QUICK_BEYOND_NM = 20.0  # quicker: only an aircraft this far from the runway or further is left at its speed,
+QUICK_ABOVE_KT = 20.0  # and only one being slowed to this much or more below the speed it is flying;
+QUICK_HOLD_S = 180.0  # how long its speed is then left as it is, before the pupil answers freely again;
+QUICK_MIN_GAIN = 0.02  # how much better the copies must come out (an aircraft-minute is 0.1), with no trouble in any;
+QUICK_TRIES = 2  # how many aircraft it is tried for at a look, the furthest out first,
+QUICK_EVERY_S = 120.0  # and how long before it is tried again for the same aircraft
+OWN_SPEED_ABOVE_FT = 10000.0  # quicker: above this an aircraft never told a speed keeps its own; below it, 250 kt at most
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
@@ -1071,11 +1078,13 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     start = {tuple(sorted((a.cs, b.cs))): math.hypot(a.x - b.x, a.y - b.y)
              for i, a in enumerate(first) for b in first[i + 1:]} if margin_nm else {}
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
-    t_end, minutes, done = env.session.t + horizon_s, 0.0, False
+    t_end, minutes, done, told_spd = env.session.t + horizon_s, 0.0, False, None
     while not done and env.session.t < t_end:
         t0 = env.session.t
         _, _, done, _, _ = env.step(keep)
         views = world.views()
+        if told_spd is None:  # the speed each aircraft has been told once the pupil has spoken (Trying's quicker)
+            told_spd = {v.cs: int(flight.done.get(v.cs)[3]) for v in views}
         if margin_nm:
             near |= _near(views, start, margin_nm)
         minutes += len(views) * (env.session.t - t0) / 60.0
@@ -1101,7 +1110,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
                 log["gaps"].append([lead.cs, behind.cs])
     log["losses"] += [list(pair) for pair in sorted(near) if list(pair) not in log["losses"]]
     return {"aircraft_minutes": minutes, "left_area": sorted(left), "late": unsettled,
-            "minutes_to_go": minutes_to_go(flight, world, env.session.t), **log}
+            "minutes_to_go": minutes_to_go(flight, world, env.session.t), "told_spd": told_spd or {}, **log}
 
 
 def minutes_to_go(flight: "Flight", world, t: float) -> float:
@@ -1214,6 +1223,21 @@ class Trying:
     so a change that does nothing for it there is seldom the one made. A change dropped after the first set is
     kept in the record with its gain over that one set.
 
+    ``quicker`` (off): a look for time, at a look whose first copy shows no trouble. Trying acts only on trouble, so
+    it never makes the pupil quicker than it was taught to be, and the pupil slows an aircraft as its teacher did:
+    in the live hour of 4 December 2026 it told 13 of 22 arrivals to fly 220 kt within six seconds of handover, at
+    about 270 kt and 40 NM out, where the real controllers left them fast until it was plain they had to wait, and
+    from 30 to 50 NM to go its aircraft were 20 kt slower than the real ones and up to 2,000 ft lower. With this on,
+    an aircraft QUICK_BEYOND_NM or more from the runway that the first copy shows being told a speed QUICK_ABOVE_KT
+    or more below the speed it is flying (not one holding, on the final approach or going around) is tried left
+    at its speed for QUICK_HOLD_S: at the speed it had been told before if that was faster, else at the ten knots
+    it is flying, 250 kt at most (one never told a speed, above 10,000 ft: told none). Each is flown with every set
+    of crews, QUICK_TRIES aircraft at a look, the furthest out first. The one that comes out best is made if none
+    of its copies shows any trouble and they come out QUICK_MIN_GAIN better than leaving the pupil to it. The
+    minutes still to fly when a copy ends are reckoned with each landing no sooner than its place behind the one
+    before (minutes_to_go), so an aircraft with a queue ahead gains nothing by keeping its speed and is slowed as
+    the pupil would.
+
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
     found by trying, where practice by whole flights (fly --explore) can only say which flight came out best."""
@@ -1223,7 +1247,7 @@ class Trying:
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
                  level_holds: bool = True, second: bool = False, record: bool = False,
-                 judge: tuple[float, float] | None = None, sift: bool = False):
+                 judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1231,7 +1255,7 @@ class Trying:
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
         self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
-        self.sift = sift
+        self.sift, self.quicker, self.quick_last = sift, quicker, {}
         # Paced by the network's judge of trouble ahead, (low, high): no look while its highest mark for an aircraft
         # is under low (but one every JUDGE_LATEST_S all the same); where a mark is high or more, a look as soon as
         # JUDGE_SOON_S after the last, with every set of crews flown to see whether there is trouble (not the first
@@ -1370,6 +1394,8 @@ class Trying:
             involved.update(b["go_arounds"])
         involved &= here
         if not involved:
+            if getattr(self, "quicker", False):
+                self._quicker(t, here, seeds, base)
             return
         self.stats["looks_with_trouble"] += 1
         if self.second and len(base) < len(seeds):  # the trouble in the other copies counts too: flown now, not with the tries
@@ -1476,6 +1502,56 @@ class Trying:
                 also = (c, gain)
         return also
 
+
+    def _quicker(self, t: float, here: set, seeds: list[int], base: list[dict]) -> None:
+        """The look for time (see the class), at a look whose first copy showed no trouble: an aircraft far out
+        that the pupil is slowing is tried left at its speed, and is if the copies come out as safe and quicker."""
+        world, flight = self.env.session.world, self.flight
+        told, cands = base[0].get("told_spd") or {}, []
+        for v in sorted(world.views(), key=lambda v: -math.hypot(v.along, v.lateral)):
+            to = told.get(v.cs, 0)
+            if (v.cs not in here or not to or v.loc or v.phase in ("established", "go_around")
+                    or getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
+                    or math.hypot(v.along, v.lateral) < QUICK_BEYOND_NM or v.cas_kt - (150 + 10 * to) < QUICK_ABOVE_KT
+                    or t - self.quick_last.get(v.cs, -1e9) < QUICK_EVERY_S
+                    or flight.forced.get(v.cs, {}).get(3, (0, -1e9))[1] > t):
+                continue
+            before = flight.done.get(v.cs)[3]
+            if before == 0 and v.alt_ft >= OWN_SPEED_ABOVE_FT:
+                keep = 0  # never told a speed, and high: left at its own
+            elif before > to:
+                keep = before  # the speed it had been told until now
+            else:
+                keep = min(N_SPD - 1, int((v.cas_kt - 145.0) // 10))  # the ten knots it is flying, 250 kt at most
+            if keep == 0 or keep > to:
+                cands.append((v.cs, 3, keep, QUICK_HOLD_S))
+        cands = cands[:QUICK_TRIES]
+        if not cands:
+            return
+        self.stats["looks_for_time"] += 1
+        n = len(seeds)
+        res = self._fly([(s, None) for s in seeds[len(base):]] + [(s, c) for c in cands for s in seeds])
+        base, res = base + res[:n - len(base)], res[n - len(base):]
+        if any("error" in r for r in base):
+            self.stats["errors"] += 1
+            return
+        base_score = float(np.mean([self.score(b) for b in base]))
+        best, best_gain = None, None
+        for k, c in enumerate(cands):
+            self.quick_last[c[0]] = t
+            mine = res[k * n:(k + 1) * n]
+            if any("error" in r or r["losses"] or r["go_arounds"] or r["gaps"] or r.get("late") or r.get("left_area")
+                   for r in mine):
+                continue
+            gain = float(np.mean([self.score(r) for r in mine])) - base_score
+            if gain >= QUICK_MIN_GAIN and (best_gain is None or gain > best_gain):
+                best, best_gain = c, gain
+        if best is None:
+            return
+        flight.force(best[0], best[1], best[2], t + best[3])
+        self.stats["changes_for_time"] += 1
+        self.changes.append({"t": round(t), "aircraft": best[0], "kind": "spd", "answer": best[2],
+                             "gain": round(best_gain, 2), "held_s": round(best[3]), "for_time": True})
 
     def _lowest_holders(self, here: set) -> list[str]:
         """The runway standing idle: the lowest holding aircraft of each stack, lowest first; none where more than
@@ -1608,7 +1684,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         world: dict | None = None, trying_to_go: bool = True,
         trying_margin_nm: float = 0.0, trying_level_holds: bool = True, looks: list | None = None,
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
-        trying_sift: bool = False) -> tuple[list[dict], dict]:
+        trying_sift: bool = False, trying_quicker: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -1638,7 +1714,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
                         level_holds=trying_level_holds, second=trying_second, record=looks is not None,
-                        judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift)
+                        judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
+                        quicker=trying_quicker)
                  if trying and model is not None else None)
         done, broken = False, BrokenOff()
         while not done:
@@ -1660,7 +1737,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                          **({"taken_off_stacks": tries.stats["idle_releases"]} if tries.idle else {}),
                          **({"looks_skipped": tries.stats["looks_skipped"], "looks_soon": tries.stats["looks_soon"]}
                             if tries.judge else {}),
-                         **({"sifted_out": tries.stats["sifted_out"]} if tries.sift else {})}
+                         **({"sifted_out": tries.stats["sifted_out"]} if tries.sift else {}),
+                         **({"looks_for_time": tries.stats["looks_for_time"],
+                             "changes_for_time": tries.stats["changes_for_time"]} if tries.quicker else {})}
                         if tries is not None else {})})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
@@ -2159,6 +2238,10 @@ def main() -> None:
     a.add_argument("--sift", action="store_true",
                    help="with --trying: try each change with the first set of crews alone, and fly the other sets "
                         "only for the six that helped most there")
+    a.add_argument("--quicker", action="store_true",
+                   help="with --trying: a look for time. Where a look shows no trouble, an aircraft far out that the "
+                        "network is slowing is tried left at its speed, and is if the copies come out as safe and "
+                        "quicker")
     a.add_argument("--second-change", action=argparse.BooleanOptionalAction, default=False,
                    help="with --trying: try changes for the aircraft in trouble in any of the copies (not only the "
                         "first), and where the change made leaves other aircraft in trouble, try a second change "
@@ -2227,7 +2310,8 @@ def main() -> None:
                             trying_to_go=args.to_go,
                             trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
                             trying_second=args.second_change, looks=looks,
-                            trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift)
+                            trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
+                            trying_quicker=args.quicker)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:

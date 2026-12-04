@@ -315,8 +315,8 @@ def _trying(standing, base, outcome):
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
     tries.turn_ins, tries.to_go, tries.margin_nm, tries.level_holds, tries.second = False, False, 0.0, False, False
     tries.stats, tries.changes, tries.record, tries.judge = P.Counter(), [], None, None
-    tries.sift = False
-    flight.judged = {}
+    tries.sift, tries.quicker, tries.quick_last = False, False, {}
+    flight.judged, flight.forced = {}, {}
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
 
@@ -844,3 +844,40 @@ def test_sifting_flies_the_other_crews_only_for_the_changes_that_helped_with_the
     assert forced == [("BBB2", 3, 5, 660.0)] and tries.changes[0]["gain"] == 5.0
     assert len(jobs) == 2 + cands + 2 and tries.stats["sifted_out"] == cands - 2
     assert sorted(c for first, c in jobs if c is not None and not first) == [("BBB2", 3, 5), ("BBB2", 3, 7)]
+
+
+def test_the_look_for_time_leaves_an_aircraft_at_its_speed_only_where_it_is_as_safe_and_quicker():
+    """No trouble ahead. AAA1, 40 NM out at 270 kt and never told a speed, is about to be slowed to 220 kt; BBB2,
+    15 NM out, is too near to be tried. Left at its speed AAA1 has fewer minutes left to fly: it is, for three
+    minutes. Where that brings a go-around with one set of crews, or gains nothing (a queue ahead of it), it is
+    not; and with the look for time off nothing more is flown than the one copy."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 100.0,
+             "told_spd": {"AAA1": 7, "BBB2": 7}}
+    standing = {"AAA1": [1, 10, 12, 0], "BBB2": [1, 20, 4, 0]}
+
+    def flown(outcome, quicker=True):
+        tries, forced = _trying(standing, quiet, None)
+        far = dict(loc=False, phase="vectoring", cas_kt=270.0, alt_ft=13000.0, lateral=0.0)
+        views = [SimpleNamespace(cs="AAA1", along=40.0, **far), SimpleNamespace(cs="BBB2", along=15.0, **far)]
+        tries.env.session.world = SimpleNamespace(views=lambda: views, pilots={})
+        tries.quicker, tries.to_go, jobs = quicker, True, []
+
+        def fly(jobs_, horizon_s=None):
+            jobs.extend(jobs_)
+            return [dict(quiet if change is None else outcome(k, change)) for k, (_, change) in enumerate(jobs_)]
+
+        tries._fly = fly
+        tries.look()
+        return tries, forced, jobs
+
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 99.5})
+    assert [c for _, c in jobs] == [None, None, ("AAA1", 3, 0, 180.0), ("AAA1", 3, 0, 180.0)]
+    assert forced == [("AAA1", 3, 0, 780.0)] and tries.stats["changes_for_time"] == 1
+    assert tries.changes == [{"t": 600, "aircraft": "AAA1", "kind": "spd", "answer": 0, "gain": 0.05, "held_s": 180,
+                              "for_time": True}]
+    tries, forced, _ = flown(lambda k, change: {**quiet, "minutes_to_go": 95.0, "go_arounds": ["CCC3"] if k == 2 else []})
+    assert not forced and tries.stats["looks_for_time"] == 1  # quicker, and a go-around with one set of crews
+    tries, forced, _ = flown(lambda k, change: dict(quiet))
+    assert not forced  # a queue ahead of it: nothing gained by keeping its speed
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 99.5}, quicker=False)
+    assert not forced and [c for _, c in jobs] == [None]
