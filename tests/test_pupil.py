@@ -1,3 +1,4 @@
+import math
 import random
 from types import SimpleNamespace
 
@@ -316,6 +317,7 @@ def _trying(standing, base, outcome):
     tries.turn_ins, tries.to_go, tries.margin_nm, tries.level_holds, tries.second = False, False, 0.0, False, False
     tries.stats, tries.changes, tries.record, tries.judge = P.Counter(), [], None, None
     tries.sift, tries.quicker, tries.quick_last = False, False, {}
+    tries.way_in, tries.way_tried = False, {}
     flight.judged, flight.forced = {}, {}
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
@@ -881,3 +883,57 @@ def test_the_look_for_time_leaves_an_aircraft_at_its_speed_only_where_it_is_as_s
     assert not forced  # a queue ahead of it: nothing gained by keeping its speed
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 99.5}, quicker=False)
     assert not forced and [c for _, c in jobs] == [None]
+
+
+def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copies_show_it_safe_and_quicker():
+    """No trouble ahead. AAA1, 38 NM south-west of 08R at 12,000 ft, is on its way to its stack. It is tried
+    straight towards the final approach line, 16 and 20 NM out, with the first set of crews, and the better of the
+    two with the second set: where both come out quicker with no trouble it is turned onto that heading, kept off
+    its stack and left at its speed. Where the second set of crews shows a go-around it is not; an aircraft whose
+    track would meet the line too steeply is not tried at all; and no aircraft is tried more than twice."""
+    ap, geo = P.airport(), P.geometry("08R")
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 100.0,
+             "told_spd": {"AAA1": 7}, "told_mode": {"AAA1": 2, "BBB2": 2}}
+    standing = {"AAA1": [2, 0, 7, 0], "BBB2": [2, 0, 6, 0]}
+
+    def view(cs, along, lateral):
+        x, y = ap.centreline_point("08R", along, lateral)
+        return SimpleNamespace(cs=cs, x=x, y=y, along=along, lateral=lateral, loc=False, phase="vectoring",
+                               cas_kt=290.0, tas_kt=340.0, gs_kt=340.0, alt_ft=12000.0, wind_e_kt=0.0, wind_n_kt=0.0)
+
+    def flown(outcome, views, looks=1):
+        tries, forced = _trying(standing, quiet, None)
+        tries.env.session.world = SimpleNamespace(views=lambda: views, pilots={}, airport=ap)
+        tries.flight.geo, tries.flight.off_stack = geo, {}
+        tries.way_in, tries.way_tried, tries.to_go, jobs = True, {}, True, []
+
+        def fly(jobs_, horizon_s=None):
+            jobs.append([(change, horizon_s) for _, change in jobs_])
+            return [dict(quiet if change is None else outcome(len(jobs), change)) for _, change in jobs_]
+
+        tries._fly = fly
+        for k in range(looks):
+            tries.env.session.t, tries.last_look = 600.0 + 150.0 * k, -1e9
+            tries.look()
+        return tries, forced, jobs
+
+    far = [view("AAA1", 32.7, 19.4)]
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 97.0 - (change[1][3] > 215.0)}, far)
+    assert [len(j) for j in jobs] == [1, 4, 1] and jobs[1][0] == (None, 900) and jobs[2][0][1] == 900
+    made = jobs[2][0][0]  # (the nearer place: its heading is held the longer, and it came out the quicker)
+    assert made == jobs[1][2][0] and [c[:2] for c in made] == [("AAA1", 4), ("AAA1", 1), ("AAA1", 3)]
+    assert forced == [(c[0], c[1], c[2], 600.0 + c[3]) for c in made] and made[2][2:] == (0, 180.0)
+    jx, jy = ap.centreline_point("08R", 16.0)
+    bearing = math.degrees(math.atan2(jx - far[0].x, jy - far[0].y)) % 360.0
+    assert abs((P.hdg_value(made[1][2], geo) - bearing + 180.0) % 360.0 - 180.0) <= 2.5
+    assert abs(made[1][3] - (math.hypot(jx - far[0].x, jy - far[0].y) - 4.0) / 340.0 * 3600.0) < 1e-6
+    assert made[0][3] == made[1][3] + 300.0 and tries.stats["ways_in_made"] == 1
+    assert tries.changes[0]["kind"] == "straight in" and tries.changes[0]["join_nm"] == 16.0
+    assert abs(tries.changes[0]["gain"] - 0.4) < 1e-9
+    tries, forced, _ = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0, "go_arounds": ["AAA1"] if k == 3 else []}, far)
+    assert not forced and tries.stats["looks_for_a_way_in"] == 1  # quicker, and a go-around with the other crews
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0}, [view("BBB2", 19.9, 16.5)])
+    assert not forced and [len(j) for j in jobs] == [1]  # its track would meet the line at more than 60 degrees
+    tries, forced, jobs = flown(lambda k, change: dict(quiet), far, looks=4)
+    assert not forced and tries.stats["looks_for_a_way_in"] == 2  # nothing gained: tried twice, and no more
+

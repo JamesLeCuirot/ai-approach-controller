@@ -1027,6 +1027,15 @@ QUICK_HORIZON_S = 600  # how far those copies are flown: what an aircraft kept f
 QUICK_TRIES = 2  # how many aircraft it is tried for at a look, the furthest out first,
 QUICK_EVERY_S = 120.0  # and how long before it is tried again for the same aircraft
 OWN_SPEED_ABOVE_FT = 10000.0  # quicker: above this an aircraft never told a speed keeps its own; below it, 250 kt at most
+WAY_ALONG_NM, WAY_BEYOND_NM = 15.0, 25.0  # way_in: only an aircraft this far out on the approach side, and this far off,
+WAY_JOIN_NM = (12.0, 16.0)  # is tried straight towards the final approach line, to meet it between these miles out
+WAY_MEET_DEG, WAY_MOST_DEG = 50.0, 60.0  # (at about this angle where it can; never at more than this),
+WAY_FURTHER_NM = 4.0  # and towards a second place this much further out;
+WAY_SHORT_NM = 4.0  # its heading is held until it is this far short of the line, on its speed over the ground now,
+WAY_OFF_STACK_S = 300.0  # it is kept off its stack this much longer, and its speed is left as it is for QUICK_HOLD_S;
+WAY_HORIZON_S = 900  # the copies are flown until it should have landed;
+WAY_MIN_GAIN = 0.1  # it is brought in so if they come out this much better (an aircraft-minute is 0.1), no trouble in any;
+WAY_TRIES, WAY_EVERY_S = 2, 120.0  # tried at most this often for an aircraft, this long apart
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
@@ -1079,13 +1088,14 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     start = {tuple(sorted((a.cs, b.cs))): math.hypot(a.x - b.x, a.y - b.y)
              for i, a in enumerate(first) for b in first[i + 1:]} if margin_nm else {}
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
-    t_end, minutes, done, told_spd = env.session.t + horizon_s, 0.0, False, None
+    t_end, minutes, done, told_spd, told_mode = env.session.t + horizon_s, 0.0, False, None, None
     while not done and env.session.t < t_end:
         t0 = env.session.t
         _, _, done, _, _ = env.step(keep)
         views = world.views()
         if told_spd is None:  # the speed each aircraft has been told once the pupil has spoken (Trying's quicker)
             told_spd = {v.cs: int(flight.done.get(v.cs)[3]) for v in views}
+            told_mode = {v.cs: int(flight.done.get(v.cs)[0]) for v in views}  # (and what it is to be doing: way_in)
         if margin_nm:
             near |= _near(views, start, margin_nm)
         minutes += len(views) * (env.session.t - t0) / 60.0
@@ -1111,7 +1121,8 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
                 log["gaps"].append([lead.cs, behind.cs])
     log["losses"] += [list(pair) for pair in sorted(near) if list(pair) not in log["losses"]]
     return {"aircraft_minutes": minutes, "left_area": sorted(left), "late": unsettled,
-            "minutes_to_go": minutes_to_go(flight, world, env.session.t), "told_spd": told_spd or {}, **log}
+            "minutes_to_go": minutes_to_go(flight, world, env.session.t), "told_spd": told_spd or {},
+            "told_mode": told_mode or {}, **log}
 
 
 def minutes_to_go(flight: "Flight", world, t: float) -> float:
@@ -1241,6 +1252,23 @@ class Trying:
     before (minutes_to_go), so an aircraft with a queue ahead gains nothing by keeping its speed and is slowed as
     the pupil would.
 
+    ``way_in`` (off): a look for a way straight in, at a look whose first copy shows no trouble. The pupil sends an
+    arrival to its stack and round as its teacher does, where real controllers bring many straight towards the
+    final approach: in the live hour of 4 December 2026 the ten arrivals from the south-west, landing on 08R, flew
+    62 NM on average against the real ones' 53, and of two from the north-west one flew 72 NM against 43. The
+    teacher has such a route and refuses it wherever its sums say the aircraft cannot get down in the miles it
+    has; real crews often do, and a copy can show whether this one will. With this on, an aircraft the first copy
+    shows on its way to a stack, WAY_ALONG_NM or more out on the approach side and WAY_BEYOND_NM or more from the
+    runway, is tried on a heading (in the wind it is in) straight to a place on the final approach line
+    WAY_JOIN_NM out, and to one WAY_FURTHER_NM further, where its track meets the line at no more than WAY_MOST_DEG.
+    The heading is held until it is WAY_SHORT_NM short of the line; it is kept off its stack WAY_OFF_STACK_S
+    longer (the pupil turns it onto the line and clears it for the approach itself, as it has learnt to from its
+    teacher's direct routes); and its speed is left as it is for QUICK_HOLD_S, since a crew comes down faster the
+    faster it flies. The copies are flown WAY_HORIZON_S, until it should have landed: first with one set of
+    crews, then the best with the other. It is brought in so if none of those copies shows any trouble and they
+    come out WAY_MIN_GAIN better than leaving the pupil to it. Tried when the aircraft is first seen and once
+    more two minutes on, when more of its crew has been seen.
+
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
     found by trying, where practice by whole flights (fly --explore) can only say which flight came out best."""
@@ -1250,7 +1278,8 @@ class Trying:
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
                  level_holds: bool = True, second: bool = False, record: bool = False,
-                 judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False):
+                 judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
+                 way_in: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1259,6 +1288,7 @@ class Trying:
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
         self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
         self.sift, self.quicker, self.quick_last = sift, quicker, {}
+        self.way_in, self.way_tried = way_in, {}  # (way_tried: cs -> [how often, when last])
         # Paced by the network's judge of trouble ahead, (low, high): no look while its highest mark for an aircraft
         # is under low (but one every JUDGE_LATEST_S all the same); where a mark is high or more, a look as soon as
         # JUDGE_SOON_S after the last, with every set of crews flown to see whether there is trouble (not the first
@@ -1397,6 +1427,8 @@ class Trying:
             involved.update(b["go_arounds"])
         involved &= here
         if not involved:
+            if getattr(self, "way_in", False) and self._way_in(t, here, seeds, base):
+                return
             if getattr(self, "quicker", False):
                 self._quicker(t, here, seeds, base)
             return
@@ -1505,6 +1537,77 @@ class Trying:
                 also = (c, gain)
         return also
 
+
+    def _heading_to(self, v, join_nm: float) -> tuple[float, float, float]:
+        """way_in: the heading (true) that tracks from the aircraft straight to the place ``join_nm`` out on the
+        final approach line, in the wind the aircraft is in; the miles to it; the angle its track meets the line at."""
+        ap = self.env.session.world.airport
+        jx, jy = ap.centreline_point(self.flight.geo["runway"], join_nm)
+        dx, dy = jx - v.x, jy - v.y
+        track = math.atan2(dx, dy)
+        across = v.wind_e_kt * math.cos(track) - v.wind_n_kt * math.sin(track)  # the wind from its left, kt
+        drift = math.asin(max(-0.5, min(0.5, across / max(v.tas_kt, 150.0))))
+        return (math.degrees(track - drift) % 360.0, math.hypot(dx, dy),
+                math.degrees(math.atan2(abs(v.lateral), v.along - join_nm)))
+
+    def _way_in(self, t: float, here: set, seeds: list[int], base: list[dict]) -> bool:
+        """The look for a way straight in (see the class), at a look whose first copy showed no trouble: whether
+        an aircraft was brought straight towards the final approach."""
+        world, flight = self.env.session.world, self.flight
+        to_do = base[0].get("told_mode") or {}
+        for v in sorted(world.views(), key=lambda v: -math.hypot(v.along, v.lateral)):
+            often, last = self.way_tried.get(v.cs, (0, -1e9))
+            if (v.cs not in here or to_do.get(v.cs) not in (2, 3) or v.loc or v.phase != "vectoring"
+                    or getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
+                    or v.along < WAY_ALONG_NM or math.hypot(v.along, v.lateral) < WAY_BEYOND_NM
+                    or often >= WAY_TRIES or t - last < WAY_EVERY_S or t < flight.off_stack.get(v.cs, -1e9)):
+                continue
+            near = min(max(v.along - abs(v.lateral) / math.tan(math.radians(WAY_MEET_DEG)), WAY_JOIN_NM[0]), WAY_JOIN_NM[1])
+            before = flight.done.get(v.cs)[3]
+            keep = (0 if before == 0 and v.alt_ft >= OWN_SPEED_ABOVE_FT
+                    else max(before, min(N_SPD - 1, int((v.cas_kt - 145.0) // 10))))
+            cands, joins = [], []
+            for join in (near, near + WAY_FURTHER_NM):
+                if v.along - join < 3.0:
+                    continue
+                heading, miles, meets = self._heading_to(v, join)
+                if meets > WAY_MOST_DEG:
+                    continue
+                hold = max(60.0, (miles - WAY_SHORT_NM) / max(v.gs_kt, 150.0) * 3600.0)
+                cands.append([(v.cs, 4, 1, hold + WAY_OFF_STACK_S), (v.cs, 1, hdg_class(heading, flight.geo), hold),
+                              (v.cs, 3, keep, QUICK_HOLD_S)])
+                joins.append(join)
+            if not cands:
+                continue
+            self.way_tried[v.cs] = (often + 1, t)
+            self.stats["looks_for_a_way_in"] += 1
+            n = len(seeds)
+            res = self._fly([(s, None) for s in seeds] + [(seeds[0], c) for c in cands], WAY_HORIZON_S)
+            base, first = res[:n], res[n:]
+            if any("error" in r for r in base):
+                self.stats["errors"] += 1
+                return False
+            if any(self._trouble(r) for r in base):
+                return False  # trouble that far ahead with nothing changed: left to the looks to come
+            one = [None if "error" in r or self._trouble(r) else self.score(r) - self.score(base[0]) for r in first]
+            best = max((k for k, g in enumerate(one) if g is not None and g > 0), key=lambda k: one[k], default=None)
+            if best is None:
+                return False
+            rest = self._fly([(s, cands[best]) for s in seeds[1:]], WAY_HORIZON_S)  # the best, with the other crews
+            if any("error" in r or self._trouble(r) for r in rest):
+                return False
+            gain = (float(np.mean([self.score(r) for r in [first[best]] + rest]))
+                    - float(np.mean([self.score(b) for b in base])))
+            if gain < WAY_MIN_GAIN:
+                return False
+            for c in cands[best]:
+                flight.force(c[0], c[1], c[2], t + c[3])
+            self.stats["ways_in_made"] += 1
+            self.changes.append({"t": round(t), "aircraft": v.cs, "kind": "straight in", "answer": cands[best][1][2],
+                                 "join_nm": round(joins[best], 1), "gain": round(gain, 2),
+                                 "held_s": round(cands[best][1][3])})
+            return True
+        return False
 
     @staticmethod
     def _trouble(copy: dict) -> bool:
@@ -1692,7 +1795,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         world: dict | None = None, trying_to_go: bool = True,
         trying_margin_nm: float = 0.0, trying_level_holds: bool = True, looks: list | None = None,
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
-        trying_sift: bool = False, trying_quicker: bool = False) -> tuple[list[dict], dict]:
+        trying_sift: bool = False, trying_quicker: bool = False,
+        trying_way_in: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -1723,7 +1827,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
                         level_holds=trying_level_holds, second=trying_second, record=looks is not None,
                         judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
-                        quicker=trying_quicker)
+                        quicker=trying_quicker, way_in=trying_way_in)
                  if trying and model is not None else None)
         done, broken = False, BrokenOff()
         while not done:
@@ -1747,7 +1851,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             if tries.judge else {}),
                          **({"sifted_out": tries.stats["sifted_out"]} if tries.sift else {}),
                          **({"looks_for_time": tries.stats["looks_for_time"],
-                             "changes_for_time": tries.stats["changes_for_time"]} if tries.quicker else {})}
+                             "changes_for_time": tries.stats["changes_for_time"]} if tries.quicker else {}),
+                         **({"looks_for_a_way_in": tries.stats["looks_for_a_way_in"],
+                             "ways_in_made": tries.stats["ways_in_made"]} if tries.way_in else {})}
                         if tries is not None else {})})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
@@ -2246,6 +2352,10 @@ def main() -> None:
     a.add_argument("--sift", action="store_true",
                    help="with --trying: try each change with the first set of crews alone, and fly the other sets "
                         "only for the six that helped most there")
+    a.add_argument("--way-in", action="store_true",
+                   help="with --trying: a look for a way straight in. Where a look shows no trouble, an arrival on "
+                        "its way to a stack from the approach side is tried straight towards the final approach, "
+                        "and is brought in so if the copies come out as safe and quicker")
     a.add_argument("--quicker", action="store_true",
                    help="with --trying: a look for time. Where a look shows no trouble, an aircraft far out that the "
                         "network is slowing is tried left at its speed, and is if the copies come out as safe and "
@@ -2319,7 +2429,7 @@ def main() -> None:
                             trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
-                            trying_quicker=args.quicker)
+                            trying_quicker=args.quicker, trying_way_in=args.way_in)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:
