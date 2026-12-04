@@ -1258,8 +1258,9 @@ class Trying:
     62 NM on average against the real ones' 53, and of two from the north-west one flew 72 NM against 43. The
     teacher has such a route and refuses it wherever its sums say the aircraft cannot get down in the miles it
     has; real crews often do, and a copy can show whether this one will. With this on, an aircraft the first copy
-    shows on its way to a stack, WAY_ALONG_NM or more out on the approach side and WAY_BEYOND_NM or more from the
-    runway, is tried on a heading (in the wind it is in) straight to a place on the final approach line
+    shows on its way to a stack (or told nothing yet about where to go: the pupil leaves some arrivals as they
+    were handed over for their first minutes), WAY_ALONG_NM or more out on the approach side and WAY_BEYOND_NM or
+    more from the runway, is tried on a heading (in the wind it is in) straight to a place on the final approach line
     WAY_JOIN_NM out, and to one WAY_FURTHER_NM further, where its track meets the line at no more than WAY_MOST_DEG.
     The heading is held until it is WAY_SHORT_NM short of the line; it is kept off its stack WAY_OFF_STACK_S
     longer (the pupil turns it onto the line and clears it for the approach itself, as it has learnt to from its
@@ -1560,7 +1561,7 @@ class Trying:
         to_do = base[0].get("told_mode") or {}
         for v in sorted(world.views(), key=lambda v: -math.hypot(v.along, v.lateral)):
             often, last = self.way_tried.get(v.cs, (0, -1e9))
-            if (v.cs not in here or to_do.get(v.cs) not in (2, 3) or v.loc or v.phase != "vectoring"
+            if (v.cs not in here or to_do.get(v.cs) not in (0, 2, 3) or v.loc or v.phase != "vectoring"
                     or getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
                     or v.along < WAY_ALONG_NM or math.hypot(v.along, v.lateral) < WAY_BEYOND_NM
                     or often >= WAY_TRIES or t - last < WAY_EVERY_S or t < flight.off_stack.get(v.cs, -1e9)):

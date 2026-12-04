@@ -940,6 +940,11 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
                                                for _, c in jobs]
     tries.look()
     assert len(forced) == 3 and tries.stats["ways_in_made"] == 1  # no more trouble than there was: brought in
+    for mode, tried in ((0, 1), (1, 0), (6, 0)):  # told nothing yet: tried too; on a heading or cleared: left alone
+        quiet["told_mode"] = {"AAA1": mode}
+        tries, forced, _ = flown(lambda k, change: dict(quiet), far)
+        assert tries.stats["looks_for_a_way_in"] == tried
+    quiet["told_mode"] = {"AAA1": 2, "BBB2": 2}
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0}, [view("BBB2", 19.9, 16.5)])
     assert not forced and [len(j) for j in jobs] == [1]  # its track would meet the line at more than 60 degrees
     tries, forced, jobs = flown(lambda k, change: dict(quiet), far, looks=4)
