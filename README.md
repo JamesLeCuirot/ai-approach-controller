@@ -87,7 +87,7 @@ Real Gatwick arrivals are replayed from ADS-B data until each is within 40 NM of
 | `data/real/` | Every real Gatwick arrival on the chosen days, the other traffic near Gatwick, and the real controllers' scores, from adsb.lol (ODbL) |
 | `approach/live/` | Shadow mode: a live ADS-B feed (adsb.lol or adsb.fi), picking out Gatwick arrivals as they come, and the AI flying them in real time |
 | `approach/radar/` | The radar screen and session replays |
-| `scripts/` | Helper scripts, such as fetching the sector file |
+| `scripts/` | Helper scripts, such as fetching the sector file and setting up a fresh machine |
 | `docs/` | Plan and specs |
 | `tests/` | Tests |
 
@@ -122,6 +122,22 @@ pytest
 ```
 
 The fetch script downloads the Gatwick and navaid data from VATSIM UK's sector file into `data/external/`.
+
+### Running on a bigger machine
+
+Nothing here uses a GPU: the network is small and the simulator runs on ordinary processor cores. Every run is made of independent sessions, and each look ahead of independent copies, so the pace follows the number of cores (about 2 GB of memory a core is plenty). On a fresh Linux machine, after cloning:
+
+```bash
+./scripts/setup_machine.sh
+```
+
+It makes the virtual environment (with the CPU build of PyTorch), installs the requirements, fetches the sector file and the winds for every hour of real traffic, and runs a quick check. Sessions are then flown in pieces side by side, one process a piece, for example the first 60 of the 240 practice sessions:
+
+```bash
+.venv/bin/python -m approach.ai.pupil fly --model kept --sessions 240 --part 0 60 --out outputs/wide_0
+```
+
+`--part FROM TO` flies only those sessions, with the same crews as when all are flown, so pieces can run at once and a piece cut short can be flown again; `--trying N` flies the look-ahead's copies N at a time.
 
 ### Run a scenario
 
