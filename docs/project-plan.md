@@ -2198,6 +2198,19 @@ The user asked whether other kinds of machine learning (random forests and the l
 
 Neither is worth building in. Two different kinds of model, taught the same thing from the same picture, come out the same: what limits the judge and the choice of what to try is what the picture holds about the next five minutes, not the kind of model reading it. That is the case for spending effort on the looking ahead itself: more computing, and a simulator that flies many copies at once. The user is looking into both. One saving found on the way needs no model: at a look with trouble every candidate is flown with both sets of crews, and most candidates could be judged, and dropped, on the first.
 
+### Sifting the changes tried (4 December)
+
+At a look with trouble, trying flies each of about 17 changes with both sets of crews, and on hard hours that is nine tenths of the copies flown. Trouble is found in the first copy, so a change that does nothing for it with the first set of crews is seldom the one made. With sifting (`fly --sift`, `Trying(sift=True)`), each change is flown with the first set alone, and the second set is flown only for the six that helped most there; the change made is still the best over both sets, by the gain a change needs. Measured with the network kept, trying as it stands, beside the same flights without it ([`runs/pupil`](../runs/pupil/README.md)):
+
+| The network kept, trying | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival | Copies flown |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12 hard hours (402 arrivals), as it stands | 402 | 1 | 3 | 10 | 20.25 | 16,064 |
+| 12 hard hours, sifted | 402 | 1 | 2 | 9 | 20.20 | 11,120 |
+| 48 practice sessions (753 arrivals), as it stands | 753 | 0 | 7 | 3 | 16.71 | 13,437 |
+| 48 practice sessions, sifted | 753 | 0 | 8 | 3 | 16.76 | 11,328 |
+
+Over the two sets together it is level: the same losses of separation and go-arounds, one gap inside the minimum fewer, the same minutes, for 31% fewer copies on hard hours and 16% fewer on the practice sessions. On the practice sessions alone it flew 45 of the 48 exactly as before, and the busiest (28 arrivals) came out with a go-around and 1.2 minutes per arrival slower; within chance, but not "no worse elsewhere" on that set, and the saving is in computing, not in how the aircraft are flown. So it stays off. It is the first thing to switch on where copies are what limits a flight: with a look that flies more of them (the look for time below), or on a machine where fewer copies means a look more often.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):

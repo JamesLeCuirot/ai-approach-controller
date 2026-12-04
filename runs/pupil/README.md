@@ -54,6 +54,7 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 | `practice_38_third_hard_hours_pass.csv` | A third pass, its hard hours drawn from the 30 days added on 3 December too (not kept in the repository), flown alone: no gain on the second (42 losses of separation, 16 go-arounds) | 753 | 42 | 16 | 16.97 |
 | `practice_39_judge_network_trying.csv` | The network with the judge of trouble ahead (`pupil_39`) trying before it speaks, a look every 30 s as ever: 1 loss of separation, 6 go-arounds, 4 gaps inside the minimum; 14,451 copies flown | 753 | 1 | 6 | 16.82 |
 | `practice_40_judge_network_trying_paced_by_its_judge.csv` | The same flights with trying paced by the judge (`--judge 0.022 0.15`: no look while it marks no aircraft, a look as soon as 10 s after the last where it marks one): no loss of separation, 5 go-arounds, 1 gap inside the minimum, all within chance of `practice_39`; 21,239 copies flown, 47% more | 753 | 0 | 5 | 16.76 |
+| `practice_42_network_kept_trying_with_sifting.csv` | The network kept from 4 December (`pupil_32`) trying before it speaks with sifting (`--sift`: each change tried with the first set of crews alone, the other set flown only for the six that helped most there), like for like with `practice_33`: the same in 45 of the 48 sessions; one go-around more and 1.2 minutes per arrival slower in the busiest (28 arrivals); 11,328 copies flown against 13,437 | 753 | 0 | 8 | 16.76 |
 | `practice_06_and_07_together.csv` | The pupils of rows 06 and 07 answering together (each answer the average of theirs) | 737 | 86 | 41 | 18.22 |
 
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
@@ -83,6 +84,7 @@ The first pass against the network kept: 91 fewer losses of separation (36 to 15
 | The first hard-hours pass (`pupil_32`), a look every 30 s | `hard_hours_12_first_hard_hours_pass_trying.csv` | 402 | 1 | 3 | 10 | 20.25 | 16,064 |
 | The judge network (`pupil_39`), a look every 30 s | `hard_hours_12_judge_network_trying.csv` | 395 | 0 | 1 | 11 | 20.70 | 17,678 |
 | The judge network, paced by its judge (`--judge 0.022 0.15`) | `hard_hours_12_judge_network_trying_paced_by_its_judge.csv` | 402 | 6 | 1 | 2 | 21.01 | 43,652 |
+| The first hard-hours pass, sifted (`--sift`, 4 December) | `hard_hours_12_network_kept_trying_with_sifting.csv` | 402 | 1 | 2 | 9 | 20.20 | 11,120 |
 
 The first hard-hours pass against the network kept: 15 losses of separation fewer (none to 34) and 1.2 minutes per arrival quicker (0.3 to 2.0, beyond chance), every arrival landed. The judge network against the network kept: 16 losses of separation fewer (1 to 35), beyond chance; one hour of 37 arrivals where it landed 30. The two are within chance of each other. Paced by its judge: 9 close gaps fewer (4 to 14), beyond chance, and 6 losses of separation more (none to 17), five of them in that one hour, for two and a half times the copies: the pacing stays off.
 
