@@ -10,6 +10,7 @@ gymnasium>=0.29
 
 # Data handling
 numpy>=1.24
+numba>=0.61  # optional: compiles the safety check's prediction (flights with look-ahead copies take about half the time)
 pandas>=2.0
 pygrib>=2.1  # reads NOAA's GFS weather files
 

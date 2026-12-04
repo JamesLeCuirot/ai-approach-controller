@@ -2224,6 +2224,27 @@ A first version flew those copies for five minutes, as a look's are. On six prac
 
 0.19 minutes per arrival quicker (0.08 to 0.31, beyond chance), quicker in 27 sessions, slower in 6 and the same in 15, on both runways (26L 16.12 against 16.33, 08R 17.76 against 17.90). It made 136 changes for time in 624 looks for time. A go-around fewer and a gap inside the minimum more, both within chance: the go-arounds of two sessions are gone, and one session has a go-around and a close gap it did not have and another a close gap. It is the first change here that makes the network quicker in the hours where it was slower than the real controllers, and it does a quarter of what those hours need (0.8 minutes per arrival). By the standing rule it is not "no worse elsewhere", one close gap being more, so it is put to the user, not switched on. Being flown before that: the twelve hard hours with it (heavy traffic, where an aircraft kept fast has most to run into), and the 48 practice sessions with it and sifting together (sifting takes back most of the copies it adds).
 
+### Where a look-ahead copy's time goes, and the safety check's prediction compiled (4 December)
+
+The user asked what would make the simulation faster. Measured on a copy of five minutes with 11 aircraft, in the busiest practice session (processor time, by where it is spent):
+
+| A look-ahead copy of 300 s | Before | With the prediction compiled |
+| --- | --- | --- |
+| The whole copy | 3.25 s | 1.76 s |
+| The safety check (of which its prediction of how each crew will respond) | 44% (41%) | 5% (1%) |
+| The simulator, BlueSky, stepping | 20% | 35% |
+| The network deciding (of which its own sums) | 19% (8%) | 30% (13%) |
+| The simulated pilots | 10% | 18% |
+| The picture every controller sees, made again | 9% | 14% |
+| The teacher's marks, which a copy does not need | 6% | 11% |
+| The wind looked up | 6% | 10% |
+
+So the simulator itself is a fifth of a copy, not the half it is of a flight with no copies (a copy steps it once a second, the flight twice). A step of BlueSky costs nearly the same for 10 aircraft or 110 (0.7 ms; 1.3 ms for 410; 1.7 ms for 810), so many copies flown as one simulator would make that fifth nearly free; but everything around it (the pilots, the safety check, the controller) is written for one world, and rewriting it for many would be weeks of work on the part that has to be right, for a fifth. Not done.
+
+The time was in the safety check. For every instruction it reviews it predicts the next two minutes twice, with and without the instruction: 48 short steps over the dozen aircraft in view, about 80 predictions in a copy. Written in numpy that is some 3,000 calls on arrays of a dozen numbers, nearly all of it overhead. It is now written out one aircraft and one step at a time and compiled (`approach/response_fast.py`, with numba, which was already installed here; without it the numpy version runs as before): 0.12 ms a prediction against 7.8 ms, 64 times quicker. The two agree to the last few bits: over 16,107 predictions on the traffic of three practice sessions (as it is and with a heading, a level, a speed or an expedite for one aircraft; the typical pilot and 16 drawn ones with wind and speed errors; descent rates by height and by airspeed) the largest difference was 4 millionths of a millionth of a foot. Four practice sessions flown with it by the network kept, trying, came out the same as before in every column, in 115, 165, 249 and 117 seconds against 194, 250, 470 and 202. A copy takes a little over half the processor time it did, and finds the same trouble.
+
+What is left in a copy has no one large piece. The next two cheap ones are the teacher's marks, which a copy computes and throws away, and the picture of the traffic, made three and a half times a second where once would do. Beyond those it is the simulator and the network, and the way to more is more processors: every flight and every copy is its own process, so a machine with 32 cores would fly these measures about eight times as fast as this one with 4.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):

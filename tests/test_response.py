@@ -507,3 +507,54 @@ def test_safety_check_with_the_model_keeps_holders_in_a_stack_apart_by_height(ai
     assert not check.review(Instruction("HIGH", "altitude", 7000), views)[0]
     assert check.review(Instruction("HIGH", "altitude", 8000), views)[0]  # 1,000 ft above LOW
     assert check.review(Instruction("FAR", "altitude", 7000), views)[0]
+
+
+def test_the_compiled_prediction_is_the_numpy_one_to_the_last_few_bits(airport):
+    """approach.response_fast: the same arithmetic one aircraft and one step at a time, compiled where numba is
+    installed. Forty traffic pictures made up at random (aircraft turning, climbing and descending, slowing,
+    holding, cleared for the approach and on it, told to expedite), each predicted as it is and with one new
+    instruction of each kind, by the typical pilot and by drawn ones, with descent rates by height alone and by
+    airspeed too: no number of either differs by more than a millionth of a foot."""
+    import random
+
+    from approach import response as R
+
+    if R._fast.kernel is None:
+        pytest.skip("numba is not installed: the numpy prediction is the one that runs")
+    rng, worst = random.Random(11), 0.0
+    for case in range(40):
+        runway = "26L" if case % 2 else "08R"
+        models = (R.ResponseModel(airport, runway, descents="by_speed"), R.ResponseModel(airport, runway))
+        n = rng.randint(1, 14)
+        tx, ty = airport.xy(airport.runways[runway].threshold)
+        course = airport.runways[runway].course_true
+        col = lambda f: np.array([f() for _ in range(n)])  # noqa: E731
+        alt = col(lambda: rng.uniform(1500, 15000))
+        cas = col(lambda: rng.uniform(140, 300))
+        on_final = col(lambda: rng.random() < 0.25)
+        along = col(lambda: rng.uniform(2, 30))
+        c = math.radians(course + 180.0)
+        x = np.where(on_final, tx + along * math.sin(c), col(lambda: rng.uniform(-40, 40)))
+        y = np.where(on_final, ty + along * math.cos(c), col(lambda: rng.uniform(-40, 40)))
+        hdg = np.where(on_final, course, col(lambda: rng.uniform(0, 360)))
+        cleared = on_final | col(lambda: rng.random() < 0.2)
+        state = R.State(
+            x=x, y=y, alt=alt, cas=cas, tas=R.tas_from_cas(cas, alt) * col(lambda: rng.uniform(0.97, 1.03)), hdg=hdg,
+            wind_e=col(lambda: rng.uniform(-40, 40)), wind_n=col(lambda: rng.uniform(-40, 40)),
+            target_hdg=np.where(rng.random() < 0.5, hdg, col(lambda: rng.uniform(0, 360))),
+            target_alt=np.where(on_final, 3000.0, col(lambda: float(rng.choice([2000, 3000, 5000, 8000, 12000])))),
+            target_spd=col(lambda: float(rng.choice([160, 180, 220, 250]))), approach_kt=col(lambda: rng.uniform(125, 150)),
+            cleared=cleared, loc=on_final & col(lambda: rng.random() < 0.7), gs=on_final & col(lambda: rng.random() < 0.3),
+            holding=~cleared & col(lambda: rng.random() < 0.15),
+            expedite=None if case % 5 == 0 else col(lambda: rng.random() < 0.2))
+        typical = R.median_pilot(airport.icao)
+        drawn = R.draw_pilots(9, airport.icao, random.Random(case), wind_sd_kt=4.0 * (case % 3), speed_sd_kt=3.0 * (case % 2))
+        i = rng.randrange(n)
+        for new in (None, (i, "heading", rng.uniform(0, 360)), (i, "altitude", 4000.0), (i, "speed", 180.0), (i, "expedite", 0.0)):
+            for model in models:
+                for pilots in (typical, drawn):
+                    a, b = model._predict_numpy(state, pilots, new), model._predict_compiled(state, pilots, new)
+                    assert a.shape == b.shape == (len(pilots), n, model.steps, 3)
+                    worst = max(worst, float(np.abs(a - b).max()))
+    assert worst < 1e-6
+    assert np.array_equal(models[0].predict(state, typical), models[0]._predict_compiled(state, typical))

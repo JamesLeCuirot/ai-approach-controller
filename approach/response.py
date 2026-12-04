@@ -28,6 +28,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from approach import response_fast as _fast
 from approach import wake
 from approach.airports.model import Airport
 from approach.data.response import G_KT_DEG, tas_from_cas
@@ -241,7 +242,42 @@ class ResponseModel:
         """Positions every out_step_s over the horizon: an array (draws, aircraft, steps, 3) of x, y (NM) and
         altitude (ft). ``new`` is an instruction just given, (aircraft index, "heading" | "altitude" | "speed",
         value), or (aircraft index, "expedite", 0): each draw's pilot acts on it after its own delay; until then the
-        aircraft flies its clearance."""
+        aircraft flies its clearance. Compiled where numba is installed (approach.response_fast: the same
+        arithmetic, some forty times quicker for the dozen aircraft the safety check asks about); else in numpy."""
+        if _fast.kernel is not None:
+            return self._predict_compiled(s, pilots, new)
+        return self._predict_numpy(s, pilots, new)
+
+    def _predict_compiled(self, s: State, pilots: Pilots, new: tuple[int, str, float] | None = None) -> np.ndarray:
+        D, M, f = len(pilots), len(s), _fast.arrays
+        flag = lambda a: np.ascontiguousarray(np.asarray(a, dtype=float) > 0.5)  # noqa: E731
+        per_draw = lambda a: np.zeros(D) if a is None else f(a)  # noqa: E731
+        by_height = pilots.descent_profile is not None and len(pilots.descent_mids) > 1
+        profile = f(pilots.descent_profile) if by_height else np.zeros((D, 1))
+        fast = f(pilots.expedite_profile) if by_height and pilots.expedite_profile is not None else profile
+        bands = descent_by_speed(self.airport.icao) if self.descents == "by_speed" else []
+        tas_k = np.asarray(s.tas) / np.maximum(tas_from_cas(np.asarray(s.cas), np.asarray(s.alt)), 1.0)
+        bank = f(pilots.bank_deg)
+        i, kind, value = (-1, 0, 0.0) if new is None else (int(new[0]), _fast.KINDS[new[1]], float(new[2]))
+        out = np.empty((D, M, self.steps, 3))
+        _fast.kernel(
+            f(s.x), f(s.y), f(s.alt), f(s.cas), f(s.hdg), f(s.target_hdg), f(s.target_alt), f(s.target_spd),
+            flag(s.loc), flag(s.gs), flag(s.cleared), flag(s.holding),
+            flag(s.expedite if s.expedite is not None else np.zeros(M)), f(s.wind_e), f(s.wind_n),
+            f(s.approach_kt), f(tas_k),
+            f(pilots.delay_s), per_draw(pilots.speed_err), per_draw(pilots.wind_e_err), per_draw(pilots.wind_n_err),
+            bank, np.tan(np.radians(bank)), f(pilots.descent_fpm) / 60.0, f(pilots.decel_kt_s),
+            f(pilots.decel_desc_kt_s), f(pilots.accel_kt_s),
+            bool(by_height), f(pilots.descent_mids) if by_height else np.zeros(1), profile, fast,
+            self.descents == "by_speed", f([list(b) for b in bands]) if bands else np.zeros((0, 3)),
+            float(SPEED_FACTOR_BOUNDS[0]), float(SPEED_FACTOR_BOUNDS[1]), i, kind, value,
+            float(self.tx), float(self.ty), float(self.ux), float(self.uy), float(self.course),
+            float(self.slope_ft_per_nm), float(self.gp0), float(self.runway.elevation_ft), int(self.steps),
+            int(self.sub), float(self.dt), float(BANK_PER_DEG), float(MIN_BANK_DEG), float(G_KT_DEG),
+            float(MAX_CAPTURE_TRACK_DEG), float(FINAL_SPEED_KT), float(FINAL_SPEED_NM), float(APPROACH_SPEED_NM), out)
+        return out
+
+    def _predict_numpy(self, s: State, pilots: Pilots, new: tuple[int, str, float] | None = None) -> np.ndarray:
         D, M, dt = len(pilots), len(s), self.dt
         full = lambda a: np.broadcast_to(np.asarray(a, dtype=float), (D, M)).copy()  # noqa: E731
         x, y, alt, cas, hdg = full(s.x), full(s.y), full(s.alt), full(s.cas), full(s.hdg)
