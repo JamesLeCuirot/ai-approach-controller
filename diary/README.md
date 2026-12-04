@@ -7,6 +7,7 @@ Videos and screenshots from before 6 November 2026 show an older commit ID: see 
 
 | Date | Milestone | Entry |
 | --- | --- | --- |
+| 2026-12-04 | `stage3-03-hard-hours-and-the-network-kept` | [Stage 3: hours harder than real ones, and the network kept](2026-12-04-stage3-03-hard-hours-and-the-network-kept/README.md) |
 | 2026-12-01 | `stage3-02-trying-before-speaking` | [Stage 3: a trained network that tries its instructions before it gives them](2026-12-01-stage3-02-trying-before-speaking/README.md) |
 | 2026-11-29 | `stage3-01-first-trained-network` | [Stage 3: a final director, and the first network that gives every instruction itself](2026-11-29-stage3-01-first-trained-network/README.md) |
 | 2026-11-24 | `stage2-03-live-shadow` | [Stage 2: live traffic in shadow, what it taught the planner, and a stricter safety check](2026-11-24-stage2-03-live-shadow/README.md) |
