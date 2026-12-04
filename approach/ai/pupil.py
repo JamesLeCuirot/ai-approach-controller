@@ -1018,6 +1018,7 @@ IDLE_ROOM = 3  # and no more than this many on their way in (on a heading, clear
 
 LEVEL_HOLD_S = 120.0  # level_holds: how long a descent stopped to let another aircraft pass is held
 SECOND_TRIES = 3  # second: how many second changes are flown together with the first, the best alone first
+SIFT_KEEP = 6  # sift: how many of the changes that helped with the first set of crews are flown with the others
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
@@ -1206,6 +1207,13 @@ class Trying:
     go-arounds against 4, 5 close gaps against 7, and 0.41 minutes per arrival quicker (beyond chance; the busiest
     session 23.1 against 30.7): no more losses of separation and no worse elsewhere, so it is on.
 
+    ``sift`` (off): each change is tried with the first set of crews alone, and only the changes that helped there
+    (the SIFT_KEEP that helped most) are flown with the other sets; the one made is still the best over all its
+    sets, by the gain a change needs. At a look with trouble about 17 changes are tried, each with every set of
+    crews, and on hard hours that is nine tenths of all the copies flown; trouble is looked for in the first copy,
+    so a change that does nothing for it there is seldom the one made. A change dropped after the first set is
+    kept in the record with its gain over that one set.
+
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
     found by trying, where practice by whole flights (fly --explore) can only say which flight came out best."""
@@ -1215,7 +1223,7 @@ class Trying:
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
                  level_holds: bool = True, second: bool = False, record: bool = False,
-                 judge: tuple[float, float] | None = None):
+                 judge: tuple[float, float] | None = None, sift: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1223,6 +1231,7 @@ class Trying:
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
         self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
+        self.sift = sift
         # Paced by the network's judge of trouble ahead, (low, high): no look while its highest mark for an aircraft
         # is under low (but one every JUDGE_LATEST_S all the same); where a mark is high or more, a look as soon as
         # JUDGE_SOON_S after the last, with every set of crews flown to see whether there is trouble (not the first
@@ -1378,7 +1387,23 @@ class Trying:
         cands = [c for cs in sorted(involved) for c in self.alternatives(cs, cs in going, cs in losing)]
         if not cands:
             return
-        if len(base) < len(seeds):
+        n, kept = len(seeds), None
+        if getattr(self, "sift", False) and n > 1:
+            # each change with the first set of crews; the other sets only for those that helped there (see the class)
+            rest = [(s, None) for s in seeds[len(base):]]
+            first = self._fly(rest + [(seeds[0], c) for c in cands])
+            base, first = base + first[:len(rest)], first[len(rest):]
+            if any("error" in b for b in base):
+                self.stats["errors"] += 1
+                return
+            one = [None if "error" in r else self.score(r) - self.score(base[0]) for r in first]
+            kept = sorted((k for k, g in enumerate(one) if g is not None and g > 0), key=lambda k: -one[k])[:SIFT_KEEP]
+            more = self._fly([(s, cands[k]) for k in kept for s in seeds[1:]])
+            res = [r for k in range(len(cands)) for r in [first[k]] * n]  # (a change dropped: its one copy, n times)
+            for j, k in enumerate(kept):
+                res[k * n + 1:(k + 1) * n] = more[j * (n - 1):(j + 1) * (n - 1)]
+            self.stats["sifted_out"] += len(cands) - len(kept)
+        elif len(base) < len(seeds):
             res = self._fly([(s, None) for s in seeds[1:]] + [(s, c) for c in cands for s in seeds])
             base, res = base + res[:len(seeds) - 1], res[len(seeds) - 1:]
         else:
@@ -1391,6 +1416,9 @@ class Trying:
         for k, cand in enumerate(cands):
             mine = res[k * len(seeds):(k + 1) * len(seeds)]
             if any("error" in r for r in mine):
+                continue
+            if kept is not None and k not in kept:  # dropped after the first set: its gain over that set, never made
+                gains.append((cand, round(one[k], 2)))
                 continue
             gain = float(np.mean([self.score(r) for r in mine])) - base_score
             gains.append((cand, round(gain, 2)))
@@ -1579,7 +1607,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
         world: dict | None = None, trying_to_go: bool = True,
         trying_margin_nm: float = 0.0, trying_level_holds: bool = True, looks: list | None = None,
-        trying_second: bool = False, trying_judge: tuple[float, float] | None = None) -> tuple[list[dict], dict]:
+        trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
+        trying_sift: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -1609,7 +1638,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
                         level_holds=trying_level_holds, second=trying_second, record=looks is not None,
-                        judge=trying_judge if getattr(model, "judges", False) else None)
+                        judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift)
                  if trying and model is not None else None)
         done, broken = False, BrokenOff()
         while not done:
@@ -1630,7 +1659,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                          **({"second_changes": tries.stats["second_changes"]} if tries.second else {}),
                          **({"taken_off_stacks": tries.stats["idle_releases"]} if tries.idle else {}),
                          **({"looks_skipped": tries.stats["looks_skipped"], "looks_soon": tries.stats["looks_soon"]}
-                            if tries.judge else {})}
+                            if tries.judge else {}),
+                         **({"sifted_out": tries.stats["sifted_out"]} if tries.sift else {})}
                         if tries is not None else {})})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
@@ -2126,6 +2156,9 @@ def main() -> None:
                    help="with --trying, for a network taught to judge trouble ahead: no look while its highest mark "
                         "is under LOW (one every 90 s all the same); where a mark is HIGH or more, a look as soon as "
                         "10 s after the last, with every set of crews flown to see whether there is trouble")
+    a.add_argument("--sift", action="store_true",
+                   help="with --trying: try each change with the first set of crews alone, and fly the other sets "
+                        "only for the six that helped most there")
     a.add_argument("--second-change", action=argparse.BooleanOptionalAction, default=False,
                    help="with --trying: try changes for the aircraft in trouble in any of the copies (not only the "
                         "first), and where the change made leaves other aircraft in trouble, try a second change "
@@ -2194,7 +2227,7 @@ def main() -> None:
                             trying_to_go=args.to_go,
                             trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
                             trying_second=args.second_change, looks=looks,
-                            trying_judge=tuple(args.judge) if args.judge else None)
+                            trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:

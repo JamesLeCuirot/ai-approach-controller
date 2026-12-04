@@ -315,6 +315,7 @@ def _trying(standing, base, outcome):
     tries.horizon_s, tries.looks, tries.idle, tries.idle_room, tries.last_release = 300.0, None, False, 0, -1e9
     tries.turn_ins, tries.to_go, tries.margin_nm, tries.level_holds, tries.second = False, False, 0.0, False, False
     tries.stats, tries.changes, tries.record, tries.judge = P.Counter(), [], None, None
+    tries.sift = False
     flight.judged = {}
     tries._fly = lambda jobs, horizon_s=None: [dict(base if change is None else outcome(change)) for _, change in jobs]
     return tries, forced
@@ -808,3 +809,38 @@ def test_every_change_tried_in_a_round_of_flights_is_kept_to_learn_from_and_lear
     m = P.tried_measure(model, kept_out)
     assert m["where_a_change_was_worth_making"] == 1 and m["prefers_such_a_change_pct"] == 100.0
     assert m["where_none_was"] == 1 and m["prefers_what_stood_pct"] == 100.0 and m["gain_of_what_it_prefers"] == 2.5
+
+
+def test_sifting_flies_the_other_crews_only_for_the_changes_that_helped_with_the_first():
+    """Two aircraft in a loss of separation with either set of crews. A slower speed for the one behind clears it
+    with both sets; a faster one clears it with the first set only; nothing else helps. Sifted, every change is
+    flown once, the two that helped once more, and the slower speed is made as it is unsifted, with fewer copies."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    trouble = {**quiet, "losses": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+
+    def flown(sift):
+        tries, forced = _trying(standing, trouble, None)
+        tries.sift, jobs_flown = sift, []
+        first = []
+
+        def fly(jobs, horizon_s=None):
+            out = []
+            for seed, change in jobs:
+                first.append(seed) if not first else None
+                jobs_flown.append((seed == first[0], change))
+                clears = change == ("BBB2", 3, 5) or (change == ("BBB2", 3, 7) and seed == first[0])
+                out.append(dict(quiet if clears else trouble))
+            return out
+
+        tries._fly = fly
+        tries.look()
+        return tries, forced, jobs_flown
+
+    tries, forced, jobs = flown(False)
+    cands = len({c for _, c in jobs if c is not None})
+    assert forced == [("BBB2", 3, 5, 660.0)] and len(jobs) == 2 + 2 * cands
+    tries, forced, jobs = flown(True)
+    assert forced == [("BBB2", 3, 5, 660.0)] and tries.changes[0]["gain"] == 5.0
+    assert len(jobs) == 2 + cands + 2 and tries.stats["sifted_out"] == cands - 2
+    assert sorted(c for first, c in jobs if c is not None and not first) == [("BBB2", 3, 5), ("BBB2", 3, 7)]
