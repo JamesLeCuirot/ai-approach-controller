@@ -1265,9 +1265,12 @@ class Trying:
     longer (the pupil turns it onto the line and clears it for the approach itself, as it has learnt to from its
     teacher's direct routes); and its speed is left as it is for QUICK_HOLD_S, since a crew comes down faster the
     faster it flies. The copies are flown WAY_HORIZON_S, until it should have landed: first with one set of
-    crews, then the best with the other. It is brought in so if none of those copies shows any trouble and they
-    come out WAY_MIN_GAIN better than leaving the pupil to it. Tried when the aircraft is first seen and once
-    more two minutes on, when more of its crew has been seen.
+    crews, then the best with the other. It is brought in so if they come out WAY_MIN_GAIN better than leaving
+    the pupil to it and as safe: with each set of crews, no more trouble than the copy with nothing changed
+    shows, and none that this aircraft is in. (A copy of fifteen minutes of a busy hour often shows some trouble
+    far ahead with nothing changed; asking for none at all, as a first version did, left the look with nothing
+    it could do in four practice sessions of six.) Tried when the aircraft is first seen and once more two
+    minutes on, when more of its crew has been seen.
 
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
@@ -1587,14 +1590,14 @@ class Trying:
             if any("error" in r for r in base):
                 self.stats["errors"] += 1
                 return False
-            if any(self._trouble(r) for r in base):
-                return False  # trouble that far ahead with nothing changed: left to the looks to come
-            one = [None if "error" in r or self._trouble(r) else self.score(r) - self.score(base[0]) for r in first]
+            # as safe: with the same crews, no more trouble than with nothing changed, and none this aircraft is in
+            safe = lambda r, b: "error" not in r and self._harm(r) <= self._harm(b) and not self._in_trouble(r, v.cs)  # noqa: E731
+            one = [self.score(r) - self.score(base[0]) if safe(r, base[0]) else None for r in first]
             best = max((k for k, g in enumerate(one) if g is not None and g > 0), key=lambda k: one[k], default=None)
             if best is None:
                 return False
             rest = self._fly([(s, cands[best]) for s in seeds[1:]], WAY_HORIZON_S)  # the best, with the other crews
-            if any("error" in r or self._trouble(r) for r in rest):
+            if not all(safe(r, b) for r, b in zip(rest, base[1:])):
                 return False
             gain = (float(np.mean([self.score(r) for r in [first[best]] + rest]))
                     - float(np.mean([self.score(b) for b in base])))
@@ -1608,6 +1611,17 @@ class Trying:
                                  "held_s": round(cands[best][1][3])})
             return True
         return False
+
+    @staticmethod
+    def _harm(copy: dict) -> float:
+        """What the trouble in a copy costs, as score counts it."""
+        return (5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ()))
+                                                   + len(copy["gaps"]) + len(copy.get("left_area", ()))))
+
+    @staticmethod
+    def _in_trouble(copy: dict, cs: str) -> bool:
+        return (any(cs in pair for pair in copy["losses"] + copy["gaps"]) or cs in copy["go_arounds"]
+                or cs in copy.get("late", ()) or cs in copy.get("left_area", ()))
 
     @staticmethod
     def _trouble(copy: dict) -> bool:

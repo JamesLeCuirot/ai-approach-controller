@@ -932,6 +932,14 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
     assert abs(tries.changes[0]["gain"] - 0.4) < 1e-9
     tries, forced, _ = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0, "go_arounds": ["AAA1"] if k == 3 else []}, far)
     assert not forced and tries.stats["looks_for_a_way_in"] == 1  # quicker, and a go-around with the other crews
+    elsewhere = {**quiet, "go_arounds": ["CCC3"]}  # another aircraft goes around far ahead, changed or not
+    tries, forced = _trying(standing, elsewhere, None)
+    tries.env.session.world = SimpleNamespace(views=lambda: far, pilots={}, airport=ap)
+    tries.flight.geo, tries.flight.off_stack, tries.way_in, tries.to_go, tries.gaps = geo, {}, True, True, False
+    tries._fly = lambda jobs, horizon_s=None: [dict(elsewhere if c is None else {**elsewhere, "minutes_to_go": 96.0})
+                                               for _, c in jobs]
+    tries.look()
+    assert len(forced) == 3 and tries.stats["ways_in_made"] == 1  # no more trouble than there was: brought in
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0}, [view("BBB2", 19.9, 16.5)])
     assert not forced and [len(j) for j in jobs] == [1]  # its track would meet the line at more than 60 degrees
     tries, forced, jobs = flown(lambda k, change: dict(quiet), far, looks=4)
