@@ -79,11 +79,12 @@ The first pass against the network kept: 91 fewer losses of separation (36 to 15
 
 | With trying, 12 hard hours | File | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival | Copies flown |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| The network kept (`pupil_24`), a look every 30 s | `hard_hours_12_kept_network_trying.csv` | 402 | 16 | 4 | 12 | 21.43 | |
+| The network kept (`pupil_24`), a look every 30 s | `hard_hours_12_kept_network_trying.csv` | 402 | 16 | 4 | 12 | 21.43 | 27,039 |
+| The first hard-hours pass (`pupil_32`), a look every 30 s | `hard_hours_12_first_hard_hours_pass_trying.csv` | 402 | 1 | 3 | 10 | 20.25 | 16,064 |
 | The judge network (`pupil_39`), a look every 30 s | `hard_hours_12_judge_network_trying.csv` | 395 | 0 | 1 | 11 | 20.70 | 17,678 |
 | The judge network, paced by its judge (`--judge 0.022 0.15`) | `hard_hours_12_judge_network_trying_paced_by_its_judge.csv` | 402 | 6 | 1 | 2 | 21.01 | 43,652 |
 
-The judge network against the network kept: 16 losses of separation fewer (1 to 35), beyond chance; one hour of 37 arrivals where it landed 30. Paced by its judge: 9 close gaps fewer (4 to 14), beyond chance, and 6 losses of separation more (none to 17), five of them in that one hour, for two and a half times the copies: the pacing stays off.
+The first hard-hours pass against the network kept: 15 losses of separation fewer (none to 34) and 1.2 minutes per arrival quicker (0.3 to 2.0, beyond chance), every arrival landed. The judge network against the network kept: 16 losses of separation fewer (1 to 35), beyond chance; one hour of 37 arrivals where it landed 30. The two are within chance of each other. Paced by its judge: 9 close gaps fewer (4 to 14), beyond chance, and 6 losses of separation more (none to 17), five of them in that one hour, for two and a half times the copies: the pacing stays off.
 
 **A round of its own flying, and every change tried in it** (3 December). Round 1 is the network kept, trying before it speaks, on hard hours (`fly --trying --hard 26 36`, with every look and every change tried kept beside the steps). `python -m approach.ai.pupil tried` makes a round ready and `fit --tried` teaches every change tried in it beside the marks ([the plan](../../docs/project-plan.md) has the method). Each network below is the first hard-hours pass taught on with the judge network's lessons and the round; none is kept in the repository.
 
