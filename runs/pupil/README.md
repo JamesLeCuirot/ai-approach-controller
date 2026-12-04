@@ -61,6 +61,15 @@ Each `practice_*.csv` is a pupil flying the 48 practice sessions alone (seed 202
 The planner alone (the teacher) on the same sessions: 753 landed, 29 losses of separation, 14 go-arounds, 17.25
 minutes per arrival.
 
+The real controllers on the same 48 sessions, scored by the same code (`practice_48_real_controllers.csv`, from
+`approach.ai.evaluate.real_rows`; 4 December): 753 landed, no losses of separation, 3 go-arounds, 17.69 minutes per
+arrival. A loss of separation counted for them is the scoring's count, not a finding that a rule was broken. Session
+by session the network kept, trying (`practice_33`), is quicker than they were in 21 of the 48 and a tenth of a
+minute per arrival slower in the middle one (level on 26L, 0.7 slower on 08R); with the look for time
+(`practice_43`) it is quicker in 26 and a tenth of a minute quicker in the middle one (0.1 quicker on 26L, 0.2
+slower on 08R). As on the test, the average flatters the network: the real controllers' slowest hours here took
+22 to 28 minutes per arrival.
+
 The planner alone as it stands on 1 December (with the rule of 29 November against turning an aircraft in where it
 would have to reverse, which the flight above was flown before), one row a session, flown by the look-ahead's code
 (`approach.ai.lookahead.fly_session` with no look-ahead):
