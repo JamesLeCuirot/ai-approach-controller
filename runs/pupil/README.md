@@ -75,6 +75,16 @@ The first pass against the network kept: 91 fewer losses of separation (36 to 15
 
 `pupil_39_judge_of_trouble_ahead.pt` (3 December) is the first pass taught on with the second pass's lessons and, beside its answers, a judge of trouble ahead (`fit --risk-weight 1`: for each aircraft, whether it is in a loss of separation or going around in the next five minutes, told from how each recording went on). Alone on the 240 sessions (`wide_240_practice_sessions_judge_of_trouble_ahead.csv`): 3,883 landed, 211 losses of separation, 111 go-arounds, 304 gaps inside the minimum, 16.89 minutes per arrival: level with the first pass, and beside the second pass (the same lessons without the judge) 19 fewer losses of separation, 25 fewer go-arounds and 0.13 minutes quicker, none beyond chance. The judge itself, on hours it has not learnt from: of a look that finds trouble and one that does not, it scores the first higher 88% of the time on real hours and 82% on hard ones; looking only where it says 0.022 or more would keep 99% of the looks that find trouble on real hours and skip half of all looks.
 
+**Hard hours with trying** (4 December). Twelve hard hours (`fly --trying 2 --seed 7201 --first 2 --busy 13 --hard 26 36`, sessions 0 to 11: 402 arrivals, 23 to 40 an hour), learnt from by none of the networks flown on them:
+
+| With trying, 12 hard hours | File | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival | Copies flown |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The network kept (`pupil_24`), a look every 30 s | `hard_hours_12_kept_network_trying.csv` | 402 | 16 | 4 | 12 | 21.43 | |
+| The judge network (`pupil_39`), a look every 30 s | `hard_hours_12_judge_network_trying.csv` | 395 | 0 | 1 | 11 | 20.70 | 17,678 |
+| The judge network, paced by its judge (`--judge 0.022 0.15`) | `hard_hours_12_judge_network_trying_paced_by_its_judge.csv` | 402 | 6 | 1 | 2 | 21.01 | 43,652 |
+
+The judge network against the network kept: 16 losses of separation fewer (1 to 35), beyond chance; one hour of 37 arrivals where it landed 30. Paced by its judge: 9 close gaps fewer (4 to 14), beyond chance, and 6 losses of separation more (none to 17), five of them in that one hour, for two and a half times the copies: the pacing stays off.
+
 **A round of its own flying, and every change tried in it** (3 December). Round 1 is the network kept, trying before it speaks, on hard hours (`fly --trying --hard 26 36`, with every look and every change tried kept beside the steps). `python -m approach.ai.pupil tried` makes a round ready and `fit --tried` teaches every change tried in it beside the marks ([the plan](../../docs/project-plan.md) has the method). Each network below is the first hard-hours pass taught on with the judge network's lessons and the round; none is kept in the repository.
 
 | Alone, 240 sessions | File | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
