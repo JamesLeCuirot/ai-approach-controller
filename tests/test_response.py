@@ -188,6 +188,39 @@ def test_safety_check_can_test_a_speed_where_slowing_down_slows_the_descent(airp
     assert not SafetyCheck(airport, "26L", descents="by_speed", speed_check=True).speed_check  # the model's look-ahead only
 
 
+def test_safety_check_can_keep_a_margin_between_two_aircraft_coming_down_together(airport, monkeypatch):
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    def pair(head_start_s, low_to=8000, high=10000):  # a mile and a half apart on one track, the lower one told down
+        world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+        for cs, x, alt in (("LOW", -20.0, 9000), ("HIGH", -21.5, high)):
+            ll = airport.grid.to_latlon(x, -12.0)
+            world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, alt, 250)
+        world.step(5)
+        world.instruct(Instruction("LOW", "altitude", low_to))
+        world.step(head_start_s)
+        return world.views()
+
+    down = Instruction("HIGH", "altitude", 9000)
+    monkeypatch.delenv("APPROACH_LEVEL_MARGIN_FT", raising=False)
+    usual = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed")
+    assert usual.level_margin_ft == 0 and usual.review(down, pair(5))[0]  # as it stands: 1,000 ft all the way down
+    check = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300)
+    ok, why = check.review(down, pair(5))
+    assert not ok and "LOW" in why and "changing height" in why  # the two would come down together 1,000 ft apart
+    assert check.review(down, pair(40))[0]  # the lower one has a head start of some 600 ft
+    views = pair(120)
+    assert abs(next(v for v in views if v.cs == "LOW").alt_ft - 8000) < 50
+    assert check.review(down, views)[0]  # the lower one is level, 2,000 ft below
+    level = pair(5, low_to=9000, high=11000)  # the lower one level: the upper one may come down to 1,000 ft above it
+    assert check.review(Instruction("HIGH", "altitude", 10000), level)[0]
+    assert not check.review(Instruction("HIGH", "altitude", 8000), views)[0]  # the usual test still stands
+    assert SafetyCheck(airport, "26L", descents="by_speed", level_margin_ft=300).level_margin_ft == 0  # the model's only
+    monkeypatch.setenv("APPROACH_LEVEL_MARGIN_FT", "250")
+    assert SafetyCheck(airport, "26L", lookahead="model").level_margin_ft == 250
+
+
 def test_stage2_world_as_planned_adds_no_instructions_and_choices_take_effect():
     import torch as th
 
