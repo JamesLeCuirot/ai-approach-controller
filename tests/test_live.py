@@ -153,6 +153,22 @@ def test_shadow_env_takes_arrivals_live(airport):
     assert not env.session.done
 
 
+def test_the_safety_checks_margin_is_off_unless_asked_for_and_reaches_the_check_of_a_live_hour(monkeypatch):
+    from approach.live.shadow import ShadowEnv
+
+    monkeypatch.delenv("APPROACH_LEVEL_MARGIN_FT", raising=False)
+    env = ShadowEnv()
+    env.start("26L", None, "calm", "2026-11-18", 1800, 1, "test")
+    assert env.session.safety.level_margin_ft == 0  # as every hour was flown before the option
+    env = ShadowEnv(level_margin_ft=300)
+    env.start("26L", None, "calm", "2026-11-18", 1800, 1, "test")
+    assert env.session.safety.level_margin_ft == 300
+    monkeypatch.setenv("APPROACH_LEVEL_MARGIN_FT", "250")  # the option given says more than the environment
+    env = ShadowEnv(level_margin_ft=0)
+    env.start("26L", None, "calm", "2026-11-18", 1800, 1, "test")
+    assert env.session.safety.level_margin_ft == 0
+
+
 def test_an_hours_handovers_are_read_from_its_judged_file_or_rebuilt_from_the_session_it_flew(tmp_path, airport):
     """An hour flown again starts each arrival where it was handed over. Where the hour kept no judged file, the
     handovers are rebuilt from its session: each aircraft's first place in the simulator, its time, and its track
