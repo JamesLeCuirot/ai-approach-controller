@@ -1141,8 +1141,32 @@ def _near(views: list, start: dict, margin_nm: float) -> set:
     return out
 
 
+CATCH_NM = 3.0  # catch_ft: a pair this close over the ground,
+CATCH_FASTER_FPM = 100.0  # the upper one coming down at least this much faster than the lower (and at 200 ft/min or more),
+CATCH_THROUGH_FT = 50.0  # and cleared to a level less than the vertical minimum above where the lower one is, by this much
+
+
+def _catching(views: list, catch_ft: float) -> set:
+    """Pairs in which one aircraft is catching another up from above: within CATCH_NM of each other, less than the
+    vertical minimum plus ``catch_ft`` apart in height, the upper one coming down faster than the lower one and
+    cleared down through where the lower one is. Other crews than a copy's would make a loss of separation of it.
+    Not an aircraft coming down to a level 1,000 ft above another (it does not go through the level it has been
+    given), and not pairs both on the final approach."""
+    out = set()
+    for i, a in enumerate(views):
+        for b in views[i + 1:]:
+            if (a.loc and b.loc) or math.hypot(a.x - b.x, a.y - b.y) >= CATCH_NM:
+                continue
+            upper, lower = (a, b) if a.alt_ft >= b.alt_ft else (b, a)
+            if (upper.alt_ft - lower.alt_ft < 1000.0 + catch_ft and upper.vs_fpm <= -200.0
+                    and upper.vs_fpm <= lower.vs_fpm - CATCH_FASTER_FPM
+                    and upper.target_alt < lower.alt_ft + 1000.0 - CATCH_THROUGH_FT):
+                out.add(tuple(sorted((a.cs, b.cs))))
+    return out
+
+
 def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float,
-              late: bool = False, close: bool = False, margin_nm: float = 0.0) -> dict:
+              late: bool = False, close: bool = False, margin_nm: float = 0.0, catch_ft: float = 0.0) -> dict:
     """In a forked child: fly on for horizon_s with fresh crews, the pupil flying, with ``change`` (an aircraft, a
     kind of answer and the answer; a fourth item: how long it is held) held for hold_s; what trouble there was, the
     aircraft that left the radar manoeuvring area (as the scoring counts them: more than a mile outside, having been
@@ -1151,7 +1175,9 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     approach line or LATE_FT above the glide path): each is about to go around, just after the copy stops looking.
     ``close``: among the close landing gaps, the pairs on the final approach that are already inside the minimum
     when the copy ends (a change that makes the aircraft ahead land after the copy has stopped looking has not
-    opened the gap behind it). ``margin_nm``: a pair that comes within this of a loss of separation in the copy
+    opened the gap behind it). ``catch_ft``: a pair in which one aircraft catches the other up from above to within
+    the vertical minimum plus this (_catching) counts as a loss of separation.
+    ``margin_nm``: a pair that comes within this of a loss of separation in the copy
     (_near) counts as one: the crews in a copy are not the real ones, and a change that clears a loss by a tenth of
     a mile has not cleared it."""
     from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
@@ -1185,6 +1211,8 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             told_mode = {v.cs: int(flight.done.get(v.cs)[0]) for v in views}  # (and what it is to be doing: way_in)
         if margin_nm:
             near |= _near(views, start, margin_nm)
+        if catch_ft:
+            near |= _catching(views, catch_ft)
         minutes += len(views) * (env.session.t - t0) / 60.0
         for v in views if rma is not None else ():
             if v.phase in ("established", "go_around"):
@@ -1323,6 +1351,17 @@ class Trying:
     minutes ahead and met with changes that cleared them in the copies by too little: in one, the last change came
     40 seconds before the loss and showed none in either copy; the pair passed at 2.9 NM.
 
+    ``catch_ft`` (0: off): in a copy, an aircraft catching another up from above counts as a loss of separation
+    there: the two within three miles, less than the vertical minimum plus this apart in height, the upper one
+    coming down faster and cleared down through where the lower one is (_catching). The safety check vets an
+    instruction when it is given, two minutes ahead. A descent given further ahead than that can still catch up
+    with a slower aircraft below: on a hard hour (5 December) a new arrival was cleared from FL126 to 4,000 ft with
+    an expedite, 22 NM from an aircraft leaving the stack ahead at 9,700 ft and coming down at 700 ft/min; three
+    minutes on it came down onto it at 1,800 ft/min as their tracks crossed, 2.3 NM and 895 ft apart. Copies show
+    such a meeting, and a hundred feet either way with one set of crews or another, so it was not always trouble
+    to them. Counted as trouble, it is met with the changes Trying already has: the upper aircraft's descent
+    stopped at a level for two minutes (level_holds).
+
     ``to_go`` (on since 1 December): the minutes the aircraft still have to fly when a copy ends count as its
     minutes flown do. A copy flown for five minutes counts the minutes flown in it, which a change hardly alters
     unless an aircraft lands inside them: a downwind kept on for a minute, which lands that aircraft and every one
@@ -1446,6 +1485,7 @@ class Trying:
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
+                 catch_ft: float = 0.0,
                  level_holds: bool = True, second: bool = False, record: bool = False,
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
                  way_in: bool = False, shorter: bool = False):
@@ -1456,6 +1496,7 @@ class Trying:
         self.horizon_s, self.hold_s, self.min_gain, self.time_weight = horizon_s, hold_s, min_gain, time_weight
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
         self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
+        self.catch_ft = catch_ft
         self.sift, self.quicker, self.quick_last = sift, quicker, {}
         self.way_in, self.way_tried = way_in, {}  # (way_tried: cs -> [how often, when last])
         self.ways: list[dict] = []  # every way straight in tried, and how it came out (for diagnosis)
@@ -1537,7 +1578,7 @@ class Trying:
                     os.close(r)
                     try:
                         res = _try_copy(self.env, self.flight, seed, change, horizon_s, self.hold_s, self.turn_ins,
-                                        self.gaps, self.margin_nm)
+                                        self.gaps, self.margin_nm, getattr(self, "catch_ft", 0.0))
                     except Exception as e:  # noqa: BLE001
                         res = {"error": repr(e)}
                     with os.fdopen(w, "w") as f:
@@ -2165,6 +2206,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_turn_ins: bool = True, part: tuple[int, int] | None = None,
         world: dict | None = None, trying_to_go: bool = True,
         trying_margin_nm: float = 0.0, trying_level_holds: bool = True, looks: list | None = None,
+        trying_catch_ft: float = 0.0,
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False) -> tuple[list[dict], dict]:
@@ -2196,6 +2238,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
+                        catch_ft=trying_catch_ft,
                         level_holds=trying_level_holds, second=trying_second, record=looks is not None,
                         judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                         quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter)
@@ -2721,6 +2764,10 @@ def main() -> None:
     a.add_argument("--margin", type=float, default=0.0,
                    help="with --trying: a pair that comes within this many miles of a loss of separation in a copy "
                         "counts as one (0: only a loss does)")
+    a.add_argument("--catch-up", type=float, default=0.0, metavar="FT",
+                   help="with --trying: in a copy, an aircraft coming down faster onto another within three miles and "
+                        "less than 1,000 ft plus this apart, cleared down through it, counts as a loss of separation "
+                        "(0: only a loss does)")
     a.add_argument("--level-holds", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: for an aircraft a copy shows in a loss of separation, try stopping its "
                         "descent at the thousand below or above where it is, for two minutes")
@@ -2813,6 +2860,7 @@ def main() -> None:
                             planner=_planner(args) or teacher_of(model_file), world=_world(args),
                             trying_to_go=args.to_go,
                             trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
+                            trying_catch_ft=args.catch_up,
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,

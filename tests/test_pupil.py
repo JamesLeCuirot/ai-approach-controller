@@ -358,6 +358,26 @@ def test_a_pair_that_passes_within_the_margin_of_a_loss_of_separation_counts_in_
     assert P._near(on_final, {("AAA1", "BBB2"): 5.0}, 0.5) == set()  # the final approach has its own minimum
 
 
+def test_an_aircraft_catching_another_up_from_above_counts_in_a_copy():
+    """Within three miles, less than the vertical minimum plus the margin apart, the upper one coming down faster
+    and cleared down through where the lower one is: a catch-up. Not one coming down to 1,000 ft above the other,
+    one that is not closing, a pair with room in height or over the ground, or two on the final approach."""
+    def ac(cs, alt_ft, vs_fpm, target_alt, x=0.0, loc=False):
+        return SimpleNamespace(cs=cs, x=x, y=0.0, alt_ft=alt_ft, vs_fpm=vs_fpm, target_alt=target_alt, loc=loc)
+
+    low = ac("LOW", 7500.0, -700.0, 3000.0)
+    assert P._catching([ac("UP", 8700.0, -1800.0, 4000.0, x=0.8), low], 300.0) == {("LOW", "UP")}
+    assert not P._catching([ac("UP", 8700.0, -1800.0, 4000.0, x=0.8), low], 100.0)  # 1,200 ft apart: outside 1,100
+    assert not P._catching([ac("UP", 8700.0, -1800.0, 4000.0, x=3.2), low], 300.0)  # more than three miles away
+    assert not P._catching([ac("UP", 8700.0, -700.0, 4000.0, x=0.8), low], 300.0)  # coming down no faster
+    assert not P._catching([ac("UP", 8700.0, -1800.0, 8500.0, x=0.8), low], 300.0)  # cleared to 1,000 ft above it
+    assert not P._catching([ac("UP", 8700.0, 0.0, 4000.0, x=0.8), low], 300.0)  # level
+    assert not P._catching([ac("UP", 2600.0, -900.0, 2000.0, x=0.8, loc=True),
+                            ac("LOW", 1800.0, -700.0, 2000.0, loc=True)], 300.0)  # both on the final approach
+    level = ac("HELD", 8000.0, 0.0, 8000.0)  # a holder at its level, and one cleared down through it
+    assert P._catching([ac("UP", 9100.0, -1200.0, 6000.0, x=1.0), level], 300.0) == {("HELD", "UP")}
+
+
 def test_for_an_aircraft_in_a_loss_of_separation_its_descent_stopped_where_it_is_can_be_tried():
     tries, _ = _trying({"AAA1": [1, 10, 2, 5], "BBB2": [1, 20, 2, 6]}, {}, None)
     tries.env.session.world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=4650.0, loc=False)])
