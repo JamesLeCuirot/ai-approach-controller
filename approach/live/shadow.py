@@ -358,12 +358,46 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     return summary
 
 
+def handovers(out: Path, airport, t0: float) -> list[dict]:
+    """The arrivals a shadow-mode hour handed over, in the order it did: from its judged.json where the hour has
+    one, else rebuilt from the session it flew (``out``/shadow_session.json: where each aircraft first was in the
+    simulator, which is where and how it was handed over, and when). A rebuilt handover has no real vertical rate
+    (the session does not hold it), so its simulated crew is drawn as one of unknown rate is, and its place and
+    time are those of the session's first picture of it, up to a few seconds after the handover itself: an hour
+    flown again from one is not flown exactly as it would be from the judged file, and is to be set beside other
+    flights from the same. The hours recorded from adsb.fi keep no judged file in the repository (its terms: personal,
+    non-commercial use), and several recorded from adsb.lol were kept only on the machine that flew them."""
+    out = Path(out)
+    if (out / "judged.json").is_file():
+        return sorted((r for r in json.loads((out / "judged.json").read_text()) if r["handed_over"]),
+                      key=lambda r: r["t"])
+    flown = json.loads((out / "shadow_session.json").read_text())
+    todo = {e["cs"]: e for e in flown["events"] if e["kind"] == "takeover"}
+    rebuilt, first = [], {}
+    for frame in flown["frames"]:
+        for a in frame["ac"]:
+            cs = a["cs"]
+            if cs in todo and cs not in first:
+                first[cs] = (frame["t"], a)
+            elif cs in first and "track" not in first[cs][1]:
+                was = first[cs][1]
+                dx, dy = a["x"] - was["x"], a["y"] - was["y"]
+                was["track"] = math.degrees(math.atan2(dx, dy)) % 360.0 if math.hypot(dx, dy) > 0.05 else was["hdg"]
+    for cs, (t, a) in first.items():
+        ll = airport.grid.to_latlon(a["x"], a["y"])
+        rebuilt.append({"sim_callsign": cs, "callsign": cs, "type": todo[cs].get("actype") or a.get("type"),
+                        "t": t0 + t, "lat": ll.lat, "lon": ll.lon, "alt": a["alt"], "gs": a["gs"],
+                        "track": a.get("track", a["hdg"]), "vrate": None, "handed_over": True, "rebuilt": True})
+    return sorted(rebuilt, key=lambda r: r["t"])
+
+
 def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | None = None,
           save: Path | None = None, log=print, trying: int = 0, idle: bool = True,
           turn_ins: bool = True, gaps: bool = True, to_go: bool = True, level_holds: bool = True,
           quicker: bool = False, way_in: bool = False, shorter: bool = False, sift: bool = False) -> dict:
     """A shadow-mode hour flown again, offline and as fast as the computer goes, from the arrivals it handed over
-    (``out``/judged.json, run.json): each appears when it was handed over live, so nothing is known of an aircraft
+    (``out``/run.json and judged.json, or the session it flew where it kept no judged file: handovers): each appears
+    when it was handed over live, so nothing is known of an aircraft
     before then, as live. Flown by the planner alone, or by a trained network (``pupil``) giving every instruction
     itself (with ``trying``, trying before it speaks, its copies flown that many at a time; ``idle``,
     ``turn_ins``, ``gaps``, ``to_go``, ``level_holds``, ``quicker``, ``way_in``, ``shorter`` and ``sift`` as in
@@ -376,10 +410,9 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     env_module.MAX_SKIP = 0
     out = Path(out)
     info = json.loads((out / "run.json").read_text())
-    judged = sorted((r for r in json.loads((out / "judged.json").read_text()) if r["handed_over"]),
-                    key=lambda r: r["t"])
     t0 = info["t0_epoch"]
     airport = egkk.load()
+    judged = handovers(out, airport, t0)
     now_utc = datetime.fromtimestamp(t0, tz=timezone.utc)
     wind = fetch_for_airport(now_utc, airport, earlier_runs=3)
     who = "the planner alone" if pupil is None else "the trained network"
@@ -411,7 +444,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     sim_log = env.session.log if done else env.session.finish()
     landed = {e["cs"]: e["t"] for e in sim_log.events if e["kind"] == "landed"}
     mins = {cs: round((landed[cs] - handed[cs]) / 60, 1) for cs in landed if cs in handed}
-    result = {"hour": out.name,
+    result = {"hour": out.name, **({"handovers_rebuilt_from_the_session": True} if judged and judged[0].get("rebuilt") else {}),
               "flown_by": "planner" if pupil is None else Path(pupil).stem + ("_trying" if tries is not None else ""),
               "crews": seed, "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING},
               "runway": info["runway"], "handed_over": len(judged), "landed": len(landed),
@@ -426,8 +459,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
                   "idle_runway_look": idle, "turn_in_headings": turn_ins, "close_gaps_as_trouble": gaps,
                   "minutes_to_go_counted": to_go, "level_holds_tried": level_holds, "look_for_time": quicker,
                   "look_for_a_way_straight_in": way_in, "look_for_a_shorter_final": shorter,
-                            "changes_sifted": sift, "trying": dict(tries.stats),
-                  "changes": tries.changes}
+                  "changes_sifted": sift, "trying": dict(tries.stats),
+                  "changes": tries.changes, **({"shorter_finals": tries.shorts} if shorter else {})}
                  if tries is not None else {}),
               "aircraft": mins}
     if save is not None:
