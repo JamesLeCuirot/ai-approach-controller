@@ -28,6 +28,7 @@ the simulator it predicts where aircraft will be in 2 minutes about five times m
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 
 from approach.airports.model import Airport
@@ -68,8 +69,20 @@ class Track:
 
 class SafetyCheck:
     def __init__(self, airport: Airport, runway: str, lookahead: str = "old", descents: str = "by_height",
-                 speed_check: bool = False):
-        """``speed_check`` (off; with the model's look-ahead): speed instructions are tested for separation too.
+                 speed_check: bool = False, level_margin_ft: float | None = None):
+        """``level_margin_ft`` (0: off; with the model's look-ahead; None: from the environment variable
+        APPROACH_LEVEL_MARGIN_FT): a level (or an expedite) is also blocked where, while both aircraft are still
+        changing height and are within the lateral minimum of each other, it would leave them less than the
+        vertical minimum plus this margin apart and closer than without it. The test below blocks at exactly
+        1,000 ft as the model predicts it, and lets an instruction through that makes a loss already predicted no
+        sooner. Of seven losses of separation traced on hard hours (5 December 2026), four were an aircraft told
+        down with another about 1,000 ft below it that was coming down too (two in a stack stepped down together,
+        two on converging headings sent down together): the upper crew came down a little faster than the lower
+        one, and the pair were 872 to 896 ft apart for a few seconds. With the margin the upper aircraft waits for
+        the lower one to have a head start. Once the lower one is level the upper one may come down to 1,000 ft
+        above it as before: an aircraft cannot overshoot the level it has been given.
+
+        ``speed_check`` (off; with the model's look-ahead): speed instructions are tested for separation too.
         Where descent rates follow the airspeed (descents="by_speed"), an aircraft told to slow down comes down more
         slowly, and one coming down behind it at its own speed can close on it from above; while rates went by
         height alone a speed could not do that, and speeds were not tested. On the 120 test sessions in the standard
@@ -82,6 +95,9 @@ class SafetyCheck:
         self.blocks = 0
         self.lookahead = lookahead
         self.speed_check = speed_check and lookahead == "model"
+        if level_margin_ft is None:
+            level_margin_ft = float(os.environ.get("APPROACH_LEVEL_MARGIN_FT", "0") or 0)
+        self.level_margin_ft = float(level_margin_ft) if lookahead == "model" else 0.0
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
@@ -268,10 +284,35 @@ class SafetyCheck:
                         return k, other, h, v
             return None
 
-        base = first(self._model.predict(state, self._pilot)[0])
+        without = self._model.predict(state, self._pilot)[0]
+        base = first(without)
         value = 0.0 if instr.kind == "expedite" else float(instr.value)
-        new = first(self._model.predict(state, self._pilot, (i, instr.kind, value))[0])
-        if new is None or (base is not None and base[0] <= new[0]):
-            return True, ""
-        k, other, h, v = new
-        return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
+        with_it = self._model.predict(state, self._pilot, (i, instr.kind, value))[0]
+        new = first(with_it)
+        if not (new is None or (base is not None and base[0] <= new[0])):
+            k, other, h, v = new
+            return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
+        if self.level_margin_ft > 0 and instr.kind in ("altitude", "expedite"):
+            closer = self._closer(without, with_it, i, names, stack)
+            if closer is not None:
+                k, other, h, v = closer
+                return False, (f"would leave it {v:,.0f} ft from {other}, {h:.1f} NM away, in about {(k + 1) * STEP_S} s "
+                               f"while both are changing height")
+        return True, ""
+
+    def _closer(self, without, with_it, i: int, names: list[str], stack: set[str]) -> tuple[int, str, float, float] | None:
+        """level_margin_ft: the first time in the look-ahead at which the instruction leaves the aircraft less than
+        the vertical minimum plus the margin from another, within the lateral minimum (or in its stack), closer than
+        without the instruction, while both are still changing height."""
+        need, me = V_SEP_FT + self.level_margin_ft, with_it[i]
+        for k in range(1, with_it.shape[1]):
+            if abs(me[k, 2] - me[k - 1, 2]) < 1.0:
+                continue
+            for j, other in enumerate(names):
+                if j == i or abs(with_it[j, k, 2] - with_it[j, k - 1, 2]) < 1.0:
+                    continue
+                h = 0.0 if other in stack else math.hypot(with_it[j, k, 0] - me[k, 0], with_it[j, k, 1] - me[k, 1])
+                v = abs(with_it[j, k, 2] - me[k, 2])
+                if h < H_SEP_NM and v < need and v < abs(without[j, k, 2] - without[i, k, 2]) - 50.0:
+                    return k, other, h, v
+        return None
