@@ -2328,6 +2328,22 @@ All 179 arrivals landed both ways, with no losses of separation, no go-arounds a
 
 One hour flown six ways shows how far a single hour can be trusted. The hour of 4 December came out between 16.4 and 18.3 minutes per arrival and with none to two go-arounds over six flights with one option or another; in one, the only change in the hour was a run-on two minutes in, and the aircraft that went around was handed over an hour later. An hour is judged with the others, not alone.
 
+### A twelfth live hour (5 December)
+
+Flown live on the morning of 5 December for the fourth post's video: 10:05 to 11:05 UTC, runway 08R, from adsb.lol's feed polled every 15 seconds ([`runs/shadow/2026-12-05T1004`](../runs/shadow/2026-12-05T1004)), by the network kept as it stands on the main branch, trying before it speaks, with no option.
+
+| The twelfth live hour, 18 arrivals | The network | The real controllers |
+| --- | --- | --- |
+| Landed | 18 | 18 |
+| Losses of separation | 0 | 0 |
+| Go-arounds | 0 | 0 |
+| Minutes per arrival | 16.72 | 16.49 |
+| Aircraft held | 2 | 0 |
+
+The spotter judged 161 aircraft that entered the handover region and called the 18 arrivals with none missed and none called wrongly. The network gave 372 instructions, 3 of them stopped by the safety check; of 148 looks one showed trouble, and one change (a speed) was made. It was quicker than the real controllers for 6 of the 18 aircraft, and 0.65 minutes slower for the middle one. It was at most 16 seconds behind the clock.
+
+A quiet hour: one hour says little by itself (the eleventh, with 22 arrivals, was 17.2 against 15.2). The replay's scores now say "Losses of separation", and a replay with real tracks behind it names where the real positions come from in its legend, so that a picture or a video of it carries the credit.
+
 ### What chance alone does on the hard hours, and the look for time there (5 December)
 
 The look for time as it was on 4 December, flown on the twelve hard hours, had 7 losses of separation where the network as it stands had 1. To tell chance from cause the twelve hours were flown again as they stand with nothing changed but the draws.
