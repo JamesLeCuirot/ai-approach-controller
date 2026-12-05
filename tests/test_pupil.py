@@ -391,6 +391,21 @@ def test_for_an_aircraft_in_a_loss_of_separation_its_descent_stopped_where_it_is
     assert [c for c in tries.alternatives("AAA1", losing=True) if len(c) > 3] == [("AAA1", 2, 3, P.LEVEL_HOLD_S)]
 
 
+def test_with_catch_up_an_aircraft_told_no_level_yet_can_be_tried_at_the_thousand_below_or_above():
+    """An arrival that every descent has been kept back for has been told no level. As it stands the changes tried
+    for a level start from the level an aircraft has, so none is tried for it; with catch_up on, the thousand below
+    and the thousand above where it is are, each held as a level hold is."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 100.0}
+    tries, _ = _trying({"AAA1": [3, 0, 0, 0], "BBB2": [1, 20, 4, 6]}, quiet, None)
+    tries.env.session.world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=12200.0, loc=False)])
+    tries.level_holds, tries.catch_ft = True, 0.0
+    assert [c for c in tries.alternatives("AAA1", losing=True) if c[1] == 2] == []
+    tries.catch_ft = 300.0
+    levels = [c for c in tries.alternatives("AAA1", losing=True) if c[1] == 2]
+    assert levels == [("AAA1", 2, P.alt_class(12000), P.LEVEL_HOLD_S), ("AAA1", 2, P.alt_class(13000), P.LEVEL_HOLD_S)]
+    assert [c for c in tries.alternatives("AAA1", losing=False) if c[1] == 2] == []  # only for one a copy shows in a loss
+
+
 def test_a_second_change_at_a_look_is_made_for_trouble_the_first_leaves_alone():
     quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 0.0}
     both = {**quiet, "go_arounds": ["AAA1", "BBB2"]}  # two aircraft about to go around, each for its own reason

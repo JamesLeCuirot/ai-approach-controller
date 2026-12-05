@@ -1361,7 +1361,12 @@ class Trying:
     minutes on it came down onto it at 1,800 ft/min as their tracks crossed, 2.3 NM and 895 ft apart. Copies show
     such a meeting, and a hundred feet either way with one set of crews or another, so it was not always trouble
     to them. Counted as trouble, it is met with the changes Trying already has: the upper aircraft's descent
-    stopped at a level for two minutes (level_holds).
+    stopped at a level for two minutes (level_holds). With this on, an aircraft that has been told no level yet and
+    that a copy shows in a loss of separation is tried at the thousand below and the thousand above where it is,
+    too. With the safety check's stack rules (level_margin_ft) every descent the pupil would give an arrival may be
+    blocked while the stack it is bound for is full: on a hard hour one handed over at 12,200 ft, bound for a stack
+    full to FL120, was told no level at all, and flew on at its handover height into the aircraft holding at
+    12,000 ft; the changes tried for a level all start from the level an aircraft has, and it had none.
 
     ``to_go`` (on since 1 December): the minutes the aircraft still have to fly when a copy ends count as its
     minutes flown do. A copy flown for five minutes counts the minutes flown in it, which a change hardly alters
@@ -1551,9 +1556,11 @@ class Trying:
             out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
         if alt and alt + 1 < N_ALT:
             out.append((cs, 2, alt + 1))
-        if self.level_holds and losing and alt and v is not None and not on_final:
+        if (self.level_holds and losing and (alt or getattr(self, "catch_ft", 0.0)) and v is not None
+                and not on_final):
             # coming down towards a loss of separation: its descent stopped at the thousand below or the thousand
-            # above where it is, for long enough for the other aircraft to pass (see the class's notes)
+            # above where it is, for long enough for the other aircraft to pass (see the class's notes). With
+            # catch_ft, an aircraft told no level yet is tried at either as well (a level to keep: see catch_ft)
             for level in (math.floor(v.alt_ft / 1000.0) * 1000.0, math.ceil(v.alt_ft / 1000.0) * 1000.0):
                 c = alt_class(level)
                 if alt < c < N_ALT and (cs, 2, c, LEVEL_HOLD_S) not in out:
