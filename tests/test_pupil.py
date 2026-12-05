@@ -1078,3 +1078,113 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0}, high)
     assert [len(j) for j in jobs] == [1, 4, 1, 5] and tries.stats["ways_in_made"] == 1  # (steep: four more sets, and the slow crew)
 
+
+def test_an_aircraft_turned_for_a_shorter_final_is_cleared_on_its_closing_heading_three_miles_from_the_line():
+    """Trying holds a closing heading for an aircraft it has turned towards the final approach line (force, kind 8).
+    Until the time given, once the aircraft is within 3 NM of the line on the side it came from, it is to be given
+    that heading and cleared for the approach: by where it is, not by the clock."""
+    flight = object.__new__(P.Flight)
+    flight.session = SimpleNamespace(world=SimpleNamespace(t=100.0))
+    flight.hurry, flight.forced, flight.off_stack, flight.on_way, flight.closing = {}, {}, {}, {}, {}
+    at = lambda lateral, cs="AAA1": SimpleNamespace(cs=cs, lateral=lateral)  # noqa: E731
+    assert not flight._closing(at(2.0))  # nothing held
+    flight.force("AAA1", 8, 11, 400.0)
+    assert flight.closing == {"AAA1": [11, 400.0, 0.0]} and not flight.forced and not flight.on_way
+    assert not flight._closing(at(5.0))  # still on its base leg
+    assert flight._closing(at(2.9)) == 11 and flight._closing(at(0.4)) == 11
+    assert flight._closing(at(-0.2)) == 11  # a little through the line: still its to close
+    assert not flight._closing(at(-0.6))  # well through it: left to the pupil
+    assert not flight._closing(at(2.0, "BBB2"))
+    flight.session.world.t = 400.0
+    assert not flight._closing(at(2.0))  # the time is up
+    flight.session.world.t, flight.closing = 100.0, {}
+    flight.force("AAA1", 8, 11, 400.0)
+    assert not flight._closing(at(-5.0)) and flight._closing(at(-2.5)) == 11  # from the other side of the line
+    assert not flight._closing(at(0.6))
+
+
+def test_the_look_for_a_shorter_final_turns_an_aircraft_off_the_downwind_only_where_it_is_as_safe_and_quicker():
+    """No trouble ahead. AAA1 is on the downwind for 08R, 5 NM south of the final approach line and abreast of
+    10.4 NM out, at 4,000 ft and 210 kt. It is tried turned square towards the line at 180 kt and down to 3,000 ft,
+    with the closing heading and the clearance held from 3 NM from the line: with both sets of crews, then with two
+    more and with its own crew one of the slowest down. Where all come out as safe and quicker it is turned. Not
+    where a copy shows it in trouble, or nothing is gained; not from further along the downwind, from the far side
+    of the line, from too high, on a heading that is not a downwind, or when it is not on a heading at all; and no
+    aircraft is tried more than twice."""
+    ap, geo = P.airport(), P.geometry("08R")
+    course = geo["course"]
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 100.0,
+             "told_spd": {"AAA1": 6}, "told_mode": {"AAA1": 1}}
+    downwind = P.hdg_class((course + 180.0) % 360.0, geo)
+    standing = {"AAA1": [1, downwind, 3, 6], "BBB2": [2, 0, 6, 0]}
+
+    def view(along=10.4, lateral=5.0, alt_ft=4000.0, hdg=None, loc=False):
+        x, y = ap.centreline_point("08R", along, lateral)
+        return SimpleNamespace(cs="AAA1", x=x, y=y, along=along, lateral=lateral, loc=loc, phase="vectoring",
+                               cleared=None, hdg=(course + 180.0) % 360.0 if hdg is None else hdg, cas_kt=210.0,
+                               tas_kt=220.0, gs_kt=220.0, alt_ft=alt_ft, wind_e_kt=0.0, wind_n_kt=0.0)
+
+    def flown(outcome, v, looks=1):
+        tries, forced = _trying(standing, quiet, None)
+        tries.env.session.world = SimpleNamespace(views=lambda: [v], pilots={}, airport=ap)
+        tries.flight.geo, tries.flight.off_stack = geo, {}
+        tries.shorter, tries.short_tried, tries.shorts, tries.to_go, jobs = True, {}, [], True, []
+
+        def fly(jobs_, horizon_s=None):
+            jobs.append([(change, horizon_s) for _, change in jobs_])
+            return [dict(quiet if change is None else outcome(len(jobs), change)) for _, change in jobs_]
+
+        tries._fly = fly
+        for k in range(looks):
+            tries.env.session.t, tries.last_look = 600.0 + 30.0 * k, -1e9
+            tries.look()
+        return tries, forced, jobs
+
+    quicker = lambda k, change: {**quiet, "minutes_to_go": 99.0}  # noqa: E731
+    tries, forced, jobs = flown(quicker, view())
+    assert [len(j) for j in jobs] == [1, 4, 3] and jobs[1][0] == (None, 600) and jobs[1][2][1] == 600
+    made = jobs[1][2][0]
+    assert [c[:2] for c in made] == [("AAA1", 0), ("AAA1", 1), ("AAA1", 2), ("AAA1", 3), ("AAA1", 8)]
+    south = tries._south()
+    assert south == 1.0  # (08R: the south is to the right of an aircraft on final)
+    assert made[0][2] == 1 and made[1][2] == P.hdg_class((course - 90.0) % 360.0, geo)  # square towards the line
+    assert made[2][2] == P.alt_class(3000) and made[3][2] == 3  # 3,000 ft, and 180 kt where it had 210
+    assert made[4][2] == P.hdg_class((course - 30.0) % 360.0, geo)  # closing at 30 degrees, from the south
+    base_s = (5.0 - 3.0) / 220.0 * 3600.0 + 45.0
+    assert abs(made[3][3] - base_s) < 1e-6 and abs(made[1][3] - (base_s + 120.0)) < 1e-6
+    assert abs(made[4][3] - (base_s + 240.0)) < 1e-6
+    assert jobs[2] == [(made, 600)] * 2 + [(made + [("AAA1", 7, 0, 0.0)], 600)]  # two more sets, and its own crew slow
+    assert forced == [(c[0], c[1], c[2], 600.0 + c[3]) for c in made] and tries.stats["finals_shortened"] == 1
+    assert tries.changes[0]["kind"] == "shorter final" and abs(tries.changes[0]["gain"] - 0.1) < 1e-9
+    assert tries.shorts == [{"t": 600, "aircraft": "AAA1", "abreast_nm": 10.4, "beside_nm": 5.0, "alt_ft": 4000,
+                             "cas_kt": 210, "outcome": "made"}]
+    tries._joined(SimpleNamespace(views=lambda: [view(along=10.1, lateral=0.1, alt_ft=3000.0, loc=True)]))
+    assert tries.shorts[0]["joined_nm"] == 10.1 and tries.shorts[0]["joined_ft"] == 3000
+    tries, forced, jobs = flown(quicker, view(alt_ft=3200.0))
+    assert forced and [len(j) for j in jobs] == [1, 4, 2]  # level by the time it turns: no slow crew to fly
+    slower_told = {**standing, "AAA1": [1, downwind, 2, 2]}  # it has 3,000 ft and 170 kt already: both left alone
+    standing, kept = slower_told, standing
+    tries, forced, jobs = flown(quicker, view(alt_ft=3000.0))
+    assert [c[2] for c in jobs[1][2][0][2:4]] == [2, 2]
+    standing = kept
+    turned = lambda change: any(c[1] == 8 for c in change)  # noqa: E731
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 99.0, "go_arounds": ["AAA1"]}, view())
+    assert not forced and [len(j) for j in jobs] == [1, 4] and tries.shorts[0]["outcome"] == "not as safe"
+    tries, forced, jobs = flown(lambda k, change: dict(quiet), view())
+    assert not forced and tries.shorts[0]["outcome"] == "no quicker"
+    slow = lambda change: any(c[1] == 7 for c in change)  # noqa: E731
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 99.0,
+                                                   "go_arounds": ["AAA1"] if slow(change) else []}, view())
+    assert not forced and [len(j) for j in jobs] == [1, 4, 3]
+    assert tries.shorts[0]["outcome"] == "not as safe with more crews" and turned(jobs[2][2][0])
+    for v in (view(along=12.0), view(along=9.0), view(lateral=-5.0), view(lateral=2.5), view(lateral=9.5),
+              view(alt_ft=4400.0), view(hdg=course), view(loc=True)):
+        tries, forced, jobs = flown(quicker, v)
+        assert not forced and [len(j) for j in jobs] == [1] and not tries.stats["looks_for_a_shorter_final"]
+    for mode in (0, 2, 6):  # told nothing, on its way to a stack, cleared: not on a downwind heading of the pupil's
+        quiet["told_mode"] = {"AAA1": mode}
+        tries, forced, jobs = flown(quicker, view())
+        assert not forced and [len(j) for j in jobs] == [1]
+    quiet["told_mode"] = {"AAA1": 1}
+    tries, forced, jobs = flown(lambda k, change: dict(quiet), view(), looks=4)
+    assert not forced and tries.stats["looks_for_a_shorter_final"] == 2  # nothing gained: tried twice, and no more
