@@ -114,6 +114,12 @@
   if ((S.ghosts || []).length) {
     document.getElementById('legend').insertAdjacentHTML('beforeend',
       '<span style="background:var(--real)"></span>real, before handover<span style="background:var(--ghost)"></span>real track after handover');
+    if (S.meta.source) {  // the credit the real positions carry, so that a picture or video of the replay carries it too
+      const credit = document.createElement('em');
+      credit.style.cssText = 'font-style:normal;margin-left:14px';
+      credit.textContent = 'real positions: ' + String(S.meta.source).replace(/ \(https?:[^)]*\)/, '');
+      document.getElementById('legend').appendChild(credit);
+    }
   }
 
   // Scores table

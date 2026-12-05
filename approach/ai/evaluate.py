@@ -8,7 +8,7 @@ sessions, in the same winds with the same pilots, so the only difference is who 
 speeds. Stage 1a's gate: across the sessions, gaps closer to the target than the speed-only
 controller, with no separation losses, no wake infringements and no more speed instructions.
 
-Separation losses swing a lot from one session to the next, so the summary also gives, for the
+Losses of separation swing a lot from one session to the next, so the summary also gives, for the
 AI minus the speed-only controller, each total difference with its 95% range: a difference
 inside the range could be chance. 120 sessions is the default (40 left too much to chance).
 

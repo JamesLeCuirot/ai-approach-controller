@@ -69,7 +69,7 @@ def chart(run: Path, out: Path) -> None:
     teacher_name = ("Rules controller it copied (eager release, speed then a longer downwind)" if stage == "1b"
                     else "Speed-only rules controller")
     panels = [("gap", "Distance from the target gap\nat landing (NM)"),
-              ("losses", "Separation losses\nper 100 arrivals"),
+              ("losses", "Losses of separation\nper 100 arrivals"),
               ("instructions", "Speed instructions\nper arrival")]
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": INK, "xtick.color": INK,
                          "ytick.color": INK, "font.family": "DejaVu Sans"})

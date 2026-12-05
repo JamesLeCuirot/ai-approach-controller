@@ -12,7 +12,7 @@ from approach.session import SessionLog
 LABELS = {
     "arrivals": "Arrivals",
     "landed": "Landed",
-    "separation_losses": "Separation losses",
+    "separation_losses": "Losses of separation",
     "wake_violations": "Wake spacing below minimum",
     "min_spacing_nm": "Closest spacing at runway (NM)",
     "mean_spacing_nm": "Average spacing at runway (NM)",
