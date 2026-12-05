@@ -251,6 +251,37 @@ def test_the_margin_holds_for_an_aircraft_levelled_off_above_one_slow_to_leave_a
     assert (k, h) == (15, 0.0)  # twelve miles away at first: counted from when it is within ten
 
 
+def test_with_the_margin_two_aircraft_bound_for_one_fix_are_separated_by_height_once_within_ten_miles(airport):
+    """Two arrivals going direct to TIMBA, forty miles from it and nine miles apart, one level at 8,000 ft and one
+    at 9,000 ft. By their tracks they stay miles apart for the next two minutes, so as it stands the upper one may
+    be given 8,000 ft. With the margin on they are bound for one stack and within ten miles of each other: it may
+    not. An aircraft bound for the other stack is judged by its track as before."""
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    tx, ty = airport.xy(airport.holds["TIMBA"].position)
+
+    def pair(other_fix="TIMBA"):
+        world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+        for cs, dy, alt in (("LEVEL", -4.5, 8000), ("ABOVE", 4.5, 9000)):
+            ll = airport.grid.to_latlon(tx - 40.0, ty + dy)
+            world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, alt, 220)
+        world.step(5)
+        world.instruct(Instruction("LEVEL", "direct", other_fix))
+        world.instruct(Instruction("ABOVE", "direct", "TIMBA"))
+        world.step(10)
+        return world.views()
+
+    views = pair()
+    assert {v.cs: v.fix for v in views} == {"LEVEL": "TIMBA", "ABOVE": "TIMBA"}
+    down = Instruction("ABOVE", "altitude", 8000)
+    assert SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=0).review(down, views)[0]
+    check = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300)
+    ok, why = check.review(down, views)
+    assert not ok and "LEVEL" in why
+    assert check.review(down, pair("WILLO"))[0]  # bound for different stacks: by their tracks
+
+
 def test_stage2_world_as_planned_adds_no_instructions_and_choices_take_effect():
     import torch as th
 
