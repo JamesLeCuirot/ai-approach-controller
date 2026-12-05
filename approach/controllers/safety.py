@@ -73,7 +73,7 @@ class SafetyCheck:
         """``level_margin_ft`` (0: off; with the model's look-ahead; None: from the environment variable
         APPROACH_LEVEL_MARGIN_FT): a level (or an expedite) is also blocked where it would leave the aircraft less
         than the vertical minimum plus this margin from another that is still changing height, within the lateral
-        minimum of it (or by the same stack: _by_a_stack), and closer than without it. The test below blocks at exactly
+        minimum of it (or within ten miles of it where either is holding: _closer), and closer than without it. The test below blocks at exactly
         1,000 ft as the model predicts it, and lets an instruction through that makes a loss already predicted no
         sooner. Of seven losses of separation traced on hard hours (5 December 2026), four were an aircraft told
         down with another about 1,000 ft below it that was coming down too (two in a stack stepped down together,
@@ -149,19 +149,6 @@ class SafetyCheck:
             return set()
         return {cs for cs, t in tracks.items()
                 if cs != involving and t.holding and math.hypot(t.x - me.x, t.y - me.y) < SAME_STACK_NM}
-
-    @staticmethod
-    def _by_a_stack(tracks: dict[str, Track], involving: str) -> set[str]:
-        """level_margin_ft: the aircraft within SAME_STACK_NM of `involving` where either of the two is holding. An
-        aircraft just turned out of a stack is still among its aircraft, and tracks round a stack do not hold: on a
-        hard hour (5 December 2026) one holding at 7,000 ft was given a heading and 6,000 ft, and ten seconds later
-        the one above it in the stack was given 7,000 ft. The two were six miles apart round the racetrack as they
-        came down and 2.9 NM apart 80 seconds on, the lower one, coming down at 550 ft/min, 869 ft below."""
-        me = tracks.get(involving)
-        if me is None:
-            return set()
-        return {cs for cs, t in tracks.items() if cs != involving and (me.holding or t.holding)
-                and math.hypot(t.x - me.x, t.y - me.y) < SAME_STACK_NM}
 
     @staticmethod
     def _first_conflict(pred, involving: str) -> tuple[int, str, float, float] | None:
@@ -307,26 +294,39 @@ class SafetyCheck:
             k, other, h, v = new
             return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
         if self.level_margin_ft > 0 and instr.kind in ("altitude", "expedite"):
-            closer = self._closer(without, with_it, i, names, stack | self._by_a_stack(tracks, instr.callsign))
+            closer = self._closer(without, with_it, i, names, stack, {cs for cs, t in tracks.items() if t.holding})
             if closer is not None:
                 k, other, h, v = closer
                 return False, (f"would leave it {v:,.0f} ft from {other}, {h:.1f} NM away, in about {(k + 1) * STEP_S} s "
                                f"while {other} is changing height")
         return True, ""
 
-    def _closer(self, without, with_it, i: int, names: list[str], near: set[str]) -> tuple[int, str, float, float] | None:
+    def _closer(self, without, with_it, i: int, names: list[str], near: set[str],
+                holders: set[str] = frozenset()) -> tuple[int, str, float, float] | None:
         """level_margin_ft: the first time in the look-ahead at which the instruction leaves the aircraft less than
         the vertical minimum plus the margin from another that is still changing height, within the lateral minimum
-        (or by the same stack: ``near``), closer than without the instruction. Whether the aircraft itself is still
-        changing height then makes no difference: one that has levelled off at the level another is slow to leave
-        is as close to it as one still coming down. An aircraft that is level is left out: another may come to
-        1,000 ft from it, and does not go through the level it has been given."""
-        need, me = V_SEP_FT + self.level_margin_ft, with_it[i]
+        of it, closer than without the instruction. Whether the aircraft itself is still changing height then makes
+        no difference: one that has levelled off at the level another is slow to leave is as close to it as one
+        still coming down. An aircraft that is level is left out: another may come to 1,000 ft from it, and does not
+        go through the level it has been given.
+
+        By a stack the miles between two aircraft are not counted on: where either of the two is holding
+        (``holders``), they count as within the lateral minimum for as long as they are within SAME_STACK_NM of each
+        other in the look-ahead (as those of ``near``, the aircraft's own stack, do throughout). Tracks round a stack
+        do not hold. On hard hours (5 December 2026) an aircraft holding at 7,000 ft was given a heading and 6,000 ft,
+        and ten seconds later the one above it in the stack was given 7,000 ft: six miles apart round the racetrack
+        as they came down, 2.9 NM apart 80 seconds on, the lower one, coming down at 550 ft/min, 869 ft below. And
+        an arrival on its way to a stack, 13 NM from it, was given a level that an aircraft holding there was
+        still coming down through: by their tracks they were to pass just over three miles apart, and passed at
+        2.8 NM, 396 ft apart."""
+        need, me, holding = V_SEP_FT + self.level_margin_ft, with_it[i], names[i] in holders
         for k in range(1, with_it.shape[1]):
             for j, other in enumerate(names):
                 if j == i or abs(with_it[j, k, 2] - with_it[j, k - 1, 2]) < 1.0:
                     continue
-                h = 0.0 if other in near else math.hypot(with_it[j, k, 0] - me[k, 0], with_it[j, k, 1] - me[k, 1])
+                h = math.hypot(with_it[j, k, 0] - me[k, 0], with_it[j, k, 1] - me[k, 1])
+                if other in near or ((holding or other in holders) and h < SAME_STACK_NM):
+                    h = 0.0
                 v = abs(with_it[j, k, 2] - me[k, 2])
                 if h < H_SEP_NM and v < need and v < abs(without[j, k, 2] - without[i, k, 2]) - 50.0:
                     return k, other, h, v
