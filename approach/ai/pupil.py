@@ -572,6 +572,7 @@ class Flight:
         self.owner: dict[str, str] = {}
         self.forced: dict[str, dict[int, tuple[int, float]]] = {}  # Trying: cs -> kind of answer -> (answer, until)
         self.off_stack: dict[str, float] = {}  # Trying's look for an idle runway: cs -> kept off its stack until
+        self.on_way: dict[str, float] = {}  # Trying's look for a way straight in: cs -> on its way in until
         self.hurry: dict[str, float] = {}  # Trying's way straight in: cs -> told to expedite its descent until
         self.expediting: dict[str, bool] = {}
         self.marked: dict[int, tuple] = {}  # an instruction of the teacher's this look -> what it changed in its marks
@@ -778,9 +779,13 @@ class Flight:
         3 speed) at ``answer`` until the session's time ``until``; the pupil answers freely again after.
         ``kind`` 4: the aircraft is kept off its stack until then: on a heading (the one the pupil thinks likeliest,
         where it has none to give) unless the pupil has it on one or clears it for the approach itself. ``kind`` 5:
-        until then it is told to expedite its descent whenever it has a level to go down to and is not expediting."""
+        until then it is told to expedite its descent whenever it has a level to go down to and is not expediting.
+        ``kind`` 6: until then it is on a way straight in, and is not told to climb (_no_climb)."""
         if kind == 4:
             self.off_stack[cs] = until
+            return
+        if kind == 6:
+            self.on_way[cs] = until
             return
         if kind == 5:
             self.hurry[cs] = until
@@ -794,6 +799,16 @@ class Flight:
             return False
         level = want[2] or told[2]
         return bool(level) and (level + 1) * 1000 <= v.alt_ft - 1000
+
+    def _no_climb(self, v, want: list[int], told: list[int]) -> bool:
+        """Whether the level the pupil wants for the aircraft is to be left out because Trying has it on a way
+        straight in (force, kind 6) and the level is a climb: above the level it has, or, told none yet, above
+        where it is. On a way in an aircraft is where the pupil's teacher never had one, and in a practice session
+        the pupil told one to descend to FL70, climb to FL110 and descend to 3,000 ft within twenty seconds; it lost
+        a minute of its descent and went around."""
+        if self.session.world.t >= getattr(self, "on_way", {}).get(v.cs, -1e9) or not want[2]:
+            return False
+        return want[2] > told[2] if told[2] else (want[2] + 1) * 1000 > v.alt_ft + 300.0
 
     def _pick(self, logits, i: int, told: list[int]) -> list[int]:
         """What the pupil wants of aircraft i: the likeliest answer of each kind; with ``steady``, a small change to
@@ -844,6 +859,9 @@ class Flight:
                 k["held"][i, 0] = True
                 if told[i][0] != 1 and want[1] in (0, told[i][1]):
                     want[1] = int(state["logits"]["hdg"][0, i][1:].argmax()) + 1  # no heading of its own to give
+            if self._no_climb(vs[i], want, told[i]):
+                want[2] = told[i][2]  # on a way straight in: not told to climb
+                k["held"][i, 2] = True
             return want
 
         def say(i, want):
@@ -1062,6 +1080,8 @@ WAY_RUN_ON_FT_PER_NM = 340.0  # way_in: a way in steeper than this that is turne
 WAY_RUN_ON_S = 180.0  # the aircraft is left at its speed and told to expedite for this long, to be lower at the next try,
 WAY_RUN_ON_TOLERANCE = 0.05  # where the copies show that as safe and no worse than this (half an aircraft-minute)
 WAY_AGAIN_ALONG_NM, WAY_AGAIN_BEYOND_NM = 13.0, 18.0  # (having run on, it may be this near when it is tried again)
+SLOW_CREW_U = 0.05  # way_in: the way in must also come right with the aircraft's own crew flown this far down the
+#                     measured spread of descent rates (one of the slowest twentieth) for the whole of the copy
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
@@ -1106,6 +1126,9 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     log = {"losses": [], "go_arounds": [], "gaps": []}
     _instrument(env, log)
     for c in ([] if change is None else change if isinstance(change[0], (tuple, list)) else [change]):
+        if c[1] == 7:  # (not a change to what it is told: its crew, in this copy, is one of the slowest down)
+            _slow_crew(world, c[0])
+            continue
         flight.force(c[0], c[1], c[2], env.session.t + (c[3] if len(c) > 3 else hold_s))  # (one change, or several)
     rma = world.airport.rma(env.session.log.meta.get("runway"))
     inside = {v.cs for v in world.views() if rma is not None and rma.contains(v.x, v.y)}
@@ -1149,6 +1172,24 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     return {"aircraft_minutes": minutes, "left_area": sorted(left), "late": unsettled,
             "minutes_to_go": minutes_to_go(flight, world, env.session.t), "told_spd": told_spd or {},
             "told_mode": told_mode or {}, **log}
+
+
+def _slow_crew(world, cs: str, u: float = SLOW_CREW_U) -> None:
+    """In a copy: the aircraft's crew comes down as one ``u`` of the way up the measured spread of descent rates
+    does, and stays there for as long as the copy flies (a change of kind 7 in what a copy is given). A crew drawn
+    for a copy wanders back to the middle of the spread within a minute or two, as a real crew usually does, so no
+    number of drawn crews shows what one that stays slow does: in the live hour of 4 December 2026 flown again, an
+    arrival brought straight in came down at about 1,000 ft/min for five minutes where the middle crew does 1,950,
+    was 2,300 ft above the glide path at the final approach and went around, and all four sets of crews drawn for
+    the copies had made the way in."""
+    from approach.sim.world import profiles_at
+
+    p = world.pilots.get(cs)
+    if p is None or not getattr(world, "measured", False) or not getattr(p, "descent_profile", None):
+        return
+    p.descent_u = u
+    p.descent_profile, p.expedite_profile = profiles_at(world.airport.icao, round(u, 3))
+    p.drift_t = float("inf")  # (a drifting crew's place is moved no more: World._descent_tick)
 
 
 def minutes_to_go(flight: "Flight", world, t: float) -> float:
@@ -1329,6 +1370,16 @@ class Trying:
     A way in steeper than WAY_STEEP_FT_PER_NM must come right with WAY_MORE_CREWS_STEEP more sets of crews, not
     WAY_MORE_CREWS: of the ways in made on the eleven practice sessions, the nine gentler than that brought no
     go-around, and one of the four steeper ones did.
+
+    After a go-around from the far side (5 December; practice session 45): an arrival handed over 39 NM
+    north-west of 08R was brought straight in, came down well, and three miles north of the final approach was
+    cleared for the approach on heading 045, the intercept heading the pupil has learnt from a teacher whose
+    aircraft all come from the south. From the north it points away from the line: the aircraft flew beside the
+    approach past the runway, went around, and landed 31 minutes after its handover. So an aircraft on the far side
+    of the line (the north of either runway) is not tried: over 106 days the real controllers bring an arrival
+    from the north-west straight in for 08R about one time in ten. A way in must also come right with the
+    aircraft's own crew flown as one of the slowest twentieth for the whole of the copy (_slow_crew). And an
+    aircraft on a way in is not told to climb (Flight._no_climb).
 
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
@@ -1620,6 +1671,7 @@ class Trying:
         for v in sorted(world.views(), key=lambda v: -math.hypot(v.along, v.lateral)):
             often, last = self.way_tried.get(v.cs, (0, -1e9))
             if (v.cs not in here or to_do.get(v.cs) not in (0, 2, 3) or v.loc or v.phase != "vectoring"
+                    or v.lateral * self._south() < 0.0  # (on the far side of the line: not tried, see the class)
                     or getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
                     or v.along < (WAY_AGAIN_ALONG_NM if often else WAY_ALONG_NM)
                     or math.hypot(v.along, v.lateral) < (WAY_AGAIN_BEYOND_NM if often else WAY_BEYOND_NM)
@@ -1640,7 +1692,7 @@ class Trying:
                 hold = max(60.0, (miles - WAY_SHORT_NM) / max(v.gs_kt, 150.0) * 3600.0)
                 slope = (v.alt_ft - field_ft) / (miles + join)
                 cands.append([(v.cs, 4, 1, hold + WAY_OFF_STACK_S), (v.cs, 1, hdg_class(heading, flight.geo), hold),
-                              (v.cs, 3, keep, QUICK_HOLD_S)]
+                              (v.cs, 3, keep, QUICK_HOLD_S), (v.cs, 6, 1, hold + WAY_OFF_STACK_S)]
                              + ([(v.cs, 5, 1, hold + WAY_OFF_STACK_S)] if slope >= WAY_HURRY_FT_PER_NM else []))
                 joins.append(join)
                 slopes.append(slope)
@@ -1672,9 +1724,16 @@ class Trying:
             way["outcome"] = "made"
             self.changes.append({"t": round(t), "aircraft": v.cs, "kind": "straight in", "answer": cands[best][1][2],
                                  "join_nm": round(joins[best], 1), "gain": round(gain, 2),
-                                 "held_s": round(cands[best][1][3]), "expedite": len(cands[best]) > 3})
+                                 "held_s": round(cands[best][1][3]),
+                                 "expedite": any(c[1] == 5 for c in cands[best])})
             return True
         return False
+
+    def _south(self) -> float:
+        """The side of the final approach line (-1 left, +1 right, as seen on final, like an aircraft's lateral)
+        that lies to the south: the side the pupil's teacher works from, on either runway."""
+        ap, runway = self.env.session.world.airport, self.flight.geo["runway"]
+        return -1.0 if ap.centreline_point(runway, 10.0, -1.0)[1] < ap.centreline_point(runway, 10.0, 1.0)[1] else 1.0
 
     def _way_made(self, v, t: float, seeds: list[int], base: list[dict], first: list[dict], cands: list,
                   safe, way: dict, slopes: list[float]) -> tuple[int, float] | None:
@@ -1703,10 +1762,16 @@ class Trying:
         # way in differs from one without it by the luck of other draws before any aircraft is brought in.)
         n_more = WAY_MORE_CREWS_STEEP if slopes[best] > WAY_STEEP_FT_PER_NM else WAY_MORE_CREWS
         more_seeds = [random.Random(seeds[0] + 7919 * (k + 1)).randrange(1 << 30) for k in range(n_more)]
-        more = self._fly([(sd, cands[best]) for sd in more_seeds], WAY_HORIZON_S)
-        worst = max(self._harm(b) for b in base)
+        # And with its own crew flown as one of the slowest twentieth for the whole of the copy (_slow_crew): a
+        # drawn crew wanders back to the middle of the spread, and the crew it has may not.
+        more = self._fly([(sd, cands[best]) for sd in more_seeds]
+                         + [(seeds[0], cands[best] + [(v.cs, 7, 0, 0.0)])], WAY_HORIZON_S)
+        slow, worst = more.pop(), max(self._harm(b) for b in base)
         if any("error" in r or self._in_trouble(r, v.cs) or self._harm(r) > worst for r in more):
             way["outcome"] = "not as safe with more crews"
+            return None
+        if "error" in slow or self._in_trouble(slow, v.cs) or self._harm(slow) > worst:
+            way["outcome"] = "not as safe with its own crew slow"
             return None
         return best, gain
 

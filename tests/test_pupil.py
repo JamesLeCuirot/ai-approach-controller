@@ -923,6 +923,52 @@ def test_an_expedite_held_for_an_aircraft_is_asked_for_only_while_it_has_a_level
                           P.geometry("08R")) == [("altitude", 5000), ("expedite", None)]
 
 
+def test_an_aircraft_on_a_way_straight_in_is_not_told_to_climb():
+    """Trying marks an aircraft as on a way straight in (force, kind 6). Until the time given, a level above the
+    one it has is left out, and so is a level above where it is when it has been told none; a lower level is not."""
+    flight = object.__new__(P.Flight)
+    flight.session = SimpleNamespace(world=SimpleNamespace(t=100.0))
+    flight.hurry, flight.forced, flight.off_stack, flight.on_way = {}, {}, {}, {}
+    v = SimpleNamespace(cs="AAA1", alt_ft=8400.0)
+    assert not flight._no_climb(v, [1, 5, 10, 0], [1, 5, 6, 0])  # not on a way in
+    flight.force("AAA1", 6, 1, 400.0)
+    assert flight.on_way == {"AAA1": 400.0} and not flight.forced and not flight.off_stack and not flight.hurry
+    assert flight._no_climb(v, [1, 5, 10, 0], [1, 5, 6, 0])  # FL110 where it has FL70
+    assert not flight._no_climb(v, [1, 5, 2, 0], [1, 5, 6, 0])  # 3,000 ft: down
+    assert not flight._no_climb(v, [1, 5, 0, 0], [1, 5, 6, 0])  # no new level
+    assert flight._no_climb(v, [1, 5, 8, 0], [1, 5, 0, 0])  # told none yet: FL90 from 8,400 ft is a climb
+    assert not flight._no_climb(v, [1, 5, 7, 0], [1, 5, 0, 0])  # 8,000 ft from 8,400 ft is not
+    assert not flight._no_climb(SimpleNamespace(cs="BBB2", alt_ft=8400.0), [1, 5, 10, 0], [1, 5, 6, 0])
+    flight.session.world.t = 400.0
+    assert not flight._no_climb(v, [1, 5, 10, 0], [1, 5, 6, 0])  # the time is up
+
+
+def test_in_a_copy_an_aircrafts_own_crew_can_be_kept_among_the_slowest_down():
+    """A change of kind 7 in what a copy is given: the aircraft's crew comes down as one of the slowest twentieth
+    does and stays there, where a drifting crew's place would have wandered."""
+    from approach.instructions import Instruction
+    from approach.sim.world import World, profiles_at
+
+    ap = P.airport()
+    world = World(ap, "08R", seed=5, pilots="drifting", descents="by_speed")
+    for cs, x in (("SLOW", -30.0), ("OTHER", -34.0)):
+        ll = ap.grid.to_latlon(x, -14.0)
+        world.spawn(cs, "A320", ll.lat, ll.lon, 78.0, 12000, 250)
+    world.step(5)
+    P._slow_crew(world, "SLOW")
+    P._slow_crew(world, "NOBODY")  # (an aircraft that is not there: nothing)
+    slow, other = world.pilots["SLOW"], world.pilots["OTHER"]
+    assert slow.descent_u == P.SLOW_CREW_U and slow.drift_t == float("inf")
+    assert (slow.descent_profile, slow.expedite_profile) == profiles_at(ap.icao, round(P.SLOW_CREW_U, 3))
+    before = other.descent_u
+    for cs in ("SLOW", "OTHER"):
+        world.instruct(Instruction(cs, "altitude", 4000))
+    world.step(240)
+    assert slow.descent_u == P.SLOW_CREW_U and other.descent_u != before  # one stays where it was put, one wanders
+    alts = {v.cs: v.alt_ft for v in world.views()}
+    assert alts["SLOW"] > 12000 - 240 / 60 * 1500  # (and comes down slowly: the middle crew does some 1,500 ft/min here)
+
+
 def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copies_show_it_safe_and_quicker():
     """No trouble ahead. AAA1, 38 NM south-west of 08R at 12,000 ft, is on its way to its stack. It is tried
     straight towards the final approach line, 16 and 20 NM out, with the first set of crews, and the better of the
@@ -931,7 +977,9 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
     9,000 ft it is not). Where the second set of crews shows a go-around it is not brought in; an aircraft whose
     track would meet the line too steeply is not tried at all; and no aircraft is tried more than twice. From
     15,000 ft the way in is steeper still: turned down at the first try, the aircraft is left at its speed and told
-    to expedite on the way it is going, where the copies show that as safe and no slower, and is tried again."""
+    to expedite on the way it is going, where the copies show that as safe and no slower, and is tried again.
+    A way in must also come right with the aircraft's own crew kept slow for the whole of a copy, and an aircraft
+    north of the line is not tried."""
     ap, geo = P.airport(), P.geometry("08R")
     quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 100.0,
              "told_spd": {"AAA1": 7}, "told_mode": {"AAA1": 2, "BBB2": 2}}
@@ -960,12 +1008,15 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
 
     far = [view("AAA1", 32.7, 19.4)]
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 97.0 - (change[1][3] > 215.0)}, far)
-    assert [len(j) for j in jobs] == [1, 4, 1, 2] and jobs[1][0] == (None, 900) and jobs[2][0][1] == 900
-    assert jobs[3] == [jobs[2][0]] * 2  # (and with two more sets of crews)
+    assert [len(j) for j in jobs] == [1, 4, 1, 3] and jobs[1][0] == (None, 900) and jobs[2][0][1] == 900
+    assert jobs[3][:2] == [jobs[2][0]] * 2  # (and with two more sets of crews)
     made = jobs[2][0][0]  # (the nearer place: its heading is held the longer, and it came out the quicker)
-    assert made == jobs[1][2][0] and [c[:2] for c in made] == [("AAA1", 4), ("AAA1", 1), ("AAA1", 3), ("AAA1", 5)]
+    assert jobs[3][2] == (made + [("AAA1", 7, 0, 0.0)], 900)  # (and with its own crew one of the slowest down)
+    assert made == jobs[1][2][0]
+    assert [c[:2] for c in made] == [("AAA1", 4), ("AAA1", 1), ("AAA1", 3), ("AAA1", 6), ("AAA1", 5)]
     assert forced == [(c[0], c[1], c[2], 600.0 + c[3]) for c in made] and made[2][2:] == (0, 180.0)
-    assert made[3][2:] == (1, made[0][3])  # (285 ft for each NM of the way in: an expedite while it is off its stack)
+    assert made[3][2:] == (1, made[0][3])  # (on a way in for as long as it is kept off its stack: not told to climb)
+    assert made[4][2:] == (1, made[0][3])  # (285 ft for each NM of the way in: an expedite while it is off its stack)
     jx, jy = ap.centreline_point("08R", 16.0)
     bearing = math.degrees(math.atan2(jx - far[0].x, jy - far[0].y)) % 360.0
     assert abs((P.hdg_value(made[1][2], geo) - bearing + 180.0) % 360.0 - 180.0) <= 2.5
@@ -978,13 +1029,20 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
     assert 280 <= tries.ways[0]["ft_per_nm"][0] <= 290
     lower = [view("AAA1", 32.7, 19.4, 9000.0)]  # 212 ft for each NM: no expedite
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 97.0 - (change[1][3] > 215.0)}, lower)
-    assert [c[1] for c in forced] == [4, 1, 3] and not tries.changes[0]["expedite"]
+    assert [c[1] for c in forced] == [4, 1, 3, 6] and not tries.changes[0]["expedite"]
     tries, forced, _ = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0, "go_arounds": ["AAA1"] if k == 3 else []}, far)
     assert not forced and tries.stats["looks_for_a_way_in"] == 1  # quicker, and a go-around with the other crews
     assert tries.ways[0]["outcome"] == "not as safe with the other crews"
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0, "go_arounds": ["AAA1"] if k == 4 else []}, far)
     assert not forced and len(jobs) == 4  # quicker with both sets, and a go-around with one of the two sets more
     assert tries.ways[0]["outcome"] == "not as safe with more crews"
+    slow = lambda change: any(c[1] == 7 for c in change)  # noqa: E731  (the copy with its own crew kept slow)
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0,
+                                                   "go_arounds": ["AAA1"] if slow(change) else []}, far)
+    assert not forced and len(jobs) == 4  # it comes right with every set drawn, and not with a crew that stays slow
+    assert tries.ways[0]["outcome"] == "not as safe with its own crew slow"
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0}, [view("AAA1", 32.7, -19.4)])
+    assert not forced and [len(j) for j in jobs] == [1] and not tries.stats["looks_for_a_way_in"]  # the far side
     elsewhere = {**quiet, "go_arounds": ["CCC3"]}  # another aircraft goes around far ahead, changed or not
     tries, forced = _trying(standing, elsewhere, None)
     tries.env.session.world = SimpleNamespace(views=lambda: far, pilots={}, airport=ap)
@@ -992,7 +1050,7 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
     tries._fly = lambda jobs, horizon_s=None: [dict(elsewhere if c is None else {**elsewhere, "minutes_to_go": 96.0})
                                                for _, c in jobs]
     tries.look()
-    assert len(forced) == 4 and tries.stats["ways_in_made"] == 1  # no more trouble than there was: brought in
+    assert len(forced) == 5 and tries.stats["ways_in_made"] == 1  # no more trouble than there was: brought in
     for mode, tried in ((0, 1), (1, 0), (6, 0)):  # told nothing yet: tried too; on a heading or cleared: left alone
         quiet["told_mode"] = {"AAA1": mode}
         tries, forced, _ = flown(lambda k, change: dict(quiet), far)
@@ -1018,5 +1076,5 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
     tries, forced, _ = flown(lambda k, change: around if turn(change) else {**quiet, "minutes_to_go": 101.0}, high)
     assert not forced and tries.ways[0]["outcome"] == "not as safe with the first crews; slower run on"
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0}, high)
-    assert [len(j) for j in jobs] == [1, 4, 1, 4] and tries.stats["ways_in_made"] == 1  # (steep: four more sets)
+    assert [len(j) for j in jobs] == [1, 4, 1, 5] and tries.stats["ways_in_made"] == 1  # (steep: four more sets, and the slow crew)
 
