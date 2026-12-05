@@ -1,6 +1,6 @@
 """Fly as ``python -m approach.ai.pupil fly ...`` does and keep the whole flight, to trace how something came about.
 
-    KEEP=runs/pupil/margin/kept/hour_3 python scripts/keep_flight.py fly --model kept ... --part 3 4 --out <somewhere>
+    PYTHONPATH=. KEEP=runs/pupil/margin/kept/hour_3 python scripts/keep_flight.py fly --model kept ... --part 3 4 --out <somewhere>
 
 writes, beside what the flight itself writes:
 
