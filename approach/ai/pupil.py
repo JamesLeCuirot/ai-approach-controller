@@ -1153,6 +1153,7 @@ WAY_SLOW_S = (240.0, 150.0)  # way_slowed: from this long before it reaches the 
 WAY_SLOW_KT = (220.0, 180.0)  # way in is told no more than this speed, then this (Flight._way_speed);
 WAY_TURN_S = 30.0  # its heading is held this much longer, until the closing heading takes over SHORT_CLOSE_NM from the line
 WAY_ROOM_FOR = 2  # way_slowed: room is made by keeping at most this many other aircraft on their downwind (_room)
+WAY_NEXT = 3  # way_slowed: where the best way in with the first crews is turned down, the next best is tried: this many
 WAY_GATE_AT_NM = 6.0  # way_slowed: this far from the line, an aircraft on a way in is asked whether it will be low enough
 WAY_GATE_FT_PER_NM, WAY_GATE_FROM_NM = 100.0, 6.0  # there: it may meet the line this much above the glide path for
 #                     each NM that is beyond this many from the runway; higher, the way in is given up (Flight._closing)
@@ -1988,13 +1989,34 @@ class Trying:
         """way_in: which of the ways in tried is to be made, and what it gains; None where none is (``way`` then
         says why). ``first``: each flown with the first set of crews."""
         one = [self.score(r) - self.score(base[0]) if safe(r, base[0]) else None for r in first]
-        best = max((k for k, g in enumerate(one) if g is not None and g > 0), key=lambda k: one[k], default=None)
-        if best is None:
+        order = sorted((k for k, g in enumerate(one) if g is not None and g > 0), key=lambda k: -one[k])
+        if not order:
             way["outcome"] = ("not as safe with the first crews" if all(g is None for g in one)
                               else "no quicker with the first crews")
             way["first"] = [None if "error" in r else self._trouble_of(r, v.cs, base[0]) for r in first]
             return None
-        rest = self._fly([(s, cands[best]) for s in seeds[1:]], WAY_HORIZON_S)  # the best, with the other crews
+        # The best with the first crews goes on to the other crews. way_slowed: where it is turned down there, the
+        # next best does, up to WAY_NEXT of them: the way that gains most with one set of crews is often the one
+        # left fastest, and the slowed one, a little behind it with the first crews, is the one that comes right
+        # with the others (the hour of 28 November: 3.9 against 3.8 aircraft-minutes x 0.1 with the first crews; the
+        # first went around with the second set, the slowed one landed with all six sets it was then tried with).
+        order = order[:WAY_NEXT if getattr(self, "way_slowed", False) else 1]
+        for place, best in enumerate(order):
+            gain = self._way_right(v, seeds, base, first, cands, safe, way, slopes, best)
+            if gain is not None:
+                if len(order) > 1 or place:
+                    way["way"] = best
+                return best, gain
+            if place + 1 < len(order):  # (what turned this one down is kept, and the next is tried)
+                way.setdefault("turned_down", []).append(
+                    {"way": best, **{k: way.pop(k) for k in ("outcome", "other", "more", "slow") if k in way}})
+        return None
+
+    def _way_right(self, v, seeds: list[int], base: list[dict], first: list[dict], cands: list, safe, way: dict,
+                   slopes: list[float], best: int) -> float | None:
+        """way_in: whether the way in ``best``, safe and quicker with the first set of crews, comes right with the
+        others: what it gains over them all, or None (``way`` then says why)."""
+        rest = self._fly([(s, cands[best]) for s in seeds[1:]], WAY_HORIZON_S)  # with the other crews
         if not all(safe(r, b) for r, b in zip(rest, base[1:])):
             way["outcome"] = "not as safe with the other crews"
             way["other"] = [None if "error" in r else self._trouble_of(r, v.cs, b) for r, b in zip(rest, base[1:])]
@@ -2026,7 +2048,7 @@ class Trying:
             way["slow"] = None if "error" in slow else {**self._trouble_of(slow, v.cs, base[0]), "harm": self._harm(slow),
                                                         "worst_unchanged": worst}
             return None
-        return best, gain
+        return gain
 
     def _run_on(self, v, t: float, seeds: list[int], base: list[dict], keep: int, safe, way: dict) -> bool:
         """way_in: a steep way in was turned down at the first try. Whether the aircraft was left at its speed and
