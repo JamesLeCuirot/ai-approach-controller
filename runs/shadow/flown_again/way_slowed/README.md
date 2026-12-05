@@ -19,7 +19,8 @@ looks, so this is not a gain. The go-around was another aircraft's, on the netwo
 1,000 ft by 1 kt, in an hour that had gone differently after the first way in.
 
 Each hour's `ways_in` lists every way tried, how it came out and what trouble the copies showed. The aircraft itself
-went around in the copies of 42 of 48 ways tried as they were, and of 28 of 51 tried slowed. No way steeper than
+went around, with the first set of crews, in the copies of 42 of 48 ways tried as they were and of 29 of 51 tried
+slowed. No way steeper than
 335 ft for each NM was made (39 of the 58 looks).
 
 `tools/` holds the scripts this was found with (run from the repository's root with `PYTHONPATH=.`):
