@@ -1,0 +1,1384 @@
+{
+ "note": "The eleven recorded live hours flown again offline by the network kept, trying, from the arrivals it handed over live (approach.live.shadow refly, seed 1): as the network stands (no options), and with both options as merged on 5 December 2026 (the look for a way straight in and the look for time, each with its extra crews). Minutes are from handover to landing; real_minutes are the real controllers' for the same aircraft (each hour's compare.json).",
+ "hours": {
+  "2026-11-18T1822": {
+   "runway": "26L",
+   "as_it_stands": {
+    "handed_over": 14,
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.26,
+    "instructions": 354,
+    "blocked": 5,
+    "trying": {
+     "copies": 219,
+     "looks": 111,
+     "looks_with_trouble": 4,
+     "changes": 4,
+     "second_changes": 0
+    }
+   },
+   "both_options": {
+    "handed_over": 14,
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.76,
+    "instructions": 324,
+    "blocked": 2,
+    "trying": {
+     "copies": 254,
+     "looks": 111,
+     "looks_for_time": 11,
+     "looks_for_a_way_in": 4,
+     "ways_in_made": 1,
+     "changes_for_time": 2,
+     "looks_with_trouble": 4,
+     "changes": 3,
+     "second_changes": 0,
+     "for_time_turned_down": 1
+    }
+   },
+   "aircraft": {
+    "EJU95KL": {
+     "real_minutes": 12.0,
+     "as_it_stands": 13.4,
+     "both_options": 12.1
+    },
+    "VLG7654": {
+     "real_minutes": 15.6,
+     "as_it_stands": 16.9,
+     "both_options": 16.6
+    },
+    "EZY86ZG": {
+     "real_minutes": 15.1,
+     "as_it_stands": 16.8,
+     "both_options": 16.9
+    },
+    "EJU49FM": {
+     "real_minutes": 13.8,
+     "as_it_stands": 14.4,
+     "both_options": 14.5
+    },
+    "AUR610A": {
+     "real_minutes": 19.2,
+     "as_it_stands": 19.7,
+     "both_options": 19.8
+    },
+    "EWG474": {
+     "real_minutes": 12.3,
+     "as_it_stands": 13.1,
+     "both_options": 13.2
+    },
+    "EZY76BZ": {
+     "real_minutes": 21.4,
+     "as_it_stands": 18.2,
+     "both_options": 19.9
+    },
+    "EJU78WM": {
+     "real_minutes": 14.3,
+     "as_it_stands": 15.0,
+     "both_options": 17.0
+    },
+    "EJU36EF": {
+     "real_minutes": 11.7,
+     "as_it_stands": 17.7,
+     "both_options": 12.4
+    },
+    "RYR49FR": {
+     "real_minutes": 18.7,
+     "as_it_stands": 20.1,
+     "both_options": 18.9
+    },
+    "EZY71HM": {
+     "real_minutes": 11.2,
+     "as_it_stands": 13.0,
+     "both_options": 10.2
+    },
+    "CFG2CD": {
+     "real_minutes": 11.7,
+     "as_it_stands": 13.5,
+     "both_options": 13.4
+    },
+    "EXS8PF": {
+     "real_minutes": 16.1,
+     "as_it_stands": 17.8,
+     "both_options": 17.8
+    },
+    "IBE09KT": {
+     "real_minutes": 16.7,
+     "as_it_stands": 18.0,
+     "both_options": 18.0
+    }
+   }
+  },
+  "2026-11-19T1024": {
+   "runway": "26L",
+   "as_it_stands": {
+    "handed_over": 12,
+    "landed": 12,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.3,
+    "instructions": 277,
+    "blocked": 3,
+    "trying": {
+     "copies": 126,
+     "looks": 126
+    }
+   },
+   "both_options": {
+    "handed_over": 12,
+    "landed": 12,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 14.54,
+    "instructions": 238,
+    "blocked": 1,
+    "trying": {
+     "copies": 191,
+     "looks": 126,
+     "looks_for_a_way_in": 5,
+     "ways_in_made": 3,
+     "looks_for_time": 6,
+     "changes_for_time": 3,
+     "for_time_turned_down": 1
+    }
+   },
+   "aircraft": {
+    "EFW7HF": {
+     "real_minutes": 16.1,
+     "as_it_stands": 16.9,
+     "both_options": 16.9
+    },
+    "EZY25UE": {
+     "real_minutes": 11.0,
+     "as_it_stands": 13.2,
+     "both_options": 11.3
+    },
+    "EZY58UG": {
+     "real_minutes": 11.6,
+     "as_it_stands": 13.6,
+     "both_options": 13.7
+    },
+    "THY6YE": {
+     "real_minutes": 12.3,
+     "as_it_stands": 12.9,
+     "both_options": 12.9
+    },
+    "AUR604A": {
+     "real_minutes": 16.3,
+     "as_it_stands": 17.8,
+     "both_options": 17.4
+    },
+    "PGT75UJ": {
+     "real_minutes": 12.6,
+     "as_it_stands": 14.4,
+     "both_options": 13.3
+    },
+    "EZY52WC": {
+     "real_minutes": 19.0,
+     "as_it_stands": 20.1,
+     "both_options": 18.9
+    },
+    "NSZ62Q": {
+     "real_minutes": 12.2,
+     "as_it_stands": 13.5,
+     "both_options": 12.2
+    },
+    "KQA109": {
+     "real_minutes": null,
+     "as_it_stands": 18.3,
+     "both_options": 16.1
+    },
+    "AEE6LW": {
+     "real_minutes": 11.3,
+     "as_it_stands": 13.0,
+     "both_options": 12.0
+    },
+    "RYR49FR": {
+     "real_minutes": 12.7,
+     "as_it_stands": 15.4,
+     "both_options": 15.4
+    },
+    "AIC95H": {
+     "real_minutes": 13.3,
+     "as_it_stands": 14.4,
+     "both_options": 14.4
+    }
+   }
+  },
+  "2026-11-25T1708": {
+   "runway": "08R",
+   "as_it_stands": {
+    "handed_over": 10,
+    "landed": 10,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.11,
+    "instructions": 188,
+    "blocked": 1,
+    "trying": {
+     "copies": 120,
+     "looks": 120
+    }
+   },
+   "both_options": {
+    "handed_over": 10,
+    "landed": 10,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.82,
+    "instructions": 190,
+    "blocked": 0,
+    "trying": {
+     "copies": 159,
+     "looks": 120,
+     "looks_for_a_way_in": 4,
+     "ways_in_made": 2,
+     "looks_for_time": 3,
+     "changes_for_time": 1,
+     "run_ons": 1
+    }
+   },
+   "aircraft": {
+    "EZY9096": {
+     "real_minutes": 13.9,
+     "as_it_stands": 13.3,
+     "both_options": 13.3
+    },
+    "AUR8LG": {
+     "real_minutes": 13.0,
+     "as_it_stands": 14.6,
+     "both_options": 12.3
+    },
+    "SWR5GM": {
+     "real_minutes": 15.2,
+     "as_it_stands": 16.9,
+     "both_options": 17.0
+    },
+    "EZY43KV": {
+     "real_minutes": 16.4,
+     "as_it_stands": 18.0,
+     "both_options": 18.0
+    },
+    "EZY79DX": {
+     "real_minutes": 16.4,
+     "as_it_stands": 18.0,
+     "both_options": 18.0
+    },
+    "EZY53NC": {
+     "real_minutes": 11.4,
+     "as_it_stands": 13.9,
+     "both_options": 13.5
+    },
+    "EZY93TV": {
+     "real_minutes": 16.8,
+     "as_it_stands": 18.4,
+     "both_options": 18.4
+    },
+    "RYR81UL": {
+     "real_minutes": 16.7,
+     "as_it_stands": 13.1,
+     "both_options": 12.9
+    },
+    "UAE7TR": {
+     "real_minutes": 16.6,
+     "as_it_stands": 17.2,
+     "both_options": 17.2
+    },
+    "TOM8091": {
+     "real_minutes": 16.7,
+     "as_it_stands": 17.8,
+     "both_options": 17.8
+    }
+   }
+  },
+  "2026-11-27T1411": {
+   "runway": "08R",
+   "as_it_stands": {
+    "handed_over": 19,
+    "landed": 19,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 17.58,
+    "instructions": 440,
+    "blocked": 12,
+    "trying": {
+     "copies": 429,
+     "looks": 147,
+     "looks_with_trouble": 10,
+     "changes": 10,
+     "second_changes": 0
+    }
+   },
+   "both_options": {
+    "handed_over": 19,
+    "landed": 19,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.67,
+    "instructions": 430,
+    "blocked": 3,
+    "trying": {
+     "copies": 366,
+     "looks": 147,
+     "looks_for_a_way_in": 20,
+     "looks_for_time": 11,
+     "changes_for_time": 2,
+     "looks_with_trouble": 3,
+     "changes": 3,
+     "second_changes": 0,
+     "run_ons": 2
+    }
+   },
+   "aircraft": {
+    "TOM1XE": {
+     "real_minutes": 15.6,
+     "as_it_stands": 17.1,
+     "both_options": 17.1
+    },
+    "RYR75QP": {
+     "real_minutes": 14.8,
+     "as_it_stands": 18.4,
+     "both_options": 18.5
+    },
+    "EZY61JC": {
+     "real_minutes": 15.1,
+     "as_it_stands": 17.5,
+     "both_options": 17.6
+    },
+    "MAC101": {
+     "real_minutes": 15.0,
+     "as_it_stands": 18.2,
+     "both_options": 17.2
+    },
+    "EFW12LS": {
+     "real_minutes": 16.1,
+     "as_it_stands": 17.5,
+     "both_options": 16.8
+    },
+    "EZY49ZD": {
+     "real_minutes": 14.4,
+     "as_it_stands": 15.9,
+     "both_options": 15.1
+    },
+    "EZY92RC": {
+     "real_minutes": 14.8,
+     "as_it_stands": 16.6,
+     "both_options": 17.1
+    },
+    "EZY23HL": {
+     "real_minutes": 10.6,
+     "as_it_stands": 18.1,
+     "both_options": 14.0
+    },
+    "EZY82GA": {
+     "real_minutes": 14.1,
+     "as_it_stands": 17.0,
+     "both_options": 16.6
+    },
+    "EZY63YD": {
+     "real_minutes": 14.8,
+     "as_it_stands": 16.8,
+     "both_options": 16.9
+    },
+    "TOM473": {
+     "real_minutes": 12.8,
+     "as_it_stands": 18.6,
+     "both_options": 12.7
+    },
+    "CFG6LM": {
+     "real_minutes": 17.2,
+     "as_it_stands": 18.3,
+     "both_options": 18.8
+    },
+    "EZY32AB": {
+     "real_minutes": 16.4,
+     "as_it_stands": 21.4,
+     "both_options": 18.9
+    },
+    "RAM802L": {
+     "real_minutes": 14.9,
+     "as_it_stands": 17.6,
+     "both_options": 15.1
+    },
+    "EXS081C": {
+     "real_minutes": 17.1,
+     "as_it_stands": 18.6,
+     "both_options": 18.3
+    },
+    "ABY258": {
+     "real_minutes": 16.8,
+     "as_it_stands": 16.2,
+     "both_options": 16.4
+    },
+    "EZY67WE": {
+     "real_minutes": 17.4,
+     "as_it_stands": 17.1,
+     "both_options": 17.3
+    },
+    "EZY57EZ": {
+     "real_minutes": 11.6,
+     "as_it_stands": 17.8,
+     "both_options": 17.4
+    },
+    "VLG39GR": {
+     "real_minutes": 12.8,
+     "as_it_stands": 15.3,
+     "both_options": 15.0
+    }
+   }
+  },
+  "2026-11-28T1605": {
+   "runway": "08R",
+   "as_it_stands": {
+    "handed_over": 12,
+    "landed": 12,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.37,
+    "instructions": 294,
+    "blocked": 6,
+    "trying": {
+     "copies": 288,
+     "looks": 147,
+     "looks_with_trouble": 5,
+     "changes": 5,
+     "second_changes": 0
+    }
+   },
+   "both_options": {
+    "handed_over": 12,
+    "landed": 12,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 14.87,
+    "instructions": 277,
+    "blocked": 1,
+    "trying": {
+     "copies": 264,
+     "looks": 144,
+     "looks_for_a_way_in": 14,
+     "looks_for_time": 3,
+     "run_ons": 2,
+     "looks_with_trouble": 2,
+     "changes": 2,
+     "second_changes": 0
+    }
+   },
+   "aircraft": {
+    "EFW8ZT": {
+     "real_minutes": 10.0,
+     "as_it_stands": 13.6,
+     "both_options": 13.6
+    },
+    "THY8SF": {
+     "real_minutes": 16.9,
+     "as_it_stands": 16.3,
+     "both_options": 16.3
+    },
+    "EZY27JM": {
+     "real_minutes": 9.3,
+     "as_it_stands": 12.6,
+     "both_options": 12.6
+    },
+    "NOZ1308": {
+     "real_minutes": 15.8,
+     "as_it_stands": 17.9,
+     "both_options": 17.9
+    },
+    "EXS55GC": {
+     "real_minutes": 9.5,
+     "as_it_stands": 11.3,
+     "both_options": 11.3
+    },
+    "TOM1WA": {
+     "real_minutes": 9.7,
+     "as_it_stands": 12.3,
+     "both_options": 12.3
+    },
+    "TOM8101": {
+     "real_minutes": 19.4,
+     "as_it_stands": 15.8,
+     "both_options": 15.9
+    },
+    "CSN653": {
+     "real_minutes": 15.8,
+     "as_it_stands": 17.8,
+     "both_options": 18.2
+    },
+    "AEA38MB": {
+     "real_minutes": 17.6,
+     "as_it_stands": 17.3,
+     "both_options": 14.0
+    },
+    "RAM814": {
+     "real_minutes": 14.2,
+     "as_it_stands": 15.9,
+     "both_options": 14.2
+    },
+    "BAW2044": {
+     "real_minutes": 12.6,
+     "as_it_stands": 15.8,
+     "both_options": 15.0
+    },
+    "RYR9DA": {
+     "real_minutes": 17.8,
+     "as_it_stands": 18.0,
+     "both_options": 17.2
+    }
+   }
+  },
+  "2026-11-29T1602": {
+   "runway": "26L",
+   "as_it_stands": {
+    "handed_over": 17,
+    "landed": 17,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.18,
+    "instructions": 393,
+    "blocked": 23,
+    "trying": {
+     "copies": 216,
+     "looks": 122,
+     "looks_with_trouble": 4,
+     "changes": 4,
+     "second_changes": 0
+    }
+   },
+   "both_options": {
+    "handed_over": 17,
+    "landed": 17,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.11,
+    "instructions": 396,
+    "blocked": 14,
+    "trying": {
+     "copies": 270,
+     "looks": 122,
+     "looks_for_a_way_in": 8,
+     "looks_for_time": 11,
+     "ways_in_made": 3,
+     "changes_for_time": 1,
+     "looks_with_trouble": 2,
+     "changes": 2,
+     "second_changes": 0
+    }
+   },
+   "aircraft": {
+    "BTI6BL": {
+     "real_minutes": 11.1,
+     "as_it_stands": 12.6,
+     "both_options": 12.6
+    },
+    "THY8SF": {
+     "real_minutes": 12.6,
+     "as_it_stands": 14.4,
+     "both_options": 14.4
+    },
+    "UZB203": {
+     "real_minutes": 13.3,
+     "as_it_stands": 13.0,
+     "both_options": 12.9
+    },
+    "EZY16ZV": {
+     "real_minutes": 16.1,
+     "as_it_stands": 16.9,
+     "both_options": 16.9
+    },
+    "EZY52NU": {
+     "real_minutes": 13.5,
+     "as_it_stands": 13.6,
+     "both_options": 13.5
+    },
+    "EZY28AX": {
+     "real_minutes": 18.4,
+     "as_it_stands": 18.8,
+     "both_options": 18.6
+    },
+    "EZY61JC": {
+     "real_minutes": 15.8,
+     "as_it_stands": 16.6,
+     "both_options": 16.9
+    },
+    "EZY35JQ": {
+     "real_minutes": 16.5,
+     "as_it_stands": 18.3,
+     "both_options": 18.2
+    },
+    "AEA38MB": {
+     "real_minutes": 15.4,
+     "as_it_stands": 16.8,
+     "both_options": 16.9
+    },
+    "EZY43KV": {
+     "real_minutes": 12.4,
+     "as_it_stands": 13.0,
+     "both_options": 12.0
+    },
+    "TOM089": {
+     "real_minutes": 11.8,
+     "as_it_stands": 12.9,
+     "both_options": 12.2
+    },
+    "RYR1FB": {
+     "real_minutes": 23.8,
+     "as_it_stands": 20.0,
+     "both_options": 19.7
+    },
+    "EZY93TV": {
+     "real_minutes": 15.7,
+     "as_it_stands": 15.9,
+     "both_options": 17.2
+    },
+    "EZY27JM": {
+     "real_minutes": 15.4,
+     "as_it_stands": 19.2,
+     "both_options": 17.5
+    },
+    "RYR49FR": {
+     "real_minutes": 23.2,
+     "as_it_stands": 19.3,
+     "both_options": 19.3
+    },
+    "WZZ5459": {
+     "real_minutes": 17.4,
+     "as_it_stands": 17.4,
+     "both_options": 18.3
+    },
+    "EZY82YK": {
+     "real_minutes": 20.2,
+     "as_it_stands": 16.4,
+     "both_options": 16.8
+    }
+   }
+  },
+  "2026-11-29T1839": {
+   "runway": "26L",
+   "as_it_stands": {
+    "handed_over": 20,
+    "landed": 20,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.66,
+    "instructions": 436,
+    "blocked": 4,
+    "trying": {
+     "copies": 324,
+     "looks": 140,
+     "looks_with_trouble": 8,
+     "changes": 7,
+     "second_changes": 0
+    }
+   },
+   "both_options": {
+    "handed_over": 20,
+    "landed": 20,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.55,
+    "instructions": 456,
+    "blocked": 3,
+    "trying": {
+     "copies": 302,
+     "looks": 140,
+     "looks_for_time": 18,
+     "changes_for_time": 2,
+     "looks_for_a_way_in": 5,
+     "looks_with_trouble": 2,
+     "changes": 2,
+     "second_changes": 0
+    }
+   },
+   "aircraft": {
+    "RYR30RU": {
+     "real_minutes": 18.7,
+     "as_it_stands": 17.6,
+     "both_options": 17.6
+    },
+    "EWG474": {
+     "real_minutes": 17.2,
+     "as_it_stands": 14.1,
+     "both_options": 13.0
+    },
+    "EJU78WM": {
+     "real_minutes": 18.4,
+     "as_it_stands": 14.9,
+     "both_options": 15.8
+    },
+    "IBE09KT": {
+     "real_minutes": 18.3,
+     "as_it_stands": 20.5,
+     "both_options": 18.4
+    },
+    "EJU95KL": {
+     "real_minutes": 18.8,
+     "as_it_stands": 16.2,
+     "both_options": 15.6
+    },
+    "CFG2CD": {
+     "real_minutes": 20.2,
+     "as_it_stands": 15.3,
+     "both_options": 15.5
+    },
+    "VLG49XK": {
+     "real_minutes": 18.9,
+     "as_it_stands": 18.1,
+     "both_options": 18.2
+    },
+    "NOZ1308": {
+     "real_minutes": 15.8,
+     "as_it_stands": 13.3,
+     "both_options": 13.2
+    },
+    "VLG83AM": {
+     "real_minutes": 15.4,
+     "as_it_stands": 13.7,
+     "both_options": 14.2
+    },
+    "EJU36EF": {
+     "real_minutes": 16.4,
+     "as_it_stands": 14.2,
+     "both_options": 14.9
+    },
+    "VLG9RK": {
+     "real_minutes": 13.4,
+     "as_it_stands": 13.0,
+     "both_options": 12.9
+    },
+    "EFW2BS": {
+     "real_minutes": 14.2,
+     "as_it_stands": 16.8,
+     "both_options": 18.4
+    },
+    "EZS8510": {
+     "real_minutes": 13.6,
+     "as_it_stands": 15.0,
+     "both_options": 13.3
+    },
+    "EFW8VP": {
+     "real_minutes": 12.9,
+     "as_it_stands": 13.6,
+     "both_options": 13.5
+    },
+    "EFW5BR": {
+     "real_minutes": 17.8,
+     "as_it_stands": 18.3,
+     "both_options": 18.1
+    },
+    "NSZ59T": {
+     "real_minutes": 11.6,
+     "as_it_stands": 13.3,
+     "both_options": 13.0
+    },
+    "RYR21QQ": {
+     "real_minutes": 18.4,
+     "as_it_stands": 18.0,
+     "both_options": 18.1
+    },
+    "EFW983X": {
+     "real_minutes": 12.5,
+     "as_it_stands": 15.2,
+     "both_options": 15.0
+    },
+    "EJU71BE": {
+     "real_minutes": 19.7,
+     "as_it_stands": 19.1,
+     "both_options": 19.2
+    },
+    "NOZ31F": {
+     "real_minutes": 14.2,
+     "as_it_stands": 13.3,
+     "both_options": 13.2
+    }
+   }
+  },
+  "2026-11-30T0629": {
+   "runway": "26L",
+   "as_it_stands": {
+    "handed_over": 20,
+    "landed": 20,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.0,
+    "instructions": 454,
+    "blocked": 13,
+    "trying": {
+     "copies": 334,
+     "looks": 139,
+     "looks_with_trouble": 7,
+     "changes": 7,
+     "second_changes": 0
+    }
+   },
+   "both_options": {
+    "handed_over": 20,
+    "landed": 20,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.76,
+    "instructions": 440,
+    "blocked": 14,
+    "trying": {
+     "copies": 388,
+     "looks": 139,
+     "looks_for_a_way_in": 8,
+     "looks_for_time": 13,
+     "looks_with_trouble": 6,
+     "changes": 6,
+     "second_changes": 0,
+     "changes_for_time": 1,
+     "for_time_turned_down": 1,
+     "ways_in_made": 1
+    }
+   },
+   "aircraft": {
+    "EZS46HM": {
+     "real_minutes": 12.1,
+     "as_it_stands": 13.7,
+     "both_options": 13.7
+    },
+    "EZS42BY": {
+     "real_minutes": 14.2,
+     "as_it_stands": 13.3,
+     "both_options": 13.3
+    },
+    "EJU62YF": {
+     "real_minutes": 10.9,
+     "as_it_stands": 14.1,
+     "both_options": 14.1
+    },
+    "EJU78AN": {
+     "real_minutes": 14.5,
+     "as_it_stands": 14.8,
+     "both_options": 14.7
+    },
+    "SIA312": {
+     "real_minutes": 14.6,
+     "as_it_stands": 14.3,
+     "both_options": 14.1
+    },
+    "TOM055": {
+     "real_minutes": 17.1,
+     "as_it_stands": 16.8,
+     "both_options": 16.2
+    },
+    "EWG4MJ": {
+     "real_minutes": 17.5,
+     "as_it_stands": 15.0,
+     "both_options": 14.5
+    },
+    "BAW5KW": {
+     "real_minutes": 15.8,
+     "as_it_stands": 17.6,
+     "both_options": 17.5
+    },
+    "BAW63H": {
+     "real_minutes": 16.9,
+     "as_it_stands": 16.8,
+     "both_options": 16.7
+    },
+    "WZZ625": {
+     "real_minutes": 17.0,
+     "as_it_stands": 13.0,
+     "both_options": 11.7
+    },
+    "EZY818": {
+     "real_minutes": 17.4,
+     "as_it_stands": 19.8,
+     "both_options": 19.5
+    },
+    "EJU37UT": {
+     "real_minutes": 15.9,
+     "as_it_stands": 17.7,
+     "both_options": 17.6
+    },
+    "AZW724": {
+     "real_minutes": 17.9,
+     "as_it_stands": 17.8,
+     "both_options": 16.9
+    },
+    "ABY265": {
+     "real_minutes": 15.7,
+     "as_it_stands": 13.2,
+     "both_options": 12.9
+    },
+    "EZY18FA": {
+     "real_minutes": 18.5,
+     "as_it_stands": 20.7,
+     "both_options": 20.5
+    },
+    "EJU41UZ": {
+     "real_minutes": 14.1,
+     "as_it_stands": 12.7,
+     "both_options": 12.9
+    },
+    "EJU8050": {
+     "real_minutes": 14.3,
+     "as_it_stands": 13.6,
+     "both_options": 13.9
+    },
+    "EZY53MF": {
+     "real_minutes": 19.9,
+     "as_it_stands": 19.8,
+     "both_options": 19.2
+    },
+    "SWR5YD": {
+     "real_minutes": 16.7,
+     "as_it_stands": 15.5,
+     "both_options": 15.4
+    },
+    "SHT1481": {
+     "real_minutes": 21.0,
+     "as_it_stands": 19.9,
+     "both_options": 20.0
+    }
+   }
+  },
+  "2026-12-01T0628": {
+   "runway": "26L",
+   "as_it_stands": {
+    "handed_over": 14,
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.8,
+    "instructions": 344,
+    "blocked": 11,
+    "trying": {
+     "copies": 175,
+     "looks": 135,
+     "looks_with_trouble": 2,
+     "changes": 2,
+     "second_changes": 0
+    }
+   },
+   "both_options": {
+    "handed_over": 14,
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.1,
+    "instructions": 305,
+    "blocked": 11,
+    "trying": {
+     "copies": 292,
+     "looks": 132,
+     "looks_for_a_way_in": 2,
+     "ways_in_made": 1,
+     "looks_for_time": 14,
+     "changes_for_time": 2,
+     "looks_with_trouble": 3,
+     "changes": 3,
+     "second_changes": 0
+    }
+   },
+   "aircraft": {
+    "EJU41UZ": {
+     "real_minutes": 12.5,
+     "as_it_stands": 13.9,
+     "both_options": 11.8
+    },
+    "EJU62YF": {
+     "real_minutes": 13.2,
+     "as_it_stands": 15.2,
+     "both_options": 13.3
+    },
+    "TOM045": {
+     "real_minutes": 15.0,
+     "as_it_stands": 17.0,
+     "both_options": 16.7
+    },
+    "EWG4MJ": {
+     "real_minutes": 12.2,
+     "as_it_stands": 13.5,
+     "both_options": 12.2
+    },
+    "EJU78AN": {
+     "real_minutes": 11.9,
+     "as_it_stands": 13.5,
+     "both_options": 12.8
+    },
+    "ABY265": {
+     "real_minutes": 12.9,
+     "as_it_stands": 13.6,
+     "both_options": 13.6
+    },
+    "BAW5KW": {
+     "real_minutes": 18.4,
+     "as_it_stands": 16.3,
+     "both_options": 16.3
+    },
+    "EZS42BY": {
+     "real_minutes": 12.9,
+     "as_it_stands": 15.8,
+     "both_options": 15.8
+    },
+    "EZY18FA": {
+     "real_minutes": 21.2,
+     "as_it_stands": 20.3,
+     "both_options": 20.9
+    },
+    "SWR5YD": {
+     "real_minutes": 14.8,
+     "as_it_stands": 17.4,
+     "both_options": 14.4
+    },
+    "EZY68DJ": {
+     "real_minutes": 19.6,
+     "as_it_stands": 21.2,
+     "both_options": 20.0
+    },
+    "AUR600A": {
+     "real_minutes": 17.3,
+     "as_it_stands": 19.1,
+     "both_options": 19.1
+    },
+    "SHT1481": {
+     "real_minutes": 18.8,
+     "as_it_stands": 19.9,
+     "both_options": 20.0
+    },
+    "EZY28VM": {
+     "real_minutes": 17.1,
+     "as_it_stands": 18.5,
+     "both_options": 18.5
+    }
+   }
+  },
+  "2026-12-01T1814": {
+   "runway": "26L",
+   "as_it_stands": {
+    "handed_over": 19,
+    "landed": 19,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.36,
+    "instructions": 433,
+    "blocked": 2,
+    "trying": {
+     "copies": 140,
+     "looks": 140
+    }
+   },
+   "both_options": {
+    "handed_over": 19,
+    "landed": 19,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.09,
+    "instructions": 419,
+    "blocked": 11,
+    "trying": {
+     "copies": 468,
+     "looks": 140,
+     "looks_for_time": 10,
+     "changes_for_time": 3,
+     "looks_for_a_way_in": 4,
+     "ways_in_made": 1,
+     "looks_with_trouble": 9,
+     "changes": 9,
+     "second_changes": 0
+    }
+   },
+   "aircraft": {
+    "VLG9GX": {
+     "real_minutes": 15.3,
+     "as_it_stands": 16.8,
+     "both_options": 16.8
+    },
+    "RYR81UL": {
+     "real_minutes": 16.5,
+     "as_it_stands": 18.1,
+     "both_options": 17.1
+    },
+    "EJU47MN": {
+     "real_minutes": 12.7,
+     "as_it_stands": 13.5,
+     "both_options": 13.2
+    },
+    "EZY79QK": {
+     "real_minutes": 17.0,
+     "as_it_stands": 18.2,
+     "both_options": 18.1
+    },
+    "EJU71BE": {
+     "real_minutes": 16.6,
+     "as_it_stands": 17.7,
+     "both_options": 17.7
+    },
+    "VLG7654": {
+     "real_minutes": 16.3,
+     "as_it_stands": 17.6,
+     "both_options": 17.5
+    },
+    "IBE09KT": {
+     "real_minutes": 14.1,
+     "as_it_stands": 16.5,
+     "both_options": 16.5
+    },
+    "EZY76BZ": {
+     "real_minutes": 18.6,
+     "as_it_stands": 20.1,
+     "both_options": 20.1
+    },
+    "AUR610A": {
+     "real_minutes": 18.9,
+     "as_it_stands": 18.2,
+     "both_options": 19.5
+    },
+    "EJU95KL": {
+     "real_minutes": 12.5,
+     "as_it_stands": 15.5,
+     "both_options": 12.8
+    },
+    "EWG474": {
+     "real_minutes": 13.7,
+     "as_it_stands": 14.2,
+     "both_options": 13.6
+    },
+    "CFG2CD": {
+     "real_minutes": 14.0,
+     "as_it_stands": 14.2,
+     "both_options": 15.9
+    },
+    "EZY58QZ": {
+     "real_minutes": 20.7,
+     "as_it_stands": 20.1,
+     "both_options": 20.8
+    },
+    "EJU49FM": {
+     "real_minutes": 14.0,
+     "as_it_stands": 17.4,
+     "both_options": 12.5
+    },
+    "EZS52RB": {
+     "real_minutes": 13.3,
+     "as_it_stands": 14.1,
+     "both_options": 13.9
+    },
+    "VLG83AM": {
+     "real_minutes": 12.2,
+     "as_it_stands": 13.8,
+     "both_options": 13.6
+    },
+    "EZY38JL": {
+     "real_minutes": 12.9,
+     "as_it_stands": 13.0,
+     "both_options": 13.6
+    },
+    "EZY71HM": {
+     "real_minutes": 12.4,
+     "as_it_stands": 13.8,
+     "both_options": 14.0
+    },
+    "FCA1FH": {
+     "real_minutes": 17.6,
+     "as_it_stands": 18.4,
+     "both_options": 18.5
+    }
+   }
+  },
+  "2026-12-04T1519": {
+   "runway": "08R",
+   "as_it_stands": {
+    "handed_over": 22,
+    "landed": 22,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 17.18,
+    "instructions": 550,
+    "blocked": 10,
+    "trying": {
+     "copies": 455,
+     "looks": 151,
+     "looks_with_trouble": 12,
+     "changes": 11,
+     "second_changes": 0
+    }
+   },
+   "both_options": {
+    "handed_over": 22,
+    "landed": 22,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "wake_infringements": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.4,
+    "instructions": 495,
+    "blocked": 10,
+    "trying": {
+     "copies": 753,
+     "looks": 147,
+     "looks_for_a_way_in": 21,
+     "run_ons": 2,
+     "looks_for_time": 15,
+     "changes_for_time": 5,
+     "looks_with_trouble": 12,
+     "changes": 12,
+     "second_changes": 0,
+     "ways_in_made": 2,
+     "for_time_turned_down": 1
+    }
+   },
+   "aircraft": {
+    "EZY64FX": {
+     "real_minutes": 12.4,
+     "as_it_stands": 14.7,
+     "both_options": 13.9
+    },
+    "EFW64C": {
+     "real_minutes": 12.8,
+     "as_it_stands": 14.9,
+     "both_options": 14.8
+    },
+    "EZY56KW": {
+     "real_minutes": 17.1,
+     "as_it_stands": 18.1,
+     "both_options": 18.1
+    },
+    "EZY82GA": {
+     "real_minutes": 15.9,
+     "as_it_stands": 17.1,
+     "both_options": 17.2
+    },
+    "RYR6DK": {
+     "real_minutes": 10.9,
+     "as_it_stands": 18.5,
+     "both_options": 18.4
+    },
+    "EZY71KM": {
+     "real_minutes": 16.9,
+     "as_it_stands": 17.0,
+     "both_options": 16.8
+    },
+    "TAP13CT": {
+     "real_minutes": 15.6,
+     "as_it_stands": 19.5,
+     "both_options": 19.4
+    },
+    "RYR49FR": {
+     "real_minutes": 14.3,
+     "as_it_stands": 16.6,
+     "both_options": 18.7
+    },
+    "EZY76FY": {
+     "real_minutes": 14.6,
+     "as_it_stands": 17.1,
+     "both_options": 17.9
+    },
+    "AUR606A": {
+     "real_minutes": 15.6,
+     "as_it_stands": 16.7,
+     "both_options": 11.5
+    },
+    "EZY62TH": {
+     "real_minutes": 14.4,
+     "as_it_stands": 16.4,
+     "both_options": 16.3
+    },
+    "VLG39GR": {
+     "real_minutes": 14.1,
+     "as_it_stands": 16.1,
+     "both_options": 16.3
+    },
+    "NSZ4457": {
+     "real_minutes": 17.6,
+     "as_it_stands": 19.2,
+     "both_options": 18.7
+    },
+    "EZY23HL": {
+     "real_minutes": 11.2,
+     "as_it_stands": 12.0,
+     "both_options": 12.0
+    },
+    "EZY15WZ": {
+     "real_minutes": 16.0,
+     "as_it_stands": 15.3,
+     "both_options": 16.6
+    },
+    "EZY37XH": {
+     "real_minutes": 11.2,
+     "as_it_stands": 13.8,
+     "both_options": 10.6
+    },
+    "AEA38MB": {
+     "real_minutes": 12.5,
+     "as_it_stands": 16.6,
+     "both_options": 15.2
+    },
+    "EXS74CY": {
+     "real_minutes": 19.3,
+     "as_it_stands": 18.1,
+     "both_options": 19.2
+    },
+    "EZY32FE": {
+     "real_minutes": 14.4,
+     "as_it_stands": 18.8,
+     "both_options": 15.0
+    },
+    "AFR1706": {
+     "real_minutes": 17.0,
+     "as_it_stands": 20.6,
+     "both_options": 17.2
+    },
+    "NOZ1308": {
+     "real_minutes": 18.8,
+     "as_it_stands": 20.0,
+     "both_options": 19.4
+    },
+    "EZY46LX": {
+     "real_minutes": 20.8,
+     "as_it_stands": 21.0,
+     "both_options": 17.7
+    }
+   }
+  }
+ }
+}

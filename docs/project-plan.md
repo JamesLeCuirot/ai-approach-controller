@@ -2282,9 +2282,63 @@ No losses of separation in any. Two sessions gain about a minute an arrival or m
 - Two more (382 and 386 ft for each NM; one slower at its handover, one that would meet the line at 60 degrees) fail whatever is added.
 - Tried again each minute after the handover, on any heading up to a right angle to the line: once the network has slowed an arrival to 220 kt near FL120, as its teacher does at handover, it comes down at about 800 ft/min (up there the rate goes with the square of the airspeed), the way in gets steeper minute by minute (390, then 410, then 430 ft for each NM) and never opens again.
 
-So a way straight in for a high arrival has to be taken at the handover, with the speed kept and an expedited descent, which is what the real crews are seen to fly. A fifth version of the look adds the expedite wherever the way in is steeper than 250 ft for each NM (branch `expedite-far`); it is being measured on the same eleven sessions.
+So a way straight in for a high arrival has to be taken at the handover, with the speed kept and an expedited descent, which is what the real crews are seen to fly. The versions that follow do that (next section).
 
 **A caution on the measure.** Where no aircraft was brought straight in, a session came out the same as without the look to the last digit. Where one or two were, the session moved by up to 1.4 minutes an arrival either way, as much as 29 aircraft-minutes, several times what the one aircraft could itself gain or lose: one change early in an hour changes the hour. Eleven sessions cannot show a gain of a few tenths of a minute beyond chance, so the look will be judged first on its losses of separation and go-arounds, and on the live hours flown again.
+
+### Kept fast and coming down from the handover (5 December)
+
+**The fifth and sixth versions of the look for a way straight in.** The fifth adds an expedited descent to a way in steeper than 250 ft for each NM. On practice session 14 it brought in an arrival at 355 ft for each NM that the fourth could not; the ones a little steeper (368 to 384 ft) failed with one set of crews or another, and the try two minutes later was steeper every time (400 ft and more), the network having slowed the aircraft by then. So the sixth does not give a steep arrival up: where a way in steeper than 340 ft for each NM is turned down at the first try, the aircraft is left at its speed and told to expedite for three minutes on the way it is already going (it "runs on"), where copies show that as safe as leaving the network to it and no slower, and is tried again.
+
+| The eleven 08R practice sessions, 182 arrivals | Minutes per arrival | Losses of separation | Go-arounds | Gaps inside the minimum |
+| --- | --- | --- | --- | --- |
+| As it stands | 17.90 | 0 | 1 | 1 |
+| As it stands, nothing changed but the draws | 17.75 | 0 | 1 | 1 |
+| The fourth version | 17.79 | 0 | 2 | 1 |
+| The sixth version | 17.47 | 0 | 2 | 0 |
+
+In session 14 the sixth version made no turn straight in at all and still came out at 15.1 minutes per arrival against 16.5: four high arrivals were left to run on. Most of the gain is there. The network slows a high arrival to 220 kt at once, as its teacher does, and its teacher lengthens the way in of an aircraft that is high; an arrival kept fast and coming down is lower when its turn comes, and is turned in sooner. Over the eleven sessions 23 arrivals were left to run on and 9 were brought straight in.
+
+**The expedite in the look for time as well** (`--hurry`: above 10,000 ft an aircraft left at its speed is also told to expedite). On six practice sessions it came out at 15.63 minutes per arrival against 15.62 with the look for time alone and 16.13 as it stands: it added in the one 08R session (15.4 against 15.8) and nothing in the five on 26L. It stays in the code, off; the run-on covers the arrivals it helps.
+
+**A fault in the measure, found by one slow session.** Session 45 came out slower with every version (19.3 to 20.3 minutes per arrival against 18.7). In one of those flights the hour had gone a different way nine minutes before the only change was made. The extra sets of crews a way in must come right with were drawn from the same stream the looks draw their crews from, so a way in tried and turned down changed the crews of every later look. They are now drawn from each look's own draws, and a flight with the look is the same as one without it until an aircraft is brought in or left to run on. With that put right, on ten of the sessions: 17.66 minutes per arrival against 17.94, 2 go-arounds against 1, no gap inside the minimum against 1, quicker or level in eight sessions and slower in two. Session 45 as it stands with other draws is 19.0, so some of its difference is chance; and where the only change in an hour was one run-on ten minutes in, a go-around forty minutes later is the hour having gone a different way, not the run-on.
+
+**On 26L the look does next to nothing.** Ten practice sessions that land on 26L (202 arrivals): 15.95 minutes per arrival against 16.02, a go-around each, 2 gaps inside the minimum against 1, no losses of separation; five sessions the same to the last digit, 8 arrivals brought straight in at 38 looks and none left to run on.
+
+**The steep ways in are the fragile ones.** Of the ways straight in made on these sessions, the nine gentler than 340 ft for each NM were followed by no go-around; of the four steeper, one was. A way in steeper than 335 ft for each NM must now come right with four more sets of crews, not two.
+
+**Both looks together, and the look for time tightened.** The live hour of 4 December flown again offline with the sixth version and the look for time together had 2 go-arounds where it had none as it stands, and 18.3 minutes per arrival against 17.19. Both go-arounds came out of changes for time: one aircraft left at its speed on a gain of 0.13 was in the way of a loss of separation two and a half minutes later, another left at its speed on a gain of 0.04 went around. The copies had shown no trouble with two sets of crews; the crews the aircraft had were not those. A change for time must now show no trouble with two more sets of crews as well. Flown again so, the same hour came out at 16.40 with no go-around.
+
+**How the options stand** (in the code from 5 December, both off): `--way-in`, the look for a way straight in, with the expedite, the run-on and four more sets of crews for a steep way in; `--quicker`, the look for time, with two more sets of crews. A flight with neither is unchanged: five practice sessions flown on the new code with both off are the same as before in every column.
+
+### The eleven live hours flown again, as the network stands and with both options (5 December)
+
+The recorded live hours give the same real traffic to the network as often as wanted. All eleven (18 November to 4 December; four on 08R, seven on 26L) were flown again offline by the network kept, trying before it speaks, from the arrivals each hour handed over live: as it stands, and with both options as above.
+
+| Eleven live hours, the 178 aircraft the real controllers also landed in the hour | The real controllers | The network as it stands | With both options |
+| --- | --- | --- | --- |
+| Minutes per arrival | 15.30 | 16.32 | 15.87 |
+| On 08R (63 aircraft) | 14.88 | 16.79 | 16.10 |
+| On 26L (115 aircraft) | 15.53 | 16.07 | 15.74 |
+| The middle hour, against the real controllers | | 1.24 slower | 0.78 slower |
+| Hours quicker than the real controllers | | 2 of 11 | 2 of 11 |
+| Aircraft quicker than with the real controllers | | 44 | 56 |
+
+All 179 arrivals landed both ways, with no losses of separation, no go-arounds and no gaps inside the minimum either way. With both options every one of the eleven hours was quicker than as it stands, by 0.07 to 0.91 minutes per arrival. So on real traffic of ordinary hours the network is safe, a minute per arrival slower than the real controllers as it stands, and a little over half a minute slower with both options; most of what is left is on 08R. (`runs/shadow/flown_again_2026-12-05.json`.)
+
+One hour flown six ways shows how far a single hour can be trusted. The hour of 4 December came out between 16.4 and 18.3 minutes per arrival and with none to two go-arounds over six flights with one option or another; in one, the only change in the hour was a run-on two minutes in, and the aircraft that went around was handed over an hour later. An hour is judged with the others, not alone.
+
+### What chance alone does on the hard hours, and the look for time there (5 December)
+
+The look for time as it was on 4 December, flown on the twelve hard hours, had 7 losses of separation where the network as it stands had 1. To tell chance from cause the twelve hours were flown again as they stand with nothing changed but the draws.
+
+| Twelve hard hours, 402 arrivals, all landed in each | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- |
+| As it stands | 1 | 3 | 10 | 20.25 |
+| As it stands, nothing changed but the draws | 3 | 1 | 14 | 20.04 |
+| With the look for time as it was | 7 | 4 | 13 | 20.33 |
+
+Chance alone gives one to three losses of separation on these hours, and moves a single hour by more than a minute per arrival. Seven is more than either flight, four of them in one hour, and no time was gained: with a queue ahead there is none to gain. So the look for time as it was should not be on in heavy traffic. With the two more sets of crews it is being flown on the same hours, with the look for a way straight in, and on the 48 practice sessions.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
 

@@ -174,15 +174,31 @@ def descent_by_height(airport_icao: str) -> tuple[tuple[float, dict[str, float]]
     return tuple(sorted(bands, key=lambda b: b[0]))
 
 
+# Which measure of "short of distance" an expedited descent is drawn from. "short" (every result so far): higher than
+# 300 ft for every NM still to fly, wherever the aircraft is; between 3,500 and 7,000 ft most of those are already on
+# the final approach, and the rates are no faster than usual. "far" (5 December 2026, a trial): higher than 320 ft for
+# every NM, with 16 NM or more still to fly, each flight's rate brought to the band's usual airspeed
+# (approach.data.response, short_far_by_height_ft): a median 881 ft/min between 3,500 and 7,000 ft where "short"
+# gives 734, the quickest tenth 1,457 where it gives 1,088; about the same higher up. Set for the whole process by
+# the environment variable APPROACH_EXPEDITES while it is a trial (the world, the safety check's model of the
+# crews, the look-ahead's copies and the planner's estimate all read it here).
+EXPEDITES = ("short", "far")
+EXPEDITE_MEASURE = os.environ.get("APPROACH_EXPEDITES", "short")
+if EXPEDITE_MEASURE not in EXPEDITES:
+    raise ValueError(f"APPROACH_EXPEDITES must be one of {EXPEDITES}")
+
+
 @functools.lru_cache(maxsize=None)
 def expedite_by_height(airport_icao: str) -> tuple[tuple[float, dict[str, float]], ...]:
     """How fast real arrivals descend in each height band while short of distance (approach.data.response,
-    short_by_height_ft), lowest first, in the same bands as descent_by_height; empty if not measured."""
+    short_by_height_ft, or short_far_by_height_ft with EXPEDITE_MEASURE "far"), lowest first, in the same bands as
+    descent_by_height; empty if not measured."""
     r = json.loads((REAL_DIR / airport_icao.lower() / "response.json").read_text())
     bands = []
-    for key, q in r["descent"].get("short_by_height_ft", {}).items():
+    far = EXPEDITE_MEASURE == "far"
+    for key, q in r["descent"].get("short_far_by_height_ft" if far else "short_by_height_ft", {}).items():
         lo, hi = (float(x) for x in key.split("-"))
-        bands.append(((lo + hi) / 2.0, q))
+        bands.append(((lo + hi) / 2.0, q.get("at_usual_speed_fpm", q) if far else q))
     return tuple(sorted(bands, key=lambda b: b[0]))
 
 

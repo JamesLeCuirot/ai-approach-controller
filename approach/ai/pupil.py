@@ -572,6 +572,7 @@ class Flight:
         self.owner: dict[str, str] = {}
         self.forced: dict[str, dict[int, tuple[int, float]]] = {}  # Trying: cs -> kind of answer -> (answer, until)
         self.off_stack: dict[str, float] = {}  # Trying's look for an idle runway: cs -> kept off its stack until
+        self.hurry: dict[str, float] = {}  # Trying's way straight in: cs -> told to expedite its descent until
         self.expediting: dict[str, bool] = {}
         self.marked: dict[int, tuple] = {}  # an instruction of the teacher's this look -> what it changed in its marks
         self.undo: dict[int, tuple] = {}  # instruction sent this look -> what its aircraft had been told before
@@ -776,11 +777,23 @@ class Flight:
         """Hold one of the pupil's answers for an aircraft (``kind``: 0 what it is doing, 1 heading, 2 level,
         3 speed) at ``answer`` until the session's time ``until``; the pupil answers freely again after.
         ``kind`` 4: the aircraft is kept off its stack until then: on a heading (the one the pupil thinks likeliest,
-        where it has none to give) unless the pupil has it on one or clears it for the approach itself."""
+        where it has none to give) unless the pupil has it on one or clears it for the approach itself. ``kind`` 5:
+        until then it is told to expedite its descent whenever it has a level to go down to and is not expediting."""
         if kind == 4:
             self.off_stack[cs] = until
             return
+        if kind == 5:
+            self.hurry[cs] = until
+            return
         self.forced.setdefault(cs, {})[kind] = (answer, until)
+
+    def _hurry(self, v, want: list[int], told: list[int]) -> bool:
+        """Whether the aircraft is to be told to expedite its descent now because Trying holds it so (force, kind
+        5): only while it has 1,000 ft or more to go down to the level it has or is being given."""
+        if self.session.world.t >= getattr(self, "hurry", {}).get(v.cs, -1e9) or v.loc:
+            return False
+        level = want[2] or told[2]
+        return bool(level) and (level + 1) * 1000 <= v.alt_ft - 1000
 
     def _pick(self, logits, i: int, told: list[int]) -> list[int]:
         """What the pupil wants of aircraft i: the likeliest answer of each kind; with ``steady``, a small change to
@@ -835,7 +848,8 @@ class Flight:
 
         def say(i, want):
             v = vs[i]
-            said = instructions(want, bool(state["exp"][0, i] > 0), told[i], v, self.geo)
+            said = instructions(want, self._hurry(v, want, told[i]) or bool(state["exp"][0, i] > 0), told[i], v,
+                                self.geo)
             if not said:
                 return
             after = Standing(self.geo)
@@ -933,7 +947,9 @@ class Flight:
                     if self.one:
                         continue
                     want = self._pick(logits, i, self.done.get(v.cs))
-                    for kind, value in instructions(want, bool(exp[0, i] > 0), self.done.get(v.cs), v, self.geo):
+                    hurry = self._hurry(v, want, self.done.get(v.cs))
+                    for kind, value in instructions(want, hurry or bool(exp[0, i] > 0), self.done.get(v.cs), v,
+                                                    self.geo):
                         instr = Instruction(v.cs, kind, value)
                         out.append(instr)
                         self.mine.add(id(instr))
@@ -1026,10 +1042,12 @@ QUICK_MIN_GAIN = 0.03  # how much better the copies must come out (an aircraft-m
 QUICK_HORIZON_S = 600  # how far those copies are flown: what an aircraft kept fast does to the queue comes later
 QUICK_TRIES = 2  # how many aircraft it is tried for at a look, the furthest out first,
 QUICK_EVERY_S = 120.0  # and how long before it is tried again for the same aircraft
+QUICK_HURRY_ABOVE_FT = 10000.0  # quicker="hurry": an aircraft above this is told to expedite its descent as well
+QUICK_MORE_CREWS = 2  # quicker: how many more sets of crews must show no trouble with the change before it is made
 OWN_SPEED_ABOVE_FT = 10000.0  # quicker: above this an aircraft never told a speed keeps its own; below it, 250 kt at most
 WAY_ALONG_NM, WAY_BEYOND_NM = 15.0, 25.0  # way_in: only an aircraft this far out on the approach side, and this far off,
 WAY_JOIN_NM = (12.0, 16.0)  # is tried straight towards the final approach line, to meet it between these miles out
-WAY_MEET_DEG, WAY_MOST_DEG = 50.0, 60.0  # (at about this angle where it can; never at more than this),
+WAY_MEET_DEG, WAY_MOST_DEG = 50.0, 75.0  # (at about this angle where it can; never at more than this),
 WAY_FURTHER_NM = 4.0  # and towards a second place this much further out;
 WAY_SHORT_NM = 4.0  # its heading is held until it is this far short of the line, on its speed over the ground now,
 WAY_OFF_STACK_S = 300.0  # it is kept off its stack this much longer, and its speed is left as it is for QUICK_HOLD_S;
@@ -1037,6 +1055,13 @@ WAY_HORIZON_S = 900  # the copies are flown until it should have landed;
 WAY_MIN_GAIN = 0.1  # it is brought in so if they come out this much better (an aircraft-minute is 0.1), no trouble in any;
 WAY_TRIES, WAY_EVERY_S = 2, 120.0  # tried at most this often for an aircraft, this long apart
 WAY_MORE_CREWS = 2  # way_in: how many more sets of crews the way in must then come right with before it is made
+WAY_STEEP_FT_PER_NM, WAY_MORE_CREWS_STEEP = 335.0, 4  # (a way in steeper than this: with this many more)
+WAY_HURRY_FT_PER_NM = 250.0  # way_in: on a way in steeper than this (its height above the airfield for each NM of it)
+#                              the aircraft is also told to expedite its descent for as long as it is kept off its stack
+WAY_RUN_ON_FT_PER_NM = 340.0  # way_in: a way in steeper than this that is turned down at the first try is not given up:
+WAY_RUN_ON_S = 180.0  # the aircraft is left at its speed and told to expedite for this long, to be lower at the next try,
+WAY_RUN_ON_TOLERANCE = 0.05  # where the copies show that as safe and no worse than this (half an aircraft-minute)
+WAY_AGAIN_ALONG_NM, WAY_AGAIN_BEYOND_NM = 13.0, 18.0  # (having run on, it may be this near when it is tried again)
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
@@ -1251,7 +1276,14 @@ class Trying:
     leaving the pupil to it; nothing is made where the copies with nothing changed show trouble that far ahead. The
     minutes still to fly when a copy ends are reckoned with each landing no sooner than its place behind the one
     before (minutes_to_go), so an aircraft with a queue ahead gains nothing by keeping its speed and is slowed as
-    the pupil would.
+    the pupil would. With ``quicker`` "hurry" (5 December, a trial) an aircraft above QUICK_HURRY_ABOVE_FT that is
+    tried left at its speed is told to expedite its descent for as long as well: the pupil's teacher lengthens the
+    way in of an aircraft that is high, and an arrival kept fast and coming down is lower when its turn comes. (In
+    one practice session, four high arrivals left at their speed with an expedite from their handover brought the
+    hour from 16.5 minutes per arrival to 15.1.) The change must then show no trouble with QUICK_MORE_CREWS more
+    sets of crews (5 December): in a live hour flown again offline, an aircraft left at its speed on two sets of
+    crews was in a loss of separation's way two and a half minutes later with its own, and two aircraft went around
+    where none had.
 
     ``way_in`` (off): a look for a way straight in, at a look whose first copy shows no trouble. The pupil sends an
     arrival to its stack and round as its teacher does, where real controllers bring many straight towards the
@@ -1276,6 +1308,28 @@ class Trying:
     crews slower down than either set drawn. Tried when the aircraft is first seen and once more two minutes on,
     when more of its crew has been seen.
 
+    Where the way in is steep (WAY_HURRY_FT_PER_NM or more for each NM of it) the aircraft is also told to expedite
+    its descent for as long as it is kept off its stack (5 December). Most arrivals from the south-west for 08R are
+    handed over near FL150 some 40 NM of track from touchdown, 370 ft or more for each NM. Left at their speed
+    alone they came down too slowly in every copy and went around; with the expedite as well a crew at 283 kt comes
+    down at some 2,600 ft/min from there, and in a practice session one such arrival landed five and a half minutes
+    sooner in the copies. It has to be done at the handover: once the pupil has slowed the aircraft to 220 kt at
+    FL120 or so, as its teacher does, it comes down at 800 ft/min and the way in is gone for good. Real crews on
+    that route do the same: in the live hour of 4 December they came down at 1,500 to 3,900 ft/min at 320 to 350 kt
+    over the ground from the handover, on 41 to 48 NM of track.
+
+    A way in steeper still (WAY_RUN_ON_FT_PER_NM or more) that the copies turn down at the first try is not given
+    up (5 December, a sixth version). In one practice session the look brought in an arrival at 355 ft for each NM;
+    those at 368 to 384 ft failed with one set of crews or another, and at the second try two minutes on, slowed by
+    then, every one of them was steeper than at the first (400 ft and more). So such an aircraft is left at its
+    speed and told to expedite for WAY_RUN_ON_S on the way it is going, where copies show that as safe as leaving
+    the pupil to it and no worse by more than WAY_RUN_ON_TOLERANCE: it runs on towards its stack fast and coming
+    down, as the real controllers have them do, and at the second try it is lower, with fewer miles to go. By then
+    it is nearer abeam the final approach, so a track may meet the line at up to WAY_MOST_DEG (it was 60).
+    A way in steeper than WAY_STEEP_FT_PER_NM must come right with WAY_MORE_CREWS_STEEP more sets of crews, not
+    WAY_MORE_CREWS: of the ways in made on the eleven practice sessions, the nine gentler than that brought no
+    go-around, and one of the four steeper ones did.
+
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
     found by trying, where practice by whole flights (fly --explore) can only say which flight came out best."""
@@ -1296,6 +1350,7 @@ class Trying:
         self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
         self.sift, self.quicker, self.quick_last = sift, quicker, {}
         self.way_in, self.way_tried = way_in, {}  # (way_tried: cs -> [how often, when last])
+        self.ways: list[dict] = []  # every way straight in tried, and how it came out (for diagnosis)
         # Paced by the network's judge of trouble ahead, (low, high): no look while its highest mark for an aircraft
         # is under low (but one every JUDGE_LATEST_S all the same); where a mark is high or more, a look as soon as
         # JUDGE_SOON_S after the last, with every set of crews flown to see whether there is trouble (not the first
@@ -1566,14 +1621,16 @@ class Trying:
             often, last = self.way_tried.get(v.cs, (0, -1e9))
             if (v.cs not in here or to_do.get(v.cs) not in (0, 2, 3) or v.loc or v.phase != "vectoring"
                     or getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
-                    or v.along < WAY_ALONG_NM or math.hypot(v.along, v.lateral) < WAY_BEYOND_NM
+                    or v.along < (WAY_AGAIN_ALONG_NM if often else WAY_ALONG_NM)
+                    or math.hypot(v.along, v.lateral) < (WAY_AGAIN_BEYOND_NM if often else WAY_BEYOND_NM)
                     or often >= WAY_TRIES or t - last < WAY_EVERY_S or t < flight.off_stack.get(v.cs, -1e9)):
                 continue
             near = min(max(v.along - abs(v.lateral) / math.tan(math.radians(WAY_MEET_DEG)), WAY_JOIN_NM[0]), WAY_JOIN_NM[1])
             before = flight.done.get(v.cs)[3]
             keep = (0 if before == 0 and v.alt_ft >= OWN_SPEED_ABOVE_FT
                     else max(before, min(N_SPD - 1, int((v.cas_kt - 145.0) // 10))))
-            cands, joins = [], []
+            field_ft = world.airport.runways[flight.geo["runway"]].elevation_ft
+            cands, joins, slopes = [], [], []
             for join in (near, near + WAY_FURTHER_NM):
                 if v.along - join < 3.0:
                     continue
@@ -1581,46 +1638,110 @@ class Trying:
                 if meets > WAY_MOST_DEG:
                     continue
                 hold = max(60.0, (miles - WAY_SHORT_NM) / max(v.gs_kt, 150.0) * 3600.0)
+                slope = (v.alt_ft - field_ft) / (miles + join)
                 cands.append([(v.cs, 4, 1, hold + WAY_OFF_STACK_S), (v.cs, 1, hdg_class(heading, flight.geo), hold),
-                              (v.cs, 3, keep, QUICK_HOLD_S)])
+                              (v.cs, 3, keep, QUICK_HOLD_S)]
+                             + ([(v.cs, 5, 1, hold + WAY_OFF_STACK_S)] if slope >= WAY_HURRY_FT_PER_NM else []))
                 joins.append(join)
+                slopes.append(slope)
             if not cands:
                 continue
             self.way_tried[v.cs] = (often + 1, t)
             self.stats["looks_for_a_way_in"] += 1
+            way = {"t": round(t), "aircraft": v.cs, "alt_ft": round(v.alt_ft), "cas_kt": round(v.cas_kt),
+                   "joins_nm": [round(j, 1) for j in joins], "ft_per_nm": [round(x) for x in slopes]}
+            self.ways.append(way)
             n = len(seeds)
             res = self._fly([(s, None) for s in seeds] + [(seeds[0], c) for c in cands], WAY_HORIZON_S)
             base, first = res[:n], res[n:]
             if any("error" in r for r in base):
                 self.stats["errors"] += 1
+                way["outcome"] = "a copy failed"
                 return False
             # as safe: with the same crews, no more trouble than with nothing changed, and none this aircraft is in
             safe = lambda r, b: "error" not in r and self._harm(r) <= self._harm(b) and not self._in_trouble(r, v.cs)  # noqa: E731
-            one = [self.score(r) - self.score(base[0]) if safe(r, base[0]) else None for r in first]
-            best = max((k for k, g in enumerate(one) if g is not None and g > 0), key=lambda k: one[k], default=None)
-            if best is None:
+            made = self._way_made(v, t, seeds, base, first, cands, safe, way, slopes)
+            if made is None:
+                if often == 0 and min(slopes) >= WAY_RUN_ON_FT_PER_NM:
+                    return self._run_on(v, t, seeds, base, keep, safe, way)
                 return False
-            rest = self._fly([(s, cands[best]) for s in seeds[1:]], WAY_HORIZON_S)  # the best, with the other crews
-            if not all(safe(r, b) for r, b in zip(rest, base[1:])):
-                return False
-            gain = (float(np.mean([self.score(r) for r in [first[best]] + rest]))
-                    - float(np.mean([self.score(b) for b in base])))
-            if gain < WAY_MIN_GAIN:
-                return False
-            # The crew it has may be slower down than either set drawn: it must come right with more sets yet (no
-            # trouble that it is in, and no more trouble than the worst of the copies with nothing changed).
-            more = self._fly([(self.rng.randrange(1 << 30), cands[best]) for _ in range(WAY_MORE_CREWS)], WAY_HORIZON_S)
-            worst = max(self._harm(b) for b in base)
-            if any("error" in r or self._in_trouble(r, v.cs) or self._harm(r) > worst for r in more):
-                return False
+            best, gain = made
             for c in cands[best]:
                 flight.force(c[0], c[1], c[2], t + c[3])
             self.stats["ways_in_made"] += 1
+            way["outcome"] = "made"
             self.changes.append({"t": round(t), "aircraft": v.cs, "kind": "straight in", "answer": cands[best][1][2],
                                  "join_nm": round(joins[best], 1), "gain": round(gain, 2),
-                                 "held_s": round(cands[best][1][3])})
+                                 "held_s": round(cands[best][1][3]), "expedite": len(cands[best]) > 3})
             return True
         return False
+
+    def _way_made(self, v, t: float, seeds: list[int], base: list[dict], first: list[dict], cands: list,
+                  safe, way: dict, slopes: list[float]) -> tuple[int, float] | None:
+        """way_in: which of the ways in tried is to be made, and what it gains; None where none is (``way`` then
+        says why). ``first``: each flown with the first set of crews."""
+        one = [self.score(r) - self.score(base[0]) if safe(r, base[0]) else None for r in first]
+        best = max((k for k, g in enumerate(one) if g is not None and g > 0), key=lambda k: one[k], default=None)
+        if best is None:
+            way["outcome"] = ("not as safe with the first crews" if all(g is None for g in one)
+                              else "no quicker with the first crews")
+            way["first"] = [None if "error" in r else self._trouble_of(r, v.cs, base[0]) for r in first]
+            return None
+        rest = self._fly([(s, cands[best]) for s in seeds[1:]], WAY_HORIZON_S)  # the best, with the other crews
+        if not all(safe(r, b) for r, b in zip(rest, base[1:])):
+            way["outcome"] = "not as safe with the other crews"
+            return None
+        gain = (float(np.mean([self.score(r) for r in [first[best]] + rest]))
+                - float(np.mean([self.score(b) for b in base])))
+        if gain < WAY_MIN_GAIN:
+            way["outcome"] = "gains too little"
+            return None
+        # The crew it has may be slower down than either set drawn: it must come right with more sets yet (no
+        # trouble that it is in, and no more trouble than the worst of the copies with nothing changed).
+        # (Their draws come from the look's own, not from the stream the looks draw theirs from: a way in that is
+        # tried and turned down must leave every later look as it would have been, or a flight with the look for a
+        # way in differs from one without it by the luck of other draws before any aircraft is brought in.)
+        n_more = WAY_MORE_CREWS_STEEP if slopes[best] > WAY_STEEP_FT_PER_NM else WAY_MORE_CREWS
+        more_seeds = [random.Random(seeds[0] + 7919 * (k + 1)).randrange(1 << 30) for k in range(n_more)]
+        more = self._fly([(sd, cands[best]) for sd in more_seeds], WAY_HORIZON_S)
+        worst = max(self._harm(b) for b in base)
+        if any("error" in r or self._in_trouble(r, v.cs) or self._harm(r) > worst for r in more):
+            way["outcome"] = "not as safe with more crews"
+            return None
+        return best, gain
+
+    def _run_on(self, v, t: float, seeds: list[int], base: list[dict], keep: int, safe, way: dict) -> bool:
+        """way_in: a steep way in was turned down at the first try. Whether the aircraft was left at its speed and
+        told to expedite on the way it is going, so as to be lower when the way in is tried again (see the class)."""
+        change = [(v.cs, 3, keep, WAY_RUN_ON_S), (v.cs, 5, 1, WAY_RUN_ON_S)]
+        res = self._fly([(s, change) for s in seeds], WAY_HORIZON_S)
+        if not all(safe(r, b) for r, b in zip(res, base)):
+            way["outcome"] += "; not as safe to run on"
+            return False
+        gain = float(np.mean([self.score(r) for r in res])) - float(np.mean([self.score(b) for b in base]))
+        if gain < -WAY_RUN_ON_TOLERANCE:
+            way["outcome"] += "; slower run on"
+            return False
+        for c in change:
+            self.flight.force(c[0], c[1], c[2], t + c[3])
+        self.stats["run_ons"] += 1
+        way["outcome"] += "; run on"
+        self.changes.append({"t": round(t), "aircraft": v.cs, "kind": "run on", "answer": keep,
+                             "gain": round(gain, 2), "held_s": round(WAY_RUN_ON_S)})
+        return True
+
+    def _trouble_of(self, copy: dict, cs: str, base: dict) -> dict:
+        """For diagnosis: the trouble an aircraft is in in a copy, by kind, and how much more harm the copy shows
+        than the one with nothing changed."""
+        out = {"more_harm": self._harm(copy) - self._harm(base)}
+        for kind in ("losses", "gaps"):
+            n = sum(cs in pair for pair in copy[kind])
+            if n:
+                out[kind] = n
+        for kind in ("go_arounds", "late", "left_area"):
+            if cs in copy.get(kind, ()):
+                out[kind] = True
+        return out
 
     @staticmethod
     def _harm(copy: dict) -> float:
@@ -1658,7 +1779,9 @@ class Trying:
             else:
                 keep = min(N_SPD - 1, int((v.cas_kt - 145.0) // 10))  # the ten knots it is flying, 250 kt at most
             if keep == 0 or keep > to:
-                cands.append((v.cs, 3, keep, QUICK_HOLD_S))
+                part = (v.cs, 3, keep, QUICK_HOLD_S)
+                hurry = self.quicker == "hurry" and v.alt_ft >= QUICK_HURRY_ABOVE_FT
+                cands.append([part, (v.cs, 5, 1, QUICK_HOLD_S)] if hurry else part)
         cands = cands[:QUICK_TRIES]
         if not cands:
             return
@@ -1673,8 +1796,9 @@ class Trying:
             return  # trouble further ahead than a look sees, with nothing changed: left to the looks to come
         base_score = float(np.mean([self.score(b) for b in base]))
         best, best_gain = None, None
+        parts = lambda c: c if isinstance(c, list) else [c]  # noqa: E731  (its speed left, and perhaps an expedite)
         for k, c in enumerate(cands):
-            self.quick_last[c[0]] = t
+            self.quick_last[parts(c)[0][0]] = t
             mine = res[k * n:(k + 1) * n]
             if any("error" in r or self._trouble(r) for r in mine):
                 continue
@@ -1683,10 +1807,19 @@ class Trying:
                 best, best_gain = c, gain
         if best is None:
             return
-        flight.force(best[0], best[1], best[2], t + best[3])
+        # (as the way in's: drawn from the look's own draws, so that a change turned down here leaves later looks
+        # as they would have been)
+        more_seeds = [random.Random(seeds[0] + 104729 * (k + 1)).randrange(1 << 30) for k in range(QUICK_MORE_CREWS)]
+        if any("error" in r or self._trouble(r) for r in self._fly([(sd, best) for sd in more_seeds], QUICK_HORIZON_S)):
+            self.stats["for_time_turned_down"] += 1
+            return
+        for c in parts(best):
+            flight.force(c[0], c[1], c[2], t + c[3])
+        first = parts(best)[0]
         self.stats["changes_for_time"] += 1
-        self.changes.append({"t": round(t), "aircraft": best[0], "kind": "spd", "answer": best[2],
-                             "gain": round(best_gain, 2), "held_s": round(best[3]), "for_time": True})
+        self.changes.append({"t": round(t), "aircraft": first[0], "kind": "spd", "answer": first[2],
+                             "gain": round(best_gain, 2), "held_s": round(first[3]), "for_time": True,
+                             **({"expedite": True} if len(parts(best)) > 1 else {})})
 
     def _lowest_holders(self, here: set) -> list[str]:
         """The runway standing idle: the lowest holding aircraft of each stack, lowest first; none where more than
@@ -1875,9 +2008,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             if tries.judge else {}),
                          **({"sifted_out": tries.stats["sifted_out"]} if tries.sift else {}),
                          **({"looks_for_time": tries.stats["looks_for_time"],
-                             "changes_for_time": tries.stats["changes_for_time"]} if tries.quicker else {}),
+                             "changes_for_time": tries.stats["changes_for_time"],
+                             "for_time_turned_down": tries.stats["for_time_turned_down"]} if tries.quicker else {}),
                          **({"looks_for_a_way_in": tries.stats["looks_for_a_way_in"],
-                             "ways_in_made": tries.stats["ways_in_made"]} if tries.way_in else {})}
+                             "ways_in_made": tries.stats["ways_in_made"], "run_ons": tries.stats["run_ons"]}
+                            if tries.way_in else {})}
                         if tries is not None else {})})
         for k in ctl.samples:
             k["sid"] = np.int64(n)
@@ -1887,6 +2022,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         log(rows[-1], f"{time.time() - t0:.0f} s")
         if tries is not None:
             log("changes made after trying:", tries.changes)
+            if tries.way_in:
+                log("ways straight in tried:", tries.ways)
     return rows, ({k: np.stack([s[k] for s in samples]) for k in samples[0]} if samples else {})
 
 
@@ -2384,6 +2521,9 @@ def main() -> None:
                    help="with --trying: a look for time. Where a look shows no trouble, an aircraft far out that the "
                         "network is slowing is tried left at its speed, and is if the copies come out as safe and "
                         "quicker")
+    a.add_argument("--hurry", action="store_true",
+                   help="with --trying: the look for time (as --quicker), and an aircraft above 10,000 ft that is left "
+                        "at its speed is told to expedite its descent as well (a trial)")
     a.add_argument("--second-change", action=argparse.BooleanOptionalAction, default=False,
                    help="with --trying: try changes for the aircraft in trouble in any of the copies (not only the "
                         "first), and where the change made leaves other aircraft in trouble, try a second change "
@@ -2453,7 +2593,7 @@ def main() -> None:
                             trying_margin_nm=args.margin, trying_level_holds=args.level_holds,
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
-                            trying_quicker=args.quicker, trying_way_in=args.way_in)
+                            trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:
