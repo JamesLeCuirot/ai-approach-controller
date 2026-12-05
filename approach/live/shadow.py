@@ -225,7 +225,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         trying: int = 0, idle: bool = True, turn_ins: bool = True, gaps: bool = True,
         to_go: bool = True, level_holds: bool = True, quicker: bool = False, way_in: bool = False,
         shorter: bool = False, sift: bool = False, catch_ft: float = 0.0,
-        level_margin_ft: float | None = None) -> dict:
+        level_margin_ft: float | None = None, way_slowed: bool = False) -> dict:
     """``planner``: the planner's settings: if not given, PLANNER for the planner with its look-ahead, and
     its own teacher under a trained network (teacher_of: the settings kept beside the network's file).
     ``pupil``: a trained network (approach.ai.pupil) to give every instruction itself, in place of the planner
@@ -285,7 +285,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         if trying:
             tries = pupil_module.Trying(env, flight, workers=trying, seed=seed, idle=idle, turn_ins=turn_ins,
                                         gaps=gaps, to_go=to_go, level_holds=level_holds, quicker=quicker,
-                                        way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft)
+                                        way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft,
+                                        way_slowed=way_slowed)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     log(f"{title}; runway {runway}; winds {wind.source}; planner {json.dumps(planner)}"
         + (f"; trained network {pupil}" + ("; trying before speaking" if tries is not None else "")
@@ -352,7 +353,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
                             "idle_runway_look": idle, "turn_in_headings": turn_ins,
                             "close_gaps_as_trouble": gaps, "minutes_to_go_counted": to_go,
                             "level_holds_tried": level_holds, "look_for_time": quicker,
-                            "look_for_a_way_straight_in": way_in, "look_for_a_shorter_final": shorter,
+                            "look_for_a_way_straight_in": way_in, "way_in_slowed_too": way_slowed,
+                  "look_for_a_shorter_final": shorter,
                             "changes_sifted": sift})
     (out / "judged.json").write_text(json.dumps(judged, indent=1))
     (out / "run.json").write_text(json.dumps(summary, indent=1, default=float))
@@ -399,7 +401,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
           save: Path | None = None, log=print, trying: int = 0, idle: bool = True,
           turn_ins: bool = True, gaps: bool = True, to_go: bool = True, level_holds: bool = True,
           quicker: bool = False, way_in: bool = False, shorter: bool = False, sift: bool = False,
-          catch_ft: float = 0.0, level_margin_ft: float | None = None) -> dict:
+          catch_ft: float = 0.0, level_margin_ft: float | None = None, way_slowed: bool = False) -> dict:
     """A shadow-mode hour flown again, offline and as fast as the computer goes, from the arrivals it handed over
     (``out``/run.json and judged.json, or the session it flew where it kept no judged file: handovers): each appears
     when it was handed over live, so nothing is known of an aircraft
@@ -434,7 +436,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
         if trying:
             tries = pupil_module.Trying(env, flight, workers=trying, seed=seed, idle=idle, turn_ins=turn_ins,
                                         gaps=gaps, to_go=to_go, level_holds=level_holds, quicker=quicker,
-                                        way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft)
+                                        way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft,
+                                        way_slowed=way_slowed)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     todo, handed = list(judged), {r["sim_callsign"]: r["t"] - t0 for r in judged}
     while True:
@@ -464,11 +467,13 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
               **({"looks": tries.stats["looks"], "changes_made_after_trying": tries.stats["changes"],
                   "idle_runway_look": idle, "turn_in_headings": turn_ins, "close_gaps_as_trouble": gaps,
                   "minutes_to_go_counted": to_go, "level_holds_tried": level_holds, "look_for_time": quicker,
-                  "look_for_a_way_straight_in": way_in, "look_for_a_shorter_final": shorter,
+                  "look_for_a_way_straight_in": way_in, "way_in_slowed_too": way_slowed,
+                  "look_for_a_shorter_final": shorter,
                   "catch_up_ft": catch_ft,
                   "level_margin_ft": env.session.safety.level_margin_ft,
                   "changes_sifted": sift, "trying": dict(tries.stats),
-                  "changes": tries.changes, **({"shorter_finals": tries.shorts} if shorter else {})}
+                  "changes": tries.changes, **({"ways_in": tries.ways} if way_in else {}),
+                  **({"shorter_finals": tries.shorts} if shorter else {})}
                  if tries is not None else {}),
               "aircraft": mins}
     if save is not None:
@@ -589,6 +594,9 @@ def main() -> None:
     ap.add_argument("--way-in", action="store_true",
                     help="with --trying: the look for a way straight in (an arrival on its way to a stack from the "
                          "approach side is tried straight towards the final approach)")
+    ap.add_argument("--way-slowed", action="store_true",
+                    help="with --way-in: each way straight in is also tried slowed towards the final approach line "
+                         "and turned onto it and cleared from 3 NM")
     ap.add_argument("--shorter", action="store_true",
                     help="with --trying: the look for a shorter final (an aircraft on the downwind abreast of 9.3 to "
                          "11.5 NM out is tried turned towards the final approach line)")
@@ -617,7 +625,8 @@ def main() -> None:
               network(args.pupil), Path(args.save) if args.save else None,
               trying=args.trying, idle=args.idle, turn_ins=args.turn_ins, gaps=args.gaps, to_go=args.to_go,
               level_holds=args.level_holds, quicker=args.quicker, way_in=args.way_in, sift=args.sift,
-              shorter=args.shorter, catch_ft=args.catch_up, level_margin_ft=args.level_margin)
+              shorter=args.shorter, catch_ft=args.catch_up, level_margin_ft=args.level_margin,
+              way_slowed=args.way_slowed)
         return
     if args.feed is None:
         ap.error("--feed is needed for run and compare")
@@ -627,7 +636,7 @@ def main() -> None:
             pupil=network(args.pupil), trying=args.trying, idle=args.idle,
             turn_ins=args.turn_ins, gaps=args.gaps, to_go=args.to_go, level_holds=args.level_holds,
             quicker=args.quicker, way_in=args.way_in, sift=args.sift, shorter=args.shorter,
-            catch_ft=args.catch_up, level_margin_ft=args.level_margin)
+            catch_ft=args.catch_up, level_margin_ft=args.level_margin, way_slowed=args.way_slowed)
     else:
         compare(Path(args.feed), Path(args.out))
 
