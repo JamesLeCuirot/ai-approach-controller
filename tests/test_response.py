@@ -221,6 +221,34 @@ def test_safety_check_can_keep_a_margin_between_two_aircraft_coming_down_togethe
     assert SafetyCheck(airport, "26L", lookahead="model").level_margin_ft == 250
 
 
+def test_the_margin_holds_for_an_aircraft_levelled_off_above_one_slow_to_leave_and_by_a_stack(airport):
+    """The upper aircraft comes down from 8,000 to 7,000 ft and is level there; the lower one, which had 7,000 ft, is
+    leaving it at 780 ft/min. They are six miles apart as both come down and inside three miles 80 seconds on, when
+    the lower one is 1,155 ft below: less than 1,000 ft plus the margin, with the lower one still changing height.
+    By the same stack they count as close all along; and above a level aircraft there is nothing to keep back."""
+    from approach.controllers.safety import SafetyCheck, Track
+
+    check = SafetyCheck(airport, "26L", lookahead="model", level_margin_ft=300)
+    steps = 24
+    up_with = np.array([[0.0, 0.0, max(7000.0, 8000.0 - 100.0 * (k + 1))] for k in range(steps)])
+    up_without = np.array([[0.0, 0.0, 8000.0] for _ in range(steps)])
+    low = np.array([[6.0 if k < 15 else 2.5, 0.0, 6950.0 - 65.0 * (k + 1)] for k in range(steps)])
+    with_it, without = np.stack([up_with, low]), np.stack([up_without, low])
+    k, other, h, v = check._closer(without, with_it, 0, ["UP", "LOW"], set())
+    assert (k, other, h) == (15, "LOW", 2.5) and abs(v - (7000.0 - (6950.0 - 65.0 * 16))) < 1e-6 and 1000 < v < 1300
+    k, other, h, v = check._closer(without, with_it, 0, ["UP", "LOW"], {"LOW"})
+    assert (k, h) == (1, 0.0) and v < 1300  # by the same stack: from the start
+    level = np.array([[2.5, 0.0, 6000.0] for _ in range(steps)])  # a level aircraft 1,000 ft below its new level
+    assert check._closer(np.stack([up_without, level]), np.stack([up_with, level]), 0, ["UP", "LOW"], {"LOW"}) is None
+    track = lambda cs, x, holding: Track(cs, x, 0.0, 90.0, 220.0, 7000.0, 90.0, 7000.0, False, False, 220.0, 0.0, 0.0,  # noqa: E731
+                                         holding)
+    tracks = {"UP": track("UP", 0.0, True), "LEFT": track("LEFT", 6.0, False), "FAR": track("FAR", 12.0, False)}
+    assert check._by_a_stack(tracks, "UP") == {"LEFT"}  # one just turned out of the stack, six miles round it
+    assert check._by_a_stack(tracks, "LEFT") == {"UP"} and check._by_a_stack(tracks, "FAR") == set()
+    tracks["UP"] = track("UP", 0.0, False)
+    assert check._by_a_stack(tracks, "UP") == set()  # neither is holding: their tracks are what the check goes by
+
+
 def test_stage2_world_as_planned_adds_no_instructions_and_choices_take_effect():
     import torch as th
 

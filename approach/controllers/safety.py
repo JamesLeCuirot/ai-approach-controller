@@ -71,9 +71,9 @@ class SafetyCheck:
     def __init__(self, airport: Airport, runway: str, lookahead: str = "old", descents: str = "by_height",
                  speed_check: bool = False, level_margin_ft: float | None = None):
         """``level_margin_ft`` (0: off; with the model's look-ahead; None: from the environment variable
-        APPROACH_LEVEL_MARGIN_FT): a level (or an expedite) is also blocked where, while both aircraft are still
-        changing height and are within the lateral minimum of each other, it would leave them less than the
-        vertical minimum plus this margin apart and closer than without it. The test below blocks at exactly
+        APPROACH_LEVEL_MARGIN_FT): a level (or an expedite) is also blocked where it would leave the aircraft less
+        than the vertical minimum plus this margin from another that is still changing height, within the lateral
+        minimum of it (or by the same stack: _by_a_stack), and closer than without it. The test below blocks at exactly
         1,000 ft as the model predicts it, and lets an instruction through that makes a loss already predicted no
         sooner. Of seven losses of separation traced on hard hours (5 December 2026), four were an aircraft told
         down with another about 1,000 ft below it that was coming down too (two in a stack stepped down together,
@@ -149,6 +149,19 @@ class SafetyCheck:
             return set()
         return {cs for cs, t in tracks.items()
                 if cs != involving and t.holding and math.hypot(t.x - me.x, t.y - me.y) < SAME_STACK_NM}
+
+    @staticmethod
+    def _by_a_stack(tracks: dict[str, Track], involving: str) -> set[str]:
+        """level_margin_ft: the aircraft within SAME_STACK_NM of `involving` where either of the two is holding. An
+        aircraft just turned out of a stack is still among its aircraft, and tracks round a stack do not hold: on a
+        hard hour (5 December 2026) one holding at 7,000 ft was given a heading and 6,000 ft, and ten seconds later
+        the one above it in the stack was given 7,000 ft. The two were six miles apart round the racetrack as they
+        came down and 2.9 NM apart 80 seconds on, the lower one, coming down at 550 ft/min, 869 ft below."""
+        me = tracks.get(involving)
+        if me is None:
+            return set()
+        return {cs for cs, t in tracks.items() if cs != involving and (me.holding or t.holding)
+                and math.hypot(t.x - me.x, t.y - me.y) < SAME_STACK_NM}
 
     @staticmethod
     def _first_conflict(pred, involving: str) -> tuple[int, str, float, float] | None:
@@ -270,7 +283,8 @@ class SafetyCheck:
         state = state_from_views(views)
         i = next(k for k, v in enumerate(views) if v.cs == instr.callsign)
         names = [v.cs for v in views]
-        stack = self._same_stack(self._tracks(views), instr.callsign)
+        tracks = self._tracks(views)
+        stack = self._same_stack(tracks, instr.callsign)
 
         def first(pred) -> tuple[int, str, float, float] | None:
             me = pred[i]
@@ -293,25 +307,26 @@ class SafetyCheck:
             k, other, h, v = new
             return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
         if self.level_margin_ft > 0 and instr.kind in ("altitude", "expedite"):
-            closer = self._closer(without, with_it, i, names, stack)
+            closer = self._closer(without, with_it, i, names, stack | self._by_a_stack(tracks, instr.callsign))
             if closer is not None:
                 k, other, h, v = closer
                 return False, (f"would leave it {v:,.0f} ft from {other}, {h:.1f} NM away, in about {(k + 1) * STEP_S} s "
-                               f"while both are changing height")
+                               f"while {other} is changing height")
         return True, ""
 
-    def _closer(self, without, with_it, i: int, names: list[str], stack: set[str]) -> tuple[int, str, float, float] | None:
+    def _closer(self, without, with_it, i: int, names: list[str], near: set[str]) -> tuple[int, str, float, float] | None:
         """level_margin_ft: the first time in the look-ahead at which the instruction leaves the aircraft less than
-        the vertical minimum plus the margin from another, within the lateral minimum (or in its stack), closer than
-        without the instruction, while both are still changing height."""
+        the vertical minimum plus the margin from another that is still changing height, within the lateral minimum
+        (or by the same stack: ``near``), closer than without the instruction. Whether the aircraft itself is still
+        changing height then makes no difference: one that has levelled off at the level another is slow to leave
+        is as close to it as one still coming down. An aircraft that is level is left out: another may come to
+        1,000 ft from it, and does not go through the level it has been given."""
         need, me = V_SEP_FT + self.level_margin_ft, with_it[i]
         for k in range(1, with_it.shape[1]):
-            if abs(me[k, 2] - me[k - 1, 2]) < 1.0:
-                continue
             for j, other in enumerate(names):
                 if j == i or abs(with_it[j, k, 2] - with_it[j, k - 1, 2]) < 1.0:
                     continue
-                h = 0.0 if other in stack else math.hypot(with_it[j, k, 0] - me[k, 0], with_it[j, k, 1] - me[k, 1])
+                h = 0.0 if other in near else math.hypot(with_it[j, k, 0] - me[k, 0], with_it[j, k, 1] - me[k, 1])
                 v = abs(with_it[j, k, 2] - me[k, 2])
                 if h < H_SEP_NM and v < need and v < abs(without[j, k, 2] - without[i, k, 2]) - 50.0:
                     return k, other, h, v
