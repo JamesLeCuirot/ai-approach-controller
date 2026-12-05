@@ -65,6 +65,7 @@ class Track:
     wind_e_kt: float = 0.0  # wind at the aircraft (towards east, towards north)
     wind_n_kt: float = 0.0
     holding: bool = False  # flying a hold: stays near its fix
+    fix: str | None = None  # the fix it is holding at, has been told to hold at, or is going direct to
 
 
 class SafetyCheck:
@@ -108,7 +109,7 @@ class SafetyCheck:
         return {
             v.cs: Track(v.cs, v.x, v.y, v.hdg, v.gs_kt, v.alt_ft, v.target_hdg if not v.loc else self.runway.course_true,
                         v.target_alt, v.gs, v.loc, v.tas_kt or v.gs_kt, v.wind_e_kt, v.wind_n_kt,
-                        getattr(v, "phase", "") == "holding")
+                        getattr(v, "phase", "") == "holding", getattr(v, "fix", None))
             for v in views
         }
 
@@ -273,13 +274,19 @@ class SafetyCheck:
         tracks = self._tracks(views)
         stack = self._same_stack(tracks, instr.callsign)
 
+        # level_margin_ft: the aircraft at or bound for the same fix as this one (see _closer)
+        mine = tracks[instr.callsign].fix if self.level_margin_ft > 0 and instr.callsign in tracks else None
+        mates = {cs for cs, t in tracks.items() if mine and cs != instr.callsign and t.fix == mine}
+
         def first(pred) -> tuple[int, str, float, float] | None:
             me = pred[i]
             for k in range(pred.shape[1]):
                 for j, other in enumerate(names):
                     if j == i:
                         continue
-                    h = 0.0 if other in stack else math.hypot(pred[j, k, 0] - me[k, 0], pred[j, k, 1] - me[k, 1])
+                    h = math.hypot(pred[j, k, 0] - me[k, 0], pred[j, k, 1] - me[k, 1])
+                    if other in stack or (other in mates and h < SAME_STACK_NM):
+                        h = 0.0
                     v = abs(pred[j, k, 2] - me[k, 2])
                     if h < H_SEP_NM and v < V_SEP_FT:
                         return k, other, h, v
@@ -294,15 +301,16 @@ class SafetyCheck:
             k, other, h, v = new
             return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
         if self.level_margin_ft > 0 and instr.kind in ("altitude", "expedite"):
-            closer = self._closer(without, with_it, i, names, stack, {cs for cs, t in tracks.items() if t.holding})
+            closer = self._closer(without, with_it, i, names, stack, {cs for cs, t in tracks.items() if t.holding},
+                                  mates)
             if closer is not None:
                 k, other, h, v = closer
                 return False, (f"would leave it {v:,.0f} ft from {other}, {h:.1f} NM away, in about {(k + 1) * STEP_S} s "
                                f"while {other} is changing height")
         return True, ""
 
-    def _closer(self, without, with_it, i: int, names: list[str], near: set[str],
-                holders: set[str] = frozenset()) -> tuple[int, str, float, float] | None:
+    def _closer(self, without, with_it, i: int, names: list[str], near: set[str], holders: set[str] = frozenset(),
+                mates: set[str] = frozenset()) -> tuple[int, str, float, float] | None:
         """level_margin_ft: the first time in the look-ahead at which the instruction leaves the aircraft less than
         the vertical minimum plus the margin from another that is still changing height, within the lateral minimum
         of it, closer than without the instruction. Whether the aircraft itself is still changing height then makes
@@ -318,14 +326,21 @@ class SafetyCheck:
         as they came down, 2.9 NM apart 80 seconds on, the lower one, coming down at 550 ft/min, 869 ft below. And
         an arrival on its way to a stack, 13 NM from it, was given a level that an aircraft holding there was
         still coming down through: by their tracks they were to pass just over three miles apart, and passed at
-        2.8 NM, 396 ft apart."""
+        2.8 NM, 396 ft apart.
+
+        The same goes for two aircraft at or bound for one fix (``mates``: holding there, told to hold there, or
+        going direct to it), in this test and in the test of the minimum itself (_separation_model): within
+        SAME_STACK_NM of each other they are separated by height or not at all. In a live hour flown again
+        (1 December 2026, 06:28) one arrival going direct to TIMBA was level at FL80 and a second, told to hold there
+        and ten miles away, was given FL80 too. Neither was holding yet, so both were flown straight on in the
+        look-ahead; the second reached the fix and turned into the hold, and the two were 2.6 NM apart at one level."""
         need, me, holding = V_SEP_FT + self.level_margin_ft, with_it[i], names[i] in holders
         for k in range(1, with_it.shape[1]):
             for j, other in enumerate(names):
                 if j == i or abs(with_it[j, k, 2] - with_it[j, k - 1, 2]) < 1.0:
                     continue
                 h = math.hypot(with_it[j, k, 0] - me[k, 0], with_it[j, k, 1] - me[k, 1])
-                if other in near or ((holding or other in holders) and h < SAME_STACK_NM):
+                if other in near or ((holding or other in holders or other in mates) and h < SAME_STACK_NM):
                     h = 0.0
                 v = abs(with_it[j, k, 2] - me[k, 2])
                 if h < H_SEP_NM and v < need and v < abs(without[j, k, 2] - without[i, k, 2]) - 50.0:

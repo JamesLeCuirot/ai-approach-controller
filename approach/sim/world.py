@@ -380,6 +380,7 @@ class AircraftView:
     loc: bool
     gs: bool
     expedite: bool = False  # told to expedite its descent, until it reaches its cleared level
+    fix: str | None = None  # the fix it is holding at, has been told to hold at, or is going direct to
 
 
 @dataclass
@@ -616,7 +617,7 @@ class World:
                 phase="holding" if p.hold_fix and p.hold_state != "to_fix" else p.phase,
                 cleared=p.cleared, along=along, lateral=lateral, released_t=p.released_t,
                 target_hdg=p.target_hdg, target_alt=p.target_alt, target_spd=p.target_spd, loc=p.loc, gs=p.gs,
-                expedite=p.expedite_told,
+                expedite=p.expedite_told, fix=p.hold_fix or p.direct_fix,
             ))
         return out
 
