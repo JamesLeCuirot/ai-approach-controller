@@ -1361,7 +1361,12 @@ class Trying:
     minutes on it came down onto it at 1,800 ft/min as their tracks crossed, 2.3 NM and 895 ft apart. Copies show
     such a meeting, and a hundred feet either way with one set of crews or another, so it was not always trouble
     to them. Counted as trouble, it is met with the changes Trying already has: the upper aircraft's descent
-    stopped at a level for two minutes (level_holds).
+    stopped at a level for two minutes (level_holds). With this on, an aircraft that has been told no level yet and
+    that a copy shows in a loss of separation is tried at the thousand below and the thousand above where it is,
+    too. With the safety check's stack rules (level_margin_ft) every descent the pupil would give an arrival may be
+    blocked while the stack it is bound for is full: on a hard hour one handed over at 12,200 ft, bound for a stack
+    full to FL120, was told no level at all, and flew on at its handover height into the aircraft holding at
+    12,000 ft; the changes tried for a level all start from the level an aircraft has, and it had none.
 
     ``to_go`` (on since 1 December): the minutes the aircraft still have to fly when a copy ends count as its
     minutes flown do. A copy flown for five minutes counts the minutes flown in it, which a change hardly alters
@@ -1551,9 +1556,11 @@ class Trying:
             out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
         if alt and alt + 1 < N_ALT:
             out.append((cs, 2, alt + 1))
-        if self.level_holds and losing and alt and v is not None and not on_final:
+        if (self.level_holds and losing and (alt or getattr(self, "catch_ft", 0.0)) and v is not None
+                and not on_final):
             # coming down towards a loss of separation: its descent stopped at the thousand below or the thousand
-            # above where it is, for long enough for the other aircraft to pass (see the class's notes)
+            # above where it is, for long enough for the other aircraft to pass (see the class's notes). With
+            # catch_ft, an aircraft told no level yet is tried at either as well (a level to keep: see catch_ft)
             for level in (math.floor(v.alt_ft / 1000.0) * 1000.0, math.ceil(v.alt_ft / 1000.0) * 1000.0):
                 c = alt_class(level)
                 if alt < c < N_ALT and (cs, 2, c, LEVEL_HOLD_S) not in out:
@@ -2216,7 +2223,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_catch_ft: float = 0.0,
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
-        trying_way_in: bool = False, trying_shorter: bool = False) -> tuple[list[dict], dict]:
+        trying_way_in: bool = False, trying_shorter: bool = False,
+        level_margin_ft: float | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2226,14 +2234,16 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     crews fly: approach.sim.world.STANDARD_WORLD if not given (crews that come down and slow down as real ones do,
     the standard from 1 December 2026), OLD_WORLD for a flight as every flight before then was flown; the copies
     flown when trying are of the same world. ``looks`` (a list, with trying): every look is added to it, with what
-    its copies showed and every change tried (_looks_of): what trying found out, kept whole to learn from."""
+    its copies showed and every change tried (_looks_of): what trying found out, kept whole to learn from.
+    ``level_margin_ft``: the safety check's margin with its stack rules (approach.controllers.safety.SafetyCheck;
+    None: the environment variable APPROACH_LEVEL_MARGIN_FT, off if that is not set)."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import FIRST_TEACHER
     from approach.sim.world import STANDARD_WORLD
 
     env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=FIRST_TEACHER if planner is None else planner,
-                       pilots="drifting_handover", go_arounds="no_descent",
+                       pilots="drifting_handover", go_arounds="no_descent", level_margin_ft=level_margin_ft,
                        **(STANDARD_WORLD if world is None else world))
     rows, samples, rng = [], [], random.Random(seed)
     for n, s in enumerate(sessions):
@@ -2775,6 +2785,11 @@ def main() -> None:
                    help="with --trying: in a copy, an aircraft coming down faster onto another within three miles and "
                         "less than 1,000 ft plus this apart, cleared down through it, counts as a loss of separation "
                         "(0: only a loss does)")
+    a.add_argument("--level-margin", type=float, default=None, metavar="FT",
+                   help="the safety check's margin with its stack rules: a level is kept back where it would leave "
+                        "two aircraft changing height less than 1,000 ft plus this apart, and aircraft at or bound "
+                        "for one stack are kept apart by height (0: off; not given: the environment variable "
+                        "APPROACH_LEVEL_MARGIN_FT, off if that is not set)")
     a.add_argument("--level-holds", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: for an aircraft a copy shows in a loss of separation, try stopping its "
                         "descent at the thousand below or above where it is, for two minutes")
@@ -2871,7 +2886,7 @@ def main() -> None:
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
-                            trying_shorter=args.shorter)
+                            trying_shorter=args.shorter, level_margin_ft=args.level_margin)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:
