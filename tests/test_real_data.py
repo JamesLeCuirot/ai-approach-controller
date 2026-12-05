@@ -153,3 +153,36 @@ def test_instructions_are_read_from_what_a_crew_selected_and_the_airspeed_it_fle
     assert not any(k == "level" and v in (8500, 5000) for _, k, v in got)  # passed through; the missed-approach altitude
     assert [(t, v) for t, k, v in got if k == "heading"] == [(150.0, 300)]  # 272 is no turn; the single 0 did not stay
     assert [(t, v) for t, k, v in got if k == "speed"] == [(150.0, 220), (255.0, 180)]
+
+
+def test_descents_short_of_distance_are_also_measured_with_the_final_approach_left_out():
+    """An arrival comes down through 7,000 to 3,600 ft, steeper than a 3 degree path to touchdown all the way: at
+    1,400 ft/min while it has 16 NM or more still to fly, then at 700 ft/min. The measure of descents while short of
+    distance takes the whole of it (a median 700 ft/min); the one that leaves out the final approach takes only the
+    part with 16 NM or more to go (1,400 ft/min, with the airspeed it was flown at). The measured file holds both,
+    and between 3,500 and 7,000 ft the second is the faster, as far as it differs."""
+    import json
+
+    import numpy as np
+
+    from approach.data.arrivals import REAL_DIR
+    from approach.data.response import descents
+
+    n = 40
+    rate = np.where(np.arange(n) < 14, 1400.0, 700.0)
+    alt = 6900.0 - np.r_[0.0, np.cumsum(rate[:-1] * 5.0 / 60.0)]
+    s = {"vr": -rate, "alt": alt, "to_go_nm": 20.0 - 0.3 * np.arange(n), "cas": np.full(n, 220.0)}
+    by_band, short, far = {}, {}, {}
+    descents(s, by_band, short, None, far)
+    band = (3500.0, 7000.0)
+    assert short[band] == [700.0] and len(far[band]) == 1
+    assert abs(far[band][0][0] - 1400.0) < 1.0 and far[band][0][1] == 220.0
+    descents({**s, "to_go_nm": s["to_go_nm"] - 5.0}, {}, {}, None, far_low := {})
+    assert band not in far_low  # (under 16 NM to go throughout: nothing to measure)
+
+    d = json.loads((REAL_DIR / "egkk" / "response.json").read_text())["descent"]
+    for key, q in d["short_far_by_height_ft"].items():
+        assert q["flights"] >= 500 and set(q["at_usual_speed_fpm"]) == {"p10", "p25", "p50", "p75", "p90"}
+        assert q["p50"] >= d["by_height_ft"][key]["p50"]  # short of distance, crews come down faster than usual
+    low = "3500-7000"
+    assert d["short_by_height_ft"][low]["p50"] < d["by_height_ft"][low]["p50"] < d["short_far_by_height_ft"][low]["p50"]

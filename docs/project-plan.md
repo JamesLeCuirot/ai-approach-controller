@@ -2245,6 +2245,47 @@ The time was in the safety check. For every instruction it reviews it predicts t
 
 What is left in a copy has no one large piece. The next two cheap ones are the teacher's marks, which a copy computes and throws away, and the picture of the traffic, made three and a half times a second where once would do. Beyond those it is the simulator and the network, and the way to more is more processors: every flight and every copy is its own process, so a machine with 32 cores would fly these measures about eight times as fast as this one with 4.
 
+### A look for a way straight in, and how real crews come down on a short route (4 and 5 December)
+
+In the live hour of 4 December the twelve arrivals from the west, landing on 08R, took 16.6 minutes each with the network against the real controllers' 13.8, and flew 63 NM against 53. The network sends such an arrival on east to its stack and back along a downwind, as its teacher does. The real controllers brought six of the twelve in by a short way, 41 to 48 NM of track from the handover and 11 to 13 minutes: the five of them from the south-west were turned north onto a short base about 12 NM out.
+
+**The look.** With `--way-in` (off) the network's trying looks for a way straight in at a look that shows no trouble. An arrival on its way to a stack, 15 NM or more out on the approach side and 25 NM or more from the runway, is tried in copies on a heading straight to a place on the final approach line 12 to 16 NM out (and to one 4 NM further), kept off its stack and left at its speed for three minutes; the network turns it onto the line and clears it itself. The copies are flown fifteen minutes, until it should have landed. It is brought in so only if that is as safe with two sets of crews (no more trouble than with nothing changed, and none this aircraft is in), quicker, and still right with two more sets of crews.
+
+| The eleven practice sessions that land on 08R (those flown) | Sessions | Minutes per arrival, as it stands | With the look | Go-arounds | Brought straight in |
+| --- | --- | --- | --- | --- | --- |
+| First version: no trouble at all allowed in any copy | 8 | 17.41 | 17.23 | 0 and 0 | 4 in 53 looks |
+| Second: no more trouble than with nothing changed | 6 | 17.23 | 16.93 | 0 and 0 | 5 in 38 |
+| Third: arrivals told nothing yet are tried too | 10 | 17.53 | 17.38 | 0 and 2 | 9 in 68 |
+| Fourth: it must come right with two more sets of crews | 11 | 17.90 | 17.79 | 1 and 2 | 5 in 90 |
+
+No losses of separation in any. Two sessions gain about a minute an arrival or more whenever an aircraft is brought straight in; one loses in both versions that flew it, with go-arounds by aircraft brought straight in whose own crews came down slower than the crews drawn for the copies. Not a clean gain, so it stays off. The live hour flown again offline: 17.18 minutes as it was flown, 17.16 with the look for time, 16.72 with the way straight in (third version) and 16.50 with both, every arrival landed and no trouble in any; the arrivals from the west 16.68 as flown and 15.72 with both, against the real controllers' 13.86.
+
+**Why so few are brought in.** Most arrivals from the south-west for 08R are handed over near FL150 with about 40 NM of track to touchdown by the straight way: 370 ft or more above the airfield for each NM of it, steeper than a 3 degree path (318 ft). In the copies they ended some 2,000 ft high and went around, or left the area they may be vectored in. So how real crews come down on that route was looked at.
+
+**The real crews of the live hour.** The six on the short way were handed over at FL134 to FL148, already descending at 1,000 to 3,900 ft/min at 290 to 355 kt over the ground. They stayed 265 to 390 ft above the airfield for each NM still to fly all the way down, two of them above 325 ft throughout, still at 240 to 280 kt over the ground with 20 NM to go, and came down from 7,000 ft to 3,500 ft at 1,100 to 1,700 ft/min. The simulated crews flying the same aircraft for the network were as low as the real ones for the first two or three minutes where they were left at their speed; where the network slowed one at once, it was over 2,500 ft higher than the real one five minutes on.
+
+**Across the training days** (46 days, 16,000 arrivals) crews come down faster the shorter of distance they are. Each flight's rate while descending with 16 NM or more still to fly, brought to the usual airspeed for its height:
+
+| Higher above the airfield, for each NM still to fly, than | 3,500 to 7,000 ft: flights, median (quickest tenth) | 7,000 to 11,000 ft | 11,000 to 16,000 ft |
+| --- | --- | --- | --- |
+| 320 ft | 2,035: 881 ft/min (1,457) | 1,220: 1,288 (1,843) | 753: 1,658 (2,561) |
+| 350 ft | 472: 922 (1,557) | 313: 1,422 (2,075) | 214: 1,789 (2,767) |
+| 380 ft | 42: 1,036 (1,513) | 65: 1,431 (2,072) | 39: 1,999 (2,606) |
+| All descents (as the simulated crews are drawn) | 783 (1,118) | 1,010 (1,536) | 1,287 (1,977) |
+
+**The simulator's expedite between 3,500 and 7,000 ft was no expedite.** A simulated crew told to expedite comes down at the rate real arrivals reach when short of distance, never slower than its usual rate. Short of distance was measured as higher than 300 ft for each NM still to fly, wherever the aircraft is. Between 3,500 and 7,000 ft that takes in 8,530 of the 16,000 arrivals, most of them already on the final approach, where every aircraft is on a 3 degree path and slowing down (their median airspeed is 183 kt): a median 734 ft/min, slower than the usual 783, so that an expedite changed nothing below 7,000 ft. Measured again with the final approach left out (higher than 320 ft for each NM, with 16 NM or more still to fly: the first row above), the median is 881 ft/min and the quickest tenth 1,457 where it was 1,088; higher up the two measures agree (1,288 and 1,286; 1,658 and 1,664). The new figures are in `data/real/egkk/response.json` beside the old ones (`descent.short_far_by_height_ft`; `python -m approach.data.response` measures both, and every figure that was there is unchanged to the last digit). The simulated crews still draw their expedite from the old ones: drawing from the new is a change to the simulated world, on trial on a branch, and the user's to decide.
+
+**What the copies show with an expedite** (one practice session on 08R, four arrivals from the south-west each tried at its handover, two sets of crews):
+
+- One handed over at 11,955 ft (283 ft for each NM of the straight way): straight in works in every copy as the look tries it, and lands two minutes sooner.
+- One handed over level at 14,900 ft and 283 kt (368 ft for each NM): with its speed kept alone it goes around in every copy. Told to expedite as well, it comes down at about 2,650 ft/min while it keeps that speed and lands after 579 to 601 seconds against 933: five and a half minutes sooner. It then arrives too close behind the heavy ahead in most copies, so this one would still be turned down.
+- Two more (382 and 386 ft for each NM; one slower at its handover, one that would meet the line at 60 degrees) fail whatever is added.
+- Tried again each minute after the handover, on any heading up to a right angle to the line: once the network has slowed an arrival to 220 kt near FL120, as its teacher does at handover, it comes down at about 800 ft/min (up there the rate goes with the square of the airspeed), the way in gets steeper minute by minute (390, then 410, then 430 ft for each NM) and never opens again.
+
+So a way straight in for a high arrival has to be taken at the handover, with the speed kept and an expedited descent, which is what the real crews are seen to fly. A fifth version of the look adds the expedite wherever the way in is steeper than 250 ft for each NM (branch `expedite-far`); it is being measured on the same eleven sessions.
+
+**A caution on the measure.** Where no aircraft was brought straight in, a session came out the same as without the look to the last digit. Where one or two were, the session moved by up to 1.4 minutes an arrival either way, as much as 29 aircraft-minutes, several times what the one aircraft could itself gain or lose: one change early in an hour changes the hour. Eleven sessions cannot show a gain of a few tenths of a minute beyond chance, so the look will be judged first on its losses of separation and go-arounds, and on the live hours flown again.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):

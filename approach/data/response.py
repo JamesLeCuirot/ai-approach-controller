@@ -49,6 +49,14 @@ DESCENT_BANDS_FT = ((3500.0, 7000.0), (7000.0, 11000.0), (11000.0, 16000.0))
 # Short of distance: higher above the airfield than this many ft for every NM still to fly to touchdown (a 3 degree
 # path is 318 ft/NM), so the aircraft must descend faster than usual: what an "expedite descent" gets
 SHORT_FT_PER_NM = 300.0
+# Short of distance well before the final approach (5 December 2026): steeper than a 3 degree path to touchdown along
+# the track it went on to fly, with this many NM or more still to fly. Without the distance, most of the lowest
+# band's "short" aircraft are already on the final approach, where every aircraft is on a 3 degree path and slowing
+# down, and their rates say nothing of how a crew comes down when it has to: between 3,500 and 7,000 ft real arrivals
+# 16 NM or more out descend faster the shorter they are (16 training days: a median 810 ft/min when not short, 925 at
+# 320 to 340 ft per NM still to fly, 1,000 at 340 to 360 and 1,170 at 360 to 380), where the measure above gives 734
+SHORT_FAR_FT_PER_NM = 320.0
+SHORT_FAR_NM = 16.0
 FAST_AT_5NM_KT = 40.0  # final_slowing_when_fast: this far above the approach speed at 5 NM is fast
 FIELD_FT = 200.0
 SPEED_MIN_RATE = 0.2  # kt/s
@@ -171,12 +179,15 @@ def turns(s: dict[str, np.ndarray], holding: tuple[float, float] | None) -> list
 
 
 def descents(s: dict[str, np.ndarray], by_band: dict | None = None,
-             short_by_band: dict | None = None, samples: dict | None = None) -> tuple[list[float], list[float]]:
+             short_by_band: dict | None = None, samples: dict | None = None,
+             far_by_band: dict | None = None) -> tuple[list[float], list[float]]:
     """Each descent's typical rate (ft/min, positive), and for those that end in level flight, the height
     above the new level at which the rate had fallen to half. With ``by_band``, each descent's typical rate in each
     of DESCENT_BANDS_FT is added to the list under that band; with ``short_by_band``, its typical rate there while
     short of distance (SHORT_FT_PER_NM). With ``samples``, every sample's (rate, indicated airspeed) in each band
-    is added under (band, False), and those short of distance under (band, True)."""
+    is added under (band, False), and those short of distance under (band, True). With ``far_by_band``, its
+    typical (rate, indicated airspeed) in each band while short of distance well before the final approach
+    (SHORT_FAR_FT_PER_NM with SHORT_FAR_NM or more still to fly)."""
     vr = s["vr"]
     if np.isnan(vr).all():
         return [], []
@@ -202,6 +213,13 @@ def descents(s: dict[str, np.ndarray], by_band: dict | None = None,
                         short_by_band.setdefault((lo, hi), []).append(float(-np.median(vr[a:b][short])))
                         if samples is not None:
                             samples.setdefault(((lo, hi), True), []).extend(zip(-vr[a:b][short], s["cas"][a:b][short]))
+                if far_by_band is not None:
+                    go = s["to_go_nm"][a:b]
+                    far = inside & (go >= SHORT_FAR_NM) & ((s["alt"][a:b] - FIELD_FT) / np.maximum(go, 1.0)
+                                                           >= SHORT_FAR_FT_PER_NM)
+                    if far.sum() >= 4:
+                        far_by_band.setdefault((lo, hi), []).append(
+                            (float(-np.median(vr[a:b][far])), float(np.median(s["cas"][a:b][far]))))
         after = vr[b:b + 4]
         if len(after) == 4 and np.all(np.abs(after) < 200) and s["alt"][b] >= DESCENT_BAND_FT[0]:
             level = float(np.mean(s["alt"][b:b + 4]))
@@ -282,6 +300,18 @@ def _rate_speed(usual: list[tuple[float, float]], short: list[tuple[float, float
     return out
 
 
+def _short_far(pairs: list[tuple[float, float]], fit: dict) -> dict:
+    """One height band's rates while short of distance well before the final approach (short_far_note)."""
+    if not pairs:
+        return {"flights": 0}
+    a = np.array(pairs)
+    out = {"flights": len(a), "cas_kt": round(float(np.median(a[:, 1])), 1), **_pct(a[:, 0])}
+    if "power" in fit:
+        ok = a[:, 1] > 100
+        out["at_usual_speed_fpm"] = _pct(a[ok, 0] * (fit["cas_kt"] / a[ok, 1]) ** fit["power"])
+    return out
+
+
 def measure(days: list[str], airport) -> dict:
     winds = Winds(airport.icao)
     all_turns, all_speed = [], []
@@ -289,6 +319,7 @@ def measure(days: list[str], airport) -> dict:
     flight_descent, captures = [], []
     flight_by_band: dict[tuple, list[float]] = defaultdict(list)
     short_by_band: dict[tuple, list[float]] = defaultdict(list)
+    far_by_band: dict[tuple, list[tuple[float, float]]] = defaultdict(list)  # band -> (ft/min, kt) per flight
     slowing_by_approach: dict[int, list[float]] = defaultdict(list)
     slowing_when_fast: list[float] = []
     rate_speed: dict[tuple, list[tuple[float, float]]] = defaultdict(list)  # (band, short) -> (ft/min, kt) per flight
@@ -297,10 +328,10 @@ def measure(days: list[str], airport) -> dict:
         for arr in load_day(date.fromisoformat(d))["arrivals"]:
             flights += 1
             hold = tuple(arr["hold_t"]) if arr.get("hold_t") else None
-            mine, mine_by_band, mine_short, mine_samples = [], {}, {}, {}
+            mine, mine_by_band, mine_short, mine_samples, mine_far = [], {}, {}, {}, {}
             for s in _segments(arr["track"], winds, airport):
                 all_turns += turns(s, hold)
-                r, c = descents(s, mine_by_band, mine_short, mine_samples)
+                r, c = descents(s, mine_by_band, mine_short, mine_samples, mine_far)
                 mine += r
                 captures += c
                 all_speed += speed_changes(s, on_final(s, airport, arr["runway"]))
@@ -313,6 +344,9 @@ def measure(days: list[str], airport) -> dict:
                 flight_by_band[band].append(float(np.median(rates)))
             for band, rates in mine_short.items():
                 short_by_band[band].append(float(np.median(rates)))
+            for band, pairs in mine_far.items():
+                far_by_band[band].append((float(np.median([r for r, _ in pairs])),
+                                          float(np.median([c for _, c in pairs]))))
             for key, pairs in mine_samples.items():
                 if len(pairs) >= 8:
                     a = np.array(pairs)
@@ -334,6 +368,8 @@ def measure(days: list[str], airport) -> dict:
                                          "bank": _pct([t["bank"] for t in sel])}
     decel = [s for s in all_speed if s["rate"] < 0]
     accel = [s for s in all_speed if s["rate"] > 0]
+    speed_fit = {(lo, hi): _rate_speed(rate_speed[((lo, hi), False)], rate_speed[((lo, hi), True)])
+                 for lo, hi in DESCENT_BANDS_FT}
     return {
         "source": "Training days of real Gatwick arrivals (adsb.lol, ODbL 1.0), winds from NOAA GFS",
         "days": len(days), "flights": flights,
@@ -370,9 +406,16 @@ def measure(days: list[str], airport) -> dict:
                         "follows the airspeed to the power given (a straight line through log rate against log "
                         "airspeed), about the band's median airspeed cas_kt; at_median_speed_fpm is each flight's "
                         "rate brought to that airspeed. short_*: the same while short of distance.",
-                "by_height_ft": {f"{lo:.0f}-{hi:.0f}": _rate_speed(rate_speed[((lo, hi), False)], rate_speed[((lo, hi), True)])
-                                 for lo, hi in DESCENT_BANDS_FT},
+                "by_height_ft": {f"{lo:.0f}-{hi:.0f}": speed_fit[(lo, hi)] for lo, hi in DESCENT_BANDS_FT},
             },
+            "short_far_note": f"by height while short of distance well before the final approach: higher above the "
+                              f"airfield than {SHORT_FAR_FT_PER_NM:.0f} ft for every NM of track it went on to fly "
+                              f"to touchdown, with {SHORT_FAR_NM:.0f} NM or more still to fly (short_by_height_ft's "
+                              "lowest band is mostly aircraft already on the final approach). cas_kt is the median "
+                              "airspeed of those flights; at_usual_speed_fpm is each flight's rate brought to the "
+                              "band's usual median airspeed (by_speed), for pilots whose rate follows their airspeed",
+            "short_far_by_height_ft": {f"{lo:.0f}-{hi:.0f}": _short_far(far_by_band[(lo, hi)], speed_fit[(lo, hi)])
+                                       for lo, hi in DESCENT_BANDS_FT},
         },
         "speed": {
             "note": "Rates of change of indicated airspeed (kt/s) in speed changes of 8 kt or more: above 2,000 ft, "

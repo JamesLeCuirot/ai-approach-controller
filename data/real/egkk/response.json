@@ -483,6 +483,57 @@
      }
     }
    }
+  },
+  "short_far_note": "by height while short of distance well before the final approach: higher above the airfield than 320 ft for every NM of track it went on to fly to touchdown, with 16 NM or more still to fly (short_by_height_ft's lowest band is mostly aircraft already on the final approach). cas_kt is the median airspeed of those flights; at_usual_speed_fpm is each flight's rate brought to the band's usual median airspeed (by_speed), for pilots whose rate follows their airspeed",
+  "short_far_by_height_ft": {
+   "3500-7000": {
+    "flights": 2035,
+    "cas_kt": 211.8,
+    "p10": 556.767,
+    "p25": 685.859,
+    "p50": 881.399,
+    "p75": 1161.365,
+    "p90": 1521.414,
+    "at_usual_speed_fpm": {
+     "p10": 565.792,
+     "p25": 685.238,
+     "p50": 880.949,
+     "p75": 1149.625,
+     "p90": 1456.549
+    }
+   },
+   "7000-11000": {
+    "flights": 1220,
+    "cas_kt": 225.0,
+    "p10": 811.459,
+    "p25": 1071.217,
+    "p50": 1319.279,
+    "p75": 1594.953,
+    "p90": 2001.983,
+    "at_usual_speed_fpm": {
+     "p10": 841.548,
+     "p25": 1087.582,
+     "p50": 1287.712,
+     "p75": 1505.405,
+     "p90": 1843.246
+    }
+   },
+   "11000-16000": {
+    "flights": 753,
+    "cas_kt": 257.8,
+    "p10": 982.583,
+    "p25": 1326.859,
+    "p50": 1618.87,
+    "p75": 2155.561,
+    "p90": 2832.105,
+    "at_usual_speed_fpm": {
+     "p10": 1139.736,
+     "p25": 1430.581,
+     "p50": 1658.072,
+     "p75": 1995.974,
+     "p90": 2561.082
+    }
+   }
   }
  },
  "speed": {
