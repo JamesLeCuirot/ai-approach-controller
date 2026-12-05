@@ -919,7 +919,8 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
 
     far = [view("AAA1", 32.7, 19.4)]
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 97.0 - (change[1][3] > 215.0)}, far)
-    assert [len(j) for j in jobs] == [1, 4, 1] and jobs[1][0] == (None, 900) and jobs[2][0][1] == 900
+    assert [len(j) for j in jobs] == [1, 4, 1, 2] and jobs[1][0] == (None, 900) and jobs[2][0][1] == 900
+    assert jobs[3] == [jobs[2][0]] * 2  # (and with two more sets of crews)
     made = jobs[2][0][0]  # (the nearer place: its heading is held the longer, and it came out the quicker)
     assert made == jobs[1][2][0] and [c[:2] for c in made] == [("AAA1", 4), ("AAA1", 1), ("AAA1", 3)]
     assert forced == [(c[0], c[1], c[2], 600.0 + c[3]) for c in made] and made[2][2:] == (0, 180.0)
@@ -932,6 +933,8 @@ def test_the_look_for_a_way_straight_in_brings_an_arrival_in_only_where_the_copi
     assert abs(tries.changes[0]["gain"] - 0.4) < 1e-9
     tries, forced, _ = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0, "go_arounds": ["AAA1"] if k == 3 else []}, far)
     assert not forced and tries.stats["looks_for_a_way_in"] == 1  # quicker, and a go-around with the other crews
+    tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 96.0, "go_arounds": ["AAA1"] if k == 4 else []}, far)
+    assert not forced and len(jobs) == 4  # quicker with both sets, and a go-around with one of the two sets more
     elsewhere = {**quiet, "go_arounds": ["CCC3"]}  # another aircraft goes around far ahead, changed or not
     tries, forced = _trying(standing, elsewhere, None)
     tries.env.session.world = SimpleNamespace(views=lambda: far, pilots={}, airport=ap)

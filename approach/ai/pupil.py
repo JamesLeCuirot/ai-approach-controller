@@ -1036,6 +1036,7 @@ WAY_OFF_STACK_S = 300.0  # it is kept off its stack this much longer, and its sp
 WAY_HORIZON_S = 900  # the copies are flown until it should have landed;
 WAY_MIN_GAIN = 0.1  # it is brought in so if they come out this much better (an aircraft-minute is 0.1), no trouble in any;
 WAY_TRIES, WAY_EVERY_S = 2, 120.0  # tried at most this often for an aircraft, this long apart
+WAY_MORE_CREWS = 2  # way_in: how many more sets of crews the way in must then come right with before it is made
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
@@ -1270,8 +1271,10 @@ class Trying:
     the pupil to it and as safe: with each set of crews, no more trouble than the copy with nothing changed
     shows, and none that this aircraft is in. (A copy of fifteen minutes of a busy hour often shows some trouble
     far ahead with nothing changed; asking for none at all, as a first version did, left the look with nothing
-    it could do in four practice sessions of six.) Tried when the aircraft is first seen and once more two
-    minutes on, when more of its crew has been seen.
+    it could do in four practice sessions of six.) Then it must come right with WAY_MORE_CREWS more sets of
+    crews: on ten practice sessions, with two sets only, two aircraft brought straight in went around, their own
+    crews slower down than either set drawn. Tried when the aircraft is first seen and once more two minutes on,
+    when more of its crew has been seen.
 
     What the pupil then tells the aircraft is kept like anything else it says (the samples' "did"), so a pupil can
     learn from flights flown this way (best_of): practice in which the lesson is the one instruction that mattered,
@@ -1603,6 +1606,12 @@ class Trying:
             gain = (float(np.mean([self.score(r) for r in [first[best]] + rest]))
                     - float(np.mean([self.score(b) for b in base])))
             if gain < WAY_MIN_GAIN:
+                return False
+            # The crew it has may be slower down than either set drawn: it must come right with more sets yet (no
+            # trouble that it is in, and no more trouble than the worst of the copies with nothing changed).
+            more = self._fly([(self.rng.randrange(1 << 30), cands[best]) for _ in range(WAY_MORE_CREWS)], WAY_HORIZON_S)
+            worst = max(self._harm(b) for b in base)
+            if any("error" in r or self._in_trouble(r, v.cs) or self._harm(r) > worst for r in more):
                 return False
             for c in cands[best]:
                 flight.force(c[0], c[1], c[2], t + c[3])
