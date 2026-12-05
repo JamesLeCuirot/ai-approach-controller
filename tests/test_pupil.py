@@ -912,6 +912,15 @@ def test_the_look_for_time_leaves_an_aircraft_at_its_speed_only_where_it_is_as_s
     assert not forced  # a queue ahead of it: nothing gained by keeping its speed
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 99.5}, quicker=False)
     assert not forced and [c for _, c in jobs] == [None]
+    # an aircraft 28 NM out at 270 kt would be within 18 NM of the runway when its speed stopped being held: not tried
+    quiet_near = dict(quiet)
+    tries, forced = _trying(standing, quiet_near, None)
+    near = dict(loc=False, phase="vectoring", cas_kt=270.0, alt_ft=13000.0, lateral=0.0)
+    tries.env.session.world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", along=28.0, **near)], pilots={})
+    tries.quicker, tries.to_go, flown_near = True, True, []
+    tries._fly = lambda jobs_, horizon_s=None: flown_near.extend(jobs_) or [dict(quiet) for _ in jobs_]
+    tries.look()
+    assert not forced and [c for _, c in flown_near] == [None] and not tries.stats["looks_for_time"]
     # "hurry": at 13,000 ft it is told to expedite its descent as well, for as long
     tries, forced, jobs = flown(lambda k, change: {**quiet, "minutes_to_go": 99.5}, quicker="hurry")
     both = [("AAA1", 3, 0, 180.0), ("AAA1", 5, 1, 180.0)]

@@ -1078,6 +1078,7 @@ LEVEL_HOLD_S = 120.0  # level_holds: how long a descent stopped to let another a
 SECOND_TRIES = 3  # second: how many second changes are flown together with the first, the best alone first
 SIFT_KEEP = 6  # sift: how many of the changes that helped with the first set of crews are flown with the others
 QUICK_BEYOND_NM = 20.0  # quicker: only an aircraft this far from the runway or further is left at its speed,
+QUICK_END_NM = 18.0  # and that would still be this far from it when its speed stops being held, flying straight at it;
 QUICK_ABOVE_KT = 20.0  # and only one being slowed to this much or more below the speed it is flying;
 QUICK_HOLD_S = 180.0  # how long its speed is then left as it is, before the pupil answers freely again;
 QUICK_MIN_GAIN = 0.03  # how much better the copies must come out (an aircraft-minute is 0.1), with no trouble in any;
@@ -1401,7 +1402,11 @@ class Trying:
     hour from 16.5 minutes per arrival to 15.1.) The change must then show no trouble with QUICK_MORE_CREWS more
     sets of crews (5 December): in a live hour flown again offline, an aircraft left at its speed on two sets of
     crews was in a loss of separation's way two and a half minutes later with its own, and two aircraft went around
-    where none had.
+    where none had. And only an aircraft that would still be QUICK_END_NM from the runway when its speed stops being
+    held is tried (5 December): one on its way straight in, 23 NM out, was left at 250 kt for the three minutes,
+    turned onto the final approach 13 NM out still at 240 kt, could not slow down on the glide path with the crew
+    it had (0.3 kt a second), was unstable at 1,000 ft and went around; every set of crews in the copies had slowed
+    in time.
 
     ``way_in`` (off): a look for a way straight in, at a look whose first copy shows no trouble. The pupil sends an
     arrival to its stack and round as its teacher does, where real controllers bring many straight towards the
@@ -2023,6 +2028,8 @@ class Trying:
             if (v.cs not in here or not to or v.loc or v.phase in ("established", "go_around")
                     or getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
                     or math.hypot(v.along, v.lateral) < QUICK_BEYOND_NM or v.cas_kt - (150 + 10 * to) < QUICK_ABOVE_KT
+                    or (math.hypot(v.along, v.lateral) - getattr(v, "gs_kt", v.cas_kt) * QUICK_HOLD_S / 3600.0
+                        < QUICK_END_NM)
                     or t - self.quick_last.get(v.cs, -1e9) < QUICK_EVERY_S
                     or flight.forced.get(v.cs, {}).get(3, (0, -1e9))[1] > t):
                 continue
