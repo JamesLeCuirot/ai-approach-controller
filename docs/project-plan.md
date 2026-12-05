@@ -2344,6 +2344,22 @@ The spotter judged 161 aircraft that entered the handover region and called the 
 
 A quiet hour: one hour says little by itself (the eleventh, with 22 arrivals, was 17.2 against 15.2). The replay's scores now say "Losses of separation", and a replay with real tracks behind it names where the real positions come from in its legend, so that a picture or a video of it carries the credit.
 
+### A thirteenth live hour (5 December)
+
+Flown live straight after the twelfth, 11:55 to 12:55 UTC, runway 08R, from adsb.lol's feed ([`runs/shadow/2026-12-05T1154`](../runs/shadow/2026-12-05T1154)), by the network kept as it stands on the main branch.
+
+| The thirteenth live hour | The network | The real controllers |
+| --- | --- | --- |
+| Landed | 16 | 15 |
+| Losses of separation | 0 | 0 |
+| Go-arounds | 0 | 0 |
+| Minutes per arrival | 16.91 | 16.43 |
+| Aircraft held | 4 | 1 |
+
+The spotter judged 183 aircraft and called all 15 real arrivals; it also called one aircraft an arrival that was not, and the network landed it with the rest. The network gave 343 instructions, one stopped by the safety check; of 141 looks five showed trouble, and five changes were made. It was quicker than the real controllers for 7 of the 15 aircraft both landed, and 0.2 minutes slower for the middle one. It was at most 18 seconds behind the clock.
+
+With the twelfth, two quiet hours on 08R in one morning: 34 aircraft handed over and landed, no losses of separation and no go-arounds, and within half a minute per arrival of the real controllers in each. The replay has a second way of showing a finished hour (`?trail=all&tracks=compare`): the network's tracks in one colour and the real aircraft's, from their handover on, in another.
+
 ### What chance alone does on the hard hours, and the look for time there (5 December)
 
 The look for time as it was on 4 December, flown on the twelve hard hours, had 7 losses of separation where the network as it stands had 1. To tell chance from cause the twelve hours were flown again as they stand with nothing changed but the draws.
