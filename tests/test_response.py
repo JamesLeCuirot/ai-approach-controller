@@ -208,7 +208,7 @@ def test_safety_check_can_keep_a_margin_between_two_aircraft_coming_down_togethe
     assert usual.level_margin_ft == 0 and usual.review(down, pair(5))[0]  # as it stands: 1,000 ft all the way down
     check = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300)
     ok, why = check.review(down, pair(5))
-    assert not ok and "LOW" in why and "changing height" in why  # the two would come down together 1,000 ft apart
+    assert not ok and "LOW" in why and "closer than it would be" in why  # they would come down together 1,000 ft apart
     assert check.review(down, pair(40))[0]  # the lower one has a head start of some 600 ft
     views = pair(120)
     assert abs(next(v for v in views if v.cs == "LOW").alt_ft - 8000) < 50
@@ -280,6 +280,39 @@ def test_with_the_margin_two_aircraft_bound_for_one_fix_are_separated_by_height_
     ok, why = check.review(down, views)
     assert not ok and "LEVEL" in why
     assert check.review(down, pair("WILLO"))[0]  # bound for different stacks: by their tracks
+    # Already cleared down through the other's level (a loss of separation ahead, by the stack's rule, for as long as
+    # it is passing through): given that level itself the loss would come no sooner, and would last. Blocked.
+    world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+    for cs, dy, alt in (("LEVEL", -4.5, 8000), ("ABOVE", 4.5, 9000)):
+        ll = airport.grid.to_latlon(tx - 40.0, ty + dy)
+        world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, alt, 220)
+    world.step(5)
+    for cs in ("LEVEL", "ABOVE"):
+        world.instruct(Instruction(cs, "direct", "TIMBA"))
+    world.instruct(Instruction("ABOVE", "altitude", 7000))
+    world.step(10)
+    ok, why = check.review(down, world.views())
+    assert not ok and "LEVEL" in why
+    assert check.review(Instruction("ABOVE", "altitude", 6000), world.views())[0]  # further down: no worse than it was
+
+    # An aircraft on a heading, level with one going direct to TIMBA nine miles abeam, is told to go direct to TIMBA
+    # too: it would join that aircraft's stack at its level. Blocked with the margin on; 1,000 ft above, it may.
+    def abeam(alt):
+        world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+        for cs, dy, a in (("LEVEL", -4.5, 8000), ("ARR", 4.5, alt)):
+            ll = airport.grid.to_latlon(tx - 40.0, ty + dy)
+            world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, a, 220)
+        world.step(5)
+        world.instruct(Instruction("LEVEL", "direct", "TIMBA"))
+        world.step(10)
+        return world.views()
+
+    join = Instruction("ARR", "direct", "TIMBA")
+    ok, why = check.review(join, abeam(8000))
+    assert not ok and "LEVEL" in why and "TIMBA" in why
+    assert check.review(Instruction("ARR", "hold", "TIMBA"), abeam(8000))[0] is False
+    assert check.review(join, abeam(9000))[0]
+    assert SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=0).review(join, abeam(8000))[0]
 
 
 def test_stage2_world_as_planned_adds_no_instructions_and_choices_take_effect():
