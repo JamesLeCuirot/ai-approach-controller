@@ -1302,3 +1302,25 @@ def test_a_way_in_is_given_up_six_miles_from_the_line_where_the_aircraft_will_be
     assert not flight._closing(at(6.0, path + 1500.0, vs=0.0, target=path + 1500.0)) and not flight.closing
     flight = flight_with()
     assert not flight._closing(at(6.0, path + 900.0, vs=0.0, target=path + 900.0)) and flight.closing  # low enough
+
+
+def test_an_aircraft_making_room_stays_on_its_heading_until_the_one_brought_straight_in_is_on_the_localiser():
+    """Trying has an aircraft on its downwind wait for another that it is bringing straight in (force, kind 11): it
+    stays on the heading it has until the other is on the localiser, has landed, or the time is up; by where the
+    other is, not by the clock. Not an aircraft that is not on a heading."""
+    flight = object.__new__(P.Flight)
+    flight.session = SimpleNamespace(world=SimpleNamespace(t=100.0))
+    flight.hurry, flight.forced, flight.off_stack, flight.on_way, flight.closing, flight.way_plan = {}, {}, {}, {}, {}, {}
+    flight.waits = {}
+    me = SimpleNamespace(cs="WAITS")
+    other = lambda loc: {"IN": SimpleNamespace(cs="IN", loc=loc), "WAITS": me}  # noqa: E731
+    assert not flight._waits(me, other(False), [1, 20, 3, 5])  # nothing asked of it
+    flight.force("WAITS", 11, "IN", 400.0)
+    assert flight.waits == {"WAITS": ("IN", 400.0)} and not flight.forced and not flight.closing
+    assert flight._waits(me, other(False), [1, 20, 3, 5])  # the other is not on the localiser yet
+    assert not flight._waits(me, other(True), [1, 20, 3, 5])  # it is: turned in behind it as the pupil sees fit
+    assert not flight._waits(me, {"WAITS": me}, [1, 20, 3, 5])  # the other has landed
+    assert not flight._waits(me, other(False), [2, 0, 3, 5])  # on its way to a stack, not on a heading
+    assert not flight._waits(me, other(False), [1, 0, 3, 5])
+    flight.session.world.t = 400.0
+    assert not flight._waits(me, other(False), [1, 20, 3, 5])  # the time is up

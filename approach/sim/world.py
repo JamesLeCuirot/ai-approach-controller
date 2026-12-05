@@ -108,6 +108,24 @@ SPEED_FACTOR_BOUNDS = (0.5, 1.8)
 # to 180 kt at 7 NM slowed at a median 0.32 kt/s to 3.1 NM, those at 180 to 190 kt at 0.43, at 190 to 200 kt at 0.53
 # and at 200 to 215 kt at 0.65, and 1 to 2% of each were more than 25 kt over their approach speed there.
 SLOWING = ("drawn", "needed")
+# How a measured pilot comes down when it is short of distance. "drawn" (every result so far): at the rate drawn for
+# it, as anywhere else (times how the rate goes with its airspeed, with descents="by_speed"), or its expedited rate
+# once told to expedite. "needed" (6 December 2026, a trial): a pilot that has been cleared for the approach or told
+# to expedite, and whose track meets the final approach line ahead, comes down as fast as it has to so as to meet the
+# glide path where it meets the line, never slower than its drawn rate and no faster than its own limit: its place
+# in the spread of rates real arrivals reach when they are short of distance (approach.data.response,
+# descent.pressed_by_height_ft: a median 1,207 ft/min from 7,000 ft down to 3,500 ft at 194 kt, the quickest tenth
+# 1,578; 1,906 and 2,491 from 11,000 ft to 7,000 ft). On the glide path and above it, it comes back down to it as
+# fast as that limit allows (it was 400 ft/min more than the path's own rate). Real crews fly about the rate their
+# distance asks: on the 46 training days, from 7,000 ft to 3,500 ft, a median 716 ft/min where they had 200 to
+# 250 ft of height for each NM still to fly and 1,201 where they had 350 to 400 ft, at 195 to 205 kt either way.
+# A drawn rate that goes with the square of the airspeed gives a crew slowed to 190 kt about 750 ft/min however short
+# of distance it is: it cannot slow down and get down at once, which a short way onto the final approach asks for.
+PRESSED = ("drawn", "needed")
+PRESSED_BOUNDS = (700.0, 3000.0)  # ft/min
+PRESSED_UNDER_FT = 200.0  # "needed": it aims to meet the line this much under the glide path, to take the path from below
+PRESSED_BY_NM = 5.0  # only where its track meets the line this far out or further,
+PRESSED_WITHIN_S = 900.0  # and within this long
 NEEDED_OVER_KT = 10.0
 STABLE_BY_NM = 3.3  # just before 1,000 ft above the runway on a 3 degree glide path (3.1 NM)
 FINAL_CAP_BOUNDS = (0.3, 1.2)  # kt/s
@@ -200,6 +218,32 @@ def expedite_by_height(airport_icao: str) -> tuple[tuple[float, dict[str, float]
         lo, hi = (float(x) for x in key.split("-"))
         bands.append(((lo + hi) / 2.0, q.get("at_usual_speed_fpm", q) if far else q))
     return tuple(sorted(bands, key=lambda b: b[0]))
+
+
+@functools.lru_cache(maxsize=None)
+def pressed_by_height(airport_icao: str) -> tuple[tuple[float, dict[str, float]], ...]:
+    """pressed="needed": how fast real arrivals short of distance come down through each height band
+    (approach.data.response, descent.pressed_by_height_ft), lowest first; empty if not measured."""
+    r = json.loads((REAL_DIR / airport_icao.lower() / "response.json").read_text())
+    bands = []
+    for key, q in r["descent"].get("pressed_by_height_ft", {}).items():
+        if isinstance(q, dict) and "p50" in q:
+            lo, hi = (float(x) for x in key.split("-"))
+            bands.append(((lo + hi) / 2.0, {k: v for k, v in q.items() if k.startswith("p")}))
+    return tuple(sorted(bands, key=lambda b: b[0]))
+
+
+@functools.lru_cache(maxsize=4096)
+def pressed_profile(airport_icao: str, u: float) -> tuple[float, ...]:
+    """pressed="needed": a pilot's limit in each of descent_by_height's bands when it has to come down: at the same
+    cumulative probability u as its usual rate, from the rates real arrivals short of distance reach; never under
+    its expedited rate. In a band above those measured (arrivals are handed over below 15,000 ft, so few are seen
+    coming into the highest from its top): its expedited rate there, and no slower than in the band below."""
+    limit, out = dict(pressed_by_height(airport_icao)), []
+    for (mid, _), e in zip(descent_by_height(airport_icao), expedite_profile(airport_icao, u)):
+        # (a band above those measured: no slower than in the band below it)
+        out.append(max(e, draw(limit[mid], u, PRESSED_BOUNDS)) if mid in limit else max([e] + out[-1:]))
+    return tuple(out)
 
 
 @functools.lru_cache(maxsize=None)
@@ -462,7 +506,8 @@ def _remember_last_wind(field) -> None:
 class World:
     def __init__(self, airport: Airport, runway: str, seed: int = 1, pilot_delay_s: tuple[float, float] = (3.0, 6.0),
                  wind: "WindProfile | None" = None, sim_dt: float | None = None, pilots: str = "bluesky",
-                 go_arounds: str = "published", descents: str = "by_height", slowing: str = "drawn"):
+                 go_arounds: str = "published", descents: str = "by_height", slowing: str = "drawn",
+                 pressed: str = "drawn"):
         if pilots not in PILOT_MODELS:
             raise ValueError(f"pilots must be one of {PILOT_MODELS}")
         if go_arounds not in GO_AROUNDS:
@@ -471,9 +516,12 @@ class World:
             raise ValueError(f"descents must be one of {DESCENTS}")
         if slowing not in SLOWING:
             raise ValueError(f"slowing must be one of {SLOWING}")
+        if pressed not in PRESSED:
+            raise ValueError(f"pressed must be one of {PRESSED}")
         self.go_arounds = go_arounds
         self.descents = descents
         self.slowing = slowing
+        self.pressed = pressed
         self.cap_rng = random.Random(seed * 15485863 + 7)  # its own, so the other draws stay as they were
         self.bs = _bluesky(sim_dt or SIM_DT_S)
         from bluesky import stack
@@ -717,11 +765,39 @@ class World:
                     p.descent_profile, p.expedite_profile = profiles_at(self.airport.icao, round(u, 3))
         profile = p.expedite_profile if p.expedite and p.expedite_profile else p.descent_profile
         rate = descent_rate_at(self.airport.icao, profile, v.alt_ft) * self._speed_factor(v.alt_ft, v.cas_kt)
+        if self.pressed == "needed" and (p.cleared or p.expedite) and not p.gs and p.descent_profile:
+            need = self._needed_fpm(p, v)
+            if need > rate:  # as fast as its distance asks, up to its limit
+                rate = min(need, max(rate, self._pressed_limit(p, v)))
         if abs(rate - p.descent_fpm) >= 10.0:
             p.descent_fpm = rate
             i = self._idx(p.cs)
             if i >= 0:
                 self.bs.traf.ap.vsdef[i] = rate * FPM_TO_MS
+
+    def _pressed_limit(self, p: Pilot, v: AircraftView) -> float:
+        """pressed="needed": the fastest the pilot comes down at its height when it has to (pressed_profile)."""
+        return descent_rate_at(self.airport.icao, pressed_profile(self.airport.icao, round(p.descent_u, 3)), v.alt_ft)
+
+    def _needed_fpm(self, p: Pilot, v: AircraftView) -> float:
+        """pressed="needed": the rate that brings the aircraft, on the track it is flying, to PRESSED_UNDER_FT under
+        the glide path where it meets the final approach line; 0 where it is on the localiser already, its track
+        does not meet the line ahead (PRESSED_BY_NM out or further, within PRESSED_WITHIN_S), or it is low enough."""
+        if p.loc:
+            return 0.0
+        rwy = self.runway
+        angle = heading_difference(v.trk, rwy.course_true)  # + means tracking right of the localiser course
+        if not ((v.lateral < 0 < angle) or (v.lateral > 0 > angle)):
+            return 0.0
+        closing = v.gs_kt * abs(math.sin(math.radians(angle)))
+        if closing < 30.0:
+            return 0.0
+        secs = abs(v.lateral) / closing * 3600.0
+        meets = v.along - v.gs_kt * math.cos(math.radians(angle)) * secs / 3600.0  # NM out, where it meets the line
+        if meets < PRESSED_BY_NM or secs > PRESSED_WITHIN_S:
+            return 0.0
+        over = v.alt_ft - (rwy.glide_path_altitude_ft(meets) - PRESSED_UNDER_FT)
+        return max(over, 0.0) / max(secs / 60.0, 0.25)
 
     def _bank_tick(self, p: Pilot, v: AircraftView) -> None:
         """A measured pilot's autopilot banks in proportion to the heading still to turn, up to the pilot's limit."""
@@ -841,7 +917,10 @@ class World:
                 events.append({"kind": "pilot", "cs": p.cs, "text": f"{p.cs} glide path captured {v.along:.1f} NM out"})
             if p.gs:
                 nominal = -v.gs_kt * 6076.12 / 60.0 * math.tan(math.radians(rwy.glide_slope_deg))
-                vs = nominal + max(-400.0, min(400.0, (gp - v.alt_ft) * 3.0))
+                most = 400.0  # how much faster than the path's own rate it comes back down to it from above
+                if self.pressed == "needed" and p.descent_profile:
+                    most = max(most, self._pressed_limit(p, v) + nominal)  # (nominal is negative)
+                vs = nominal + max(-most, min(400.0, (gp - v.alt_ft) * 3.0))
                 self.stack(f"VS {p.cs} {vs:.0f}")
             # Pilot speed management on final
             if v.along < 7.0 and p.target_spd > 160:

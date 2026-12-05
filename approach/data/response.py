@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import json
 import math
 from collections import defaultdict
@@ -504,6 +505,75 @@ def measure_descent_drift(days: list[str], airport) -> dict:
                     "model": {str(lag): round(float(m), 3) for lag, m in zip(lags, model(tau, lasting))}}}
 
 
+# How fast crews come down when they are short of distance (measure_pressed). A crew's rate through a band of height
+# goes with how short of distance it is when it comes into the band: on the 46 training days, from 7,000 ft down to
+# 3,500 ft, a median 716 ft/min for arrivals 200 to 250 ft above the airfield for each NM of track still to fly,
+# 903 at 275 to 300 ft, 1,075 at 325 to 350 ft and 1,201 at 350 to 400 ft, at much the same airspeed (195 to 205 kt);
+# from 11,000 ft to 7,000 ft, 977, 1,337, 1,666 and 1,906. Each flies about the rate its distance asks (its height
+# for each NM, times its speed over the ground). "Pressed" here: PRESSED_FT_PER_NM or more at the top of the band.
+PRESSED_FT_PER_NM = 350.0
+PRESSED_BANDS = ((7000.0, 3500.0), (11000.0, 7000.0))  # from the top of each to its bottom
+PRESSED_MIN_TO_GO_NM = 8.0  # (with at least this much still to fly at the top)
+
+
+def crossings(track: list[list], winds: "Winds", airport, field_ft: float) -> list[dict]:
+    """A real arrival's passages through the PRESSED_BANDS, top to bottom: for each, how short of distance it was at
+    the top (its height above the airfield for each NM of track still to fly), the rate at which it came down to
+    the bottom (ft/min), and its airspeed and speed over the ground on the way."""
+    out = []
+    for s in _segments(track, winds, airport):
+        alt, t, to_go = s["alt"], s["t"], s["to_go_nm"]
+        for top, bottom in PRESSED_BANDS:
+            above = np.where(alt >= top)[0]
+            if not len(above):
+                continue
+            i = int(above[-1])  # the last time it was at or above the top
+            below = np.where(alt[i:] <= bottom)[0]
+            if not len(below):
+                continue
+            j = i + int(below[0])
+            if j - i < 6 or np.isnan(to_go[i]) or to_go[i] < PRESSED_MIN_TO_GO_NM or alt[i] > top + 400.0:
+                continue
+            out.append({"band": f"{bottom:.0f}-{top:.0f}", "ft_per_nm": float((alt[i] - field_ft) / to_go[i]),
+                        "rate_fpm": float((alt[i] - alt[j]) / (t[j] - t[i]) * 60.0),
+                        "cas_kt": float(np.mean(s["cas"][i:j + 1])), "gs_kt": float(np.mean(s["gs"][i:j + 1]))})
+    return out
+
+
+def measure_pressed(days: list[str], airport) -> dict:
+    """descent.pressed_by_height_ft: for each band, the rates of the arrivals that came into it PRESSED_FT_PER_NM or
+    more above the airfield for each NM still to fly (go-arounds left out), and the middle rate by how short of
+    distance the others were, for comparison."""
+    winds = Winds(airport.icao.lower())
+    rows = []
+    for day in days:
+        f = REAL_DIR / airport.icao.lower() / "arrivals" / f"{day}.json.gz"
+        if not f.is_file():
+            continue
+        for a in json.loads(gzip.open(f, "rt").read())["arrivals"]:
+            if a.get("go_arounds") or not a.get("track") or a.get("runway") not in airport.runways:
+                continue
+            rows += crossings(a["track"], winds, airport, airport.runways[a["runway"]].elevation_ft)
+    out = {"note": f"Rate from the top of a height band to its bottom (ft/min) of arrivals that came into it "
+                   f"{PRESSED_FT_PER_NM:.0f} ft or more above the airfield for every NM of track they went on to "
+                   f"fly to touchdown, with {PRESSED_MIN_TO_GO_NM:.0f} NM or more still to fly: how fast crews come "
+                   "down when they are short of distance. by_ft_per_nm: the median rate of all arrivals by how short "
+                   "of distance they were at the top of the band (a crew flies about the rate its distance asks)",
+           "days": len(days)}
+    edges = (0, 200, 250, 275, 300, 325, 350, 400, 1000)
+    for top, bottom in PRESSED_BANDS:
+        key = f"{bottom:.0f}-{top:.0f}"
+        band = [r for r in rows if r["band"] == key]
+        pressed = [r for r in band if r["ft_per_nm"] >= PRESSED_FT_PER_NM]
+        out[key] = {"flights": len(pressed), "cas_kt": round(float(np.median([r["cas_kt"] for r in pressed])), 1),
+                    **_pct([r["rate_fpm"] for r in pressed]),
+                    "by_ft_per_nm": {f"{lo}-{hi}": {"flights": len(g), "p50": round(float(np.median([r["rate_fpm"] for r in g])), 1),
+                                                    "cas_kt": round(float(np.median([r["cas_kt"] for r in g])), 1)}
+                                     for lo, hi in zip(edges, edges[1:])
+                                     for g in [[r for r in band if lo <= r["ft_per_nm"] < hi]] if len(g) >= 10}}
+    return out
+
+
 def split_days(split: str, airport_icao: str = "egkk") -> list[str]:
     rows = csv.DictReader((REAL_DIR / airport_icao / "days.csv").open())
     return [r["day"] for r in rows if r["split"] == split]
@@ -515,8 +585,18 @@ def main() -> None:
     ap.add_argument("--out", default=str(REAL_DIR / "egkk" / "response.json"))
     ap.add_argument("--drift", type=int, default=0,
                     help="instead, measure how steady a crew's descent rate is on this many training days (printed)")
+    ap.add_argument("--pressed", action="store_true",
+                    help="instead, measure how fast crews short of distance come down (descent.pressed_by_height_ft) "
+                         "and add it to the file, every other figure in it left as it is")
     args = ap.parse_args()
     from approach.airports import egkk
+
+    if args.pressed:
+        result = json.loads(Path(args.out).read_text())
+        result["descent"]["pressed_by_height_ft"] = measure_pressed(split_days(args.split), egkk.load())
+        Path(args.out).write_text(json.dumps(result, indent=1) + "\n")
+        print(json.dumps(result["descent"]["pressed_by_height_ft"], indent=1))
+        return
 
     if args.drift:
         import random

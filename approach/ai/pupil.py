@@ -576,6 +576,7 @@ class Flight:
         self.closing: dict[str, list] = {}  # Trying's look for a shorter final: cs -> [heading, until, side of the line]
         self.hurry: dict[str, float] = {}  # Trying's way straight in: cs -> told to expedite its descent until
         self.way_plan: dict[str, float] = {}  # Trying's slowed way straight in: cs -> slowed towards the line until
+        self.waits: dict[str, tuple[str, float]] = {}  # Trying's room for a way in: cs -> (the aircraft it waits for, until)
         self.expediting: dict[str, bool] = {}
         self.marked: dict[int, tuple] = {}  # an instruction of the teacher's this look -> what it changed in its marks
         self.undo: dict[int, tuple] = {}  # instruction sent this look -> what its aircraft had been told before
@@ -787,9 +788,14 @@ class Flight:
         heading ``answer`` and cleared for the approach (_closing). ``kind`` 9: until then it is on a way straight
         in whose speed is brought down as it nears the final approach line (_way_speed). ``kind`` 10: as 8, for an
         aircraft on a way straight in: only if it is low enough there to come onto the glide path; if it is not,
-        the way in is given up (_closing)."""
+        the way in is given up (_closing). ``kind`` 11: until then, and for as long as the aircraft ``answer`` (a
+        callsign) is flying and not yet on the localiser, it stays on the heading it has (_waits): room made for an
+        aircraft on a way straight in."""
         if kind == 9:
             self.way_plan[cs] = until
+            return
+        if kind == 11:
+            self.waits[cs] = (answer, until)
             return
         if kind == 4:
             self.off_stack[cs] = until
@@ -846,6 +852,17 @@ class Flight:
                 self.gave_up = getattr(self, "gave_up", []) + [v.cs]
                 return 0
         return c[0] if -0.3 <= beside <= SHORT_CLOSE_NM else 0
+
+    def _waits(self, v, others: dict, told: list[int]) -> bool:
+        """Whether the aircraft is to stay on the heading it has because Trying is making room for another on a way
+        straight in (force, kind 11): until that one is on the localiser (or has landed, or the time is up). By
+        where the other is, not by the clock: it slows down on its way and reaches the line later than its speed
+        at the start says, and an aircraft let go by the clock was turned in beside it."""
+        w = getattr(self, "waits", {}).get(v.cs)
+        if not w or self.session.world.t >= w[1] or told[0] != 1 or not told[1]:
+            return False
+        other = others.get(w[0])
+        return other is not None and not other.loc
 
     def _way_speed(self, v) -> int:
         """The fastest speed (its class) the aircraft may be told now because Trying has it on a slowed way straight
@@ -907,6 +924,7 @@ class Flight:
         order = [int(i) for i in landing_order(k["x"][None], k["m"][None])[0]
                  if k["m"][i] and self.owner[vs[i].cs] == "pupil"]
         told = {i: list(self.done.get(vs[i].cs)) for i in order}
+        by_cs = {x.cs: x for x in vs}
         state = {"logits": logits, "exp": exp, "fresh": True}
         out = []
 
@@ -928,6 +946,9 @@ class Flight:
             if self._no_climb(vs[i], want, told[i]):
                 want[2] = told[i][2]  # on a way straight in: not told to climb
                 k["held"][i, 2] = True
+            if self._waits(vs[i], by_cs, told[i]):
+                want[0], want[1] = 1, told[i][1]  # room for another on a way in: on its heading until that one is on
+                k["held"][i, 0] = k["held"][i, 1] = True
             cap = self._way_speed(vs[i])
             if cap and not 0 < (want[3] or told[i][3]) <= cap:
                 want[3] = cap  # on a slowed way straight in, and near the line: no faster than this
@@ -1154,6 +1175,7 @@ WAY_SLOW_KT = (220.0, 180.0)  # way in is told no more than this speed, then thi
 WAY_TURN_S = 30.0  # its heading is held this much longer, until the closing heading takes over SHORT_CLOSE_NM from the line
 WAY_ROOM_FOR = 2  # way_slowed: room is made by keeping at most this many other aircraft on their downwind (_room)
 WAY_NEXT = 3  # way_slowed: where the best way in with the first crews is turned down, the next best is tried: this many
+WAY_ROOM_MOST_S = 240.0  # way_slowed: an aircraft making room waits no longer than this after the other's heading ends
 WAY_GATE_AT_NM = 6.0  # way_slowed: this far from the line, an aircraft on a way in is asked whether it will be low enough
 WAY_GATE_FT_PER_NM, WAY_GATE_FROM_NM = 100.0, 6.0  # there: it may meet the line this much above the glide path for
 #                     each NM that is beyond this many from the runway; higher, the way in is given up (Flight._closing)
@@ -1931,14 +1953,15 @@ class Trying:
                 flight.force(c[0], c[1], c[2], t + c[3])
             self.stats["ways_in_made"] += 1
             way["outcome"] = "made"
+            was_slowed = any(c[1] == 9 for c in cands[best])
             self.changes.append({"t": round(t), "aircraft": v.cs, "kind": "straight in", "answer": cands[best][1][2],
-                                 "join_nm": round(joins[best], 1), "gain": round(gain, 2),
+                                 "join_nm": round(joins[way.pop("_of", best)], 1), "gain": round(gain, 2),
                                  "held_s": round(cands[best][1][3]),
                                  "expedite": any(c[1] == 5 for c in cands[best]),
-                                 **({"slowed": True} if slowed[best] else {}),
+                                 **({"slowed": True} if was_slowed else {}),
                                  **({"room_made_by": sorted({c[0] for c in cands[best]} - {v.cs})}
                                     if any(c[0] != v.cs for c in cands[best]) else {})})
-            if slowed[best]:
+            if was_slowed:
                 way["made_slowed"] = True
             return True
         return False
@@ -1951,38 +1974,45 @@ class Trying:
 
     def _room(self, v, seed: int, base: dict, first: list[dict], cands: list, slowed: list[bool], safe) -> list:
         """way_slowed: for each slowed way in whose copy with the first crews has the aircraft itself come right
-        (no go-around, not late, not out of the area) but in a loss of separation or a close gap with another, or
-        another going around that did not with nothing changed: the same way with those others kept on their
-        downwind headings until this aircraft is turned onto the line, so that it goes first and they are turned in
-        behind it. Only others the pupil has on a heading within SHORT_DOWNWIND_DEG of the outbound course and
-        not yet cleared, and no more than WAY_ROOM_FOR of them. Returns (the way's place among ``cands``, the
-        others, the way with them held) for each. The real controllers do this: in the recorded hour of 28 November
-        an arrival brought straight in landed 9.3 minutes after its handover, and the aircraft ahead of it on the
-        downwind, which the pupil landed in 14.8 minutes, was landed after it, in 16.9."""
-        world, flight = self.env.session.world, self.flight
-        views, course = {x.cs: x for x in world.views()}, flight.geo["course"]
+        but in a loss of separation or a close gap with another on its downwind (_in_the_way): the same way with
+        those others waiting on their headings until this aircraft is on the localiser, so that it goes first and
+        they are turned in behind it (_with_room). Returns (the way's place among ``cands``, the others, the way
+        with them waiting) for each. The real controllers do this: in the recorded hour of 28 November an arrival
+        brought straight in landed 9.3 minutes after its handover, and the aircraft ahead of it on the downwind,
+        which the pupil landed in 14.8 minutes, was landed after it, in 16.9."""
         out = []
         for k, r in enumerate(first):
-            if (not slowed[k] or "error" in r or safe(r, base) or v.cs in r["go_arounds"]
-                    or v.cs in r.get("late", ()) or v.cs in r.get("left_area", ())):
+            if not slowed[k] or "error" in r or safe(r, base):
                 continue
-            others = {cs for pair in r["losses"] + r["gaps"] if v.cs in pair for cs in pair if cs != v.cs}
-            others |= set(r["go_arounds"]) - set(base["go_arounds"])
-            held = []
-            for cs in sorted(others):
-                o, told = views.get(cs), flight.done.get(cs)
-                if (o is None or told is None or told[0] != 1 or not told[1] or o.loc or o.phase != "vectoring"
-                        or getattr(o, "cleared", None) is not None
-                        or abs((o.hdg - course) % 360.0 - 180.0) > SHORT_DOWNWIND_DEG):
-                    held = []
-                    break
-                held.append(cs)
-            if not held or len(held) > WAY_ROOM_FOR:
-                continue
-            wait = cands[k][1][3]  # (for as long as this aircraft's heading towards the line is held)
-            out.append((k, held, list(cands[k]) + [c for cs in held
-                                                    for c in ((cs, 0, 1, wait), (cs, 1, int(flight.done.get(cs)[1]), wait))]))
+            held = self._in_the_way(v, [r])
+            if held:
+                out.append((k, held, self._with_room(v, cands[k], held)))
         return out
+
+    @staticmethod
+    def _with_room(v, cand: list, held: list[str]) -> list:
+        """way_slowed: the way in ``cand`` with the aircraft ``held`` waiting on their headings until this one is on
+        the localiser (Flight._waits), and WAY_ROOM_MOST_S after its heading towards the line ends at the latest."""
+        return list(cand) + [(cs, 11, v.cs, cand[1][3] + WAY_ROOM_MOST_S) for cs in held]
+
+    def _in_the_way(self, v, copies: list[dict]) -> list[str]:
+        """way_slowed: the aircraft on a downwind that copies show in a loss of separation or a close gap with this
+        one, where this one itself came right in them (no go-around, not late, not out of the area): those room can
+        be made for. None where any of them is not on a downwind heading, or there are more than WAY_ROOM_FOR."""
+        world, flight = self.env.session.world, self.flight
+        views, course = {x.cs: x for x in world.views()}, flight.geo["course"]
+        others = set()
+        for r in copies:
+            if "error" in r or v.cs in r["go_arounds"] or v.cs in r.get("late", ()) or v.cs in r.get("left_area", ()):
+                return []
+            others |= {cs for pair in r["losses"] + r["gaps"] if v.cs in pair for cs in pair if cs != v.cs}
+        for cs in others:
+            o, told = views.get(cs), flight.done.get(cs)
+            if (o is None or told is None or told[0] != 1 or not told[1] or o.loc or o.phase != "vectoring"
+                    or getattr(o, "cleared", None) is not None
+                    or abs((o.hdg - course) % 360.0 - 180.0) > SHORT_DOWNWIND_DEG):
+                return []
+        return sorted(others) if 0 < len(others) <= WAY_ROOM_FOR else []
 
     def _way_made(self, v, t: float, seeds: list[int], base: list[dict], first: list[dict], cands: list,
                   safe, way: dict, slopes: list[float]) -> tuple[int, float] | None:
@@ -2001,12 +2031,32 @@ class Trying:
         # with the others (the hour of 28 November: 3.9 against 3.8 aircraft-minutes x 0.1 with the first crews; the
         # first went around with the second set, the slowed one landed with all six sets it was then tried with).
         order = order[:WAY_NEXT if getattr(self, "way_slowed", False) else 1]
+        slowed = way.get("slowed") or [False] * len(cands)
         for place, best in enumerate(order):
             gain = self._way_right(v, seeds, base, first, cands, safe, way, slopes, best)
+            failed = way.pop("_failed", [])
+            if gain is None and slowed[best] and not any(c[1] == 11 for c in cands[best]):
+                # Turned down with other crews over an aircraft on the downwind in its way: the same way with room
+                # made for it, from the first crews on.
+                held = self._in_the_way(v, failed)
+                if held:
+                    room = self._with_room(v, cands[best], held)
+                    r = self._fly([(seeds[0], room)], WAY_HORIZON_S)[0]
+                    if safe(r, base[0]) and self.score(r) - self.score(base[0]) > 0:
+                        way.setdefault("turned_down", []).append(
+                            {"way": best, **{k: way.pop(k) for k in ("outcome", "other", "more", "slow") if k in way}})
+                        cands.append(room)
+                        first.append(r)
+                        slopes.append(slopes[best])
+                        way.setdefault("room_for", []).append(held)
+                        way["_of"], best = best, len(cands) - 1
+                        gain = self._way_right(v, seeds, base, first, cands, safe, way, slopes, best)
+                        way.pop("_failed", None)
             if gain is not None:
-                if len(order) > 1 or place:
+                if len(order) > 1 or place or "_of" in way:
                     way["way"] = best
                 return best, gain
+            way.pop("_of", None)
             if place + 1 < len(order):  # (what turned this one down is kept, and the next is tried)
                 way.setdefault("turned_down", []).append(
                     {"way": best, **{k: way.pop(k) for k in ("outcome", "other", "more", "slow") if k in way}})
@@ -2020,6 +2070,7 @@ class Trying:
         if not all(safe(r, b) for r, b in zip(rest, base[1:])):
             way["outcome"] = "not as safe with the other crews"
             way["other"] = [None if "error" in r else self._trouble_of(r, v.cs, b) for r, b in zip(rest, base[1:])]
+            way["_failed"] = [r for r, b in zip(rest, base[1:]) if not safe(r, b)]
             return None
         gain = (float(np.mean([self.score(r) for r in [first[best]] + rest]))
                 - float(np.mean([self.score(b) for b in base])))
@@ -2039,6 +2090,7 @@ class Trying:
                          + [(seeds[0], cands[best] + [(v.cs, 7, 0, 0.0)])], WAY_HORIZON_S)
         slow, worst = more.pop(), max(self._harm(b) for b in base)
         if any("error" in r or self._in_trouble(r, v.cs) or self._harm(r) > worst for r in more):
+            way["_failed"] = [r for r in more if "error" in r or self._in_trouble(r, v.cs) or self._harm(r) > worst]
             way["outcome"] = "not as safe with more crews"
             way["more"] = [None if "error" in r else {**self._trouble_of(r, v.cs, base[0]), "harm": self._harm(r),
                                                       "worst_unchanged": worst} for r in more]
@@ -2836,8 +2888,13 @@ def load_model(path: Path) -> Pupil:
 # ---- command line --------------------------------------------------------------------------------------------
 def _world_options(a) -> None:
     """teach and fly: the teacher's settings and how the simulated crews fly, where not the usual ones."""
-    from approach.sim.world import DESCENTS, SLOWING, STANDARD_WORLD
+    from approach.sim.world import DESCENTS, PRESSED, SLOWING, STANDARD_WORLD
 
+    a.add_argument("--pressed", default="drawn", choices=PRESSED,
+                   help="needed (a trial, 6 December 2026): a crew cleared for the approach or told to expedite, "
+                        "whose track meets the final approach line ahead, comes down as fast as its distance asks, "
+                        "up to what real crews short of distance reach; drawn: at its drawn rate, as in every "
+                        "flight so far")
     a.add_argument("--planner", default=None,
                    help="the teacher's settings as JSON, or a file of them (default, flying: the settings kept "
                         "beside the network's file, <network>.teacher.json, and without one the first network's "
@@ -2857,7 +2914,8 @@ def _planner(args) -> dict | None:
 
 
 def _world(args) -> dict:
-    return {"descents": args.descents, "slowing": args.slowing}
+    return {"descents": args.descents, "slowing": args.slowing,
+            **({"pressed": args.pressed} if getattr(args, "pressed", "drawn") != "drawn" else {})}
 
 
 def main() -> None:

@@ -131,6 +131,7 @@ GO_AROUNDS = "no_descent"
 # planner plans for it and the trained network trying holds up in it). The hours before then were flown with
 # "by_height" and "drawn" (run --descents by_height --slowing drawn flies one as they were).
 DESCENTS = STANDARD_WORLD["descents"]
+PRESSED = "drawn"  # how the simulated crews come down when short of distance (approach.sim.world.PRESSED)
 SLOWING = STANDARD_WORLD["slowing"]
 
 
@@ -147,7 +148,8 @@ class ShadowEnv(LookAheadEnv):
 
     def __init__(self, planner: dict | None = None, level_margin_ft: float | None = None):
         super().__init__(hours=[("2024-01-09", 12)], planner=planner, pilots=PILOTS,  # the hours are never drawn from
-                         go_arounds=GO_AROUNDS, descents=DESCENTS, slowing=SLOWING, level_margin_ft=level_margin_ft)
+                         go_arounds=GO_AROUNDS, descents=DESCENTS, slowing=SLOWING, level_margin_ft=level_margin_ft,
+                         pressed=PRESSED)
 
     def start(self, runway: str, wind, wind_label: str, day: str, duration_s: float, pilot_seed: int, title: str):
         self.scheme = wake.scheme_for(day)
@@ -162,7 +164,8 @@ class ShadowEnv(LookAheadEnv):
             self.session = ShadowSession(self.airport, scenario, in_session, log, seed=pilot_seed, wind=wind,
                                          frames=True, pilots=self.pilots, lookahead=self.lookahead,
                                          go_arounds=self.go_arounds, descents=self.descents,
-                                         slowing=self.slowing, level_margin_ft=self.level_margin_ft)
+                                         slowing=self.slowing, level_margin_ft=self.level_margin_ft,
+                                         pressed=self.pressed)
         self.in_conflict, self.wake_flagged, self.gaps = set(), set(), []
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0,
@@ -455,7 +458,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     mins = {cs: round((landed[cs] - handed[cs]) / 60, 1) for cs in landed if cs in handed}
     result = {"hour": out.name, **({"handovers_rebuilt_from_the_session": True} if judged and judged[0].get("rebuilt") else {}),
               "flown_by": "planner" if pupil is None else Path(pupil).stem + ("_trying" if tries is not None else ""),
-              "crews": seed, "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING},
+              "crews": seed, "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING,
+                                                 **({"pressed": PRESSED} if PRESSED != "drawn" else {})},
               "runway": info["runway"], "handed_over": len(judged), "landed": len(landed),
               "separation_losses": env.counts["separation_losses"], "go_arounds": env.counts["go_arounds"],
               "wake_infringements": env.counts["wake_infringements"],
@@ -557,7 +561,7 @@ def compare(feed: Path, out: Path, log=print) -> dict:
 
 
 def main() -> None:
-    global DESCENTS, SLOWING  # (the world the hour is flown in: set from the command line below)
+    global DESCENTS, SLOWING, PRESSED  # (the world the hour is flown in: set from the command line below)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("run", "compare", "refly"))
     ap.add_argument("--feed", default=None, help="the recorder's file (approach.live.feed); not needed for refly")
@@ -617,9 +621,12 @@ def main() -> None:
     ap.add_argument("--slowing", default=SLOWING, choices=("drawn", "needed"),
                     help="how the simulated crews slow down on the glide path (drawn: as in the hours before "
                          "1 December 2026)")
+    ap.add_argument("--pressed", default=PRESSED, choices=("drawn", "needed"),
+                    help="how the simulated crews come down when short of distance (needed: a trial, 6 December "
+                         "2026: as fast as their distance asks once cleared for the approach or told to expedite)")
     ap.add_argument("--save", default=None, help="refly: keep the session here, for a replay")
     args = ap.parse_args()
-    DESCENTS, SLOWING = args.descents, args.slowing
+    DESCENTS, SLOWING, PRESSED = args.descents, args.slowing, args.pressed
     if args.what == "refly":
         refly(Path(args.out), args.seed, json.loads(args.planner) if args.planner else None,
               network(args.pupil), Path(args.save) if args.save else None,
