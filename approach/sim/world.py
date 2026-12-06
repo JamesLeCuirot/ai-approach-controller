@@ -381,6 +381,7 @@ class AircraftView:
     gs: bool
     expedite: bool = False  # told to expedite its descent, until it reaches its cleared level
     fix: str | None = None  # the fix it is holding at, has been told to hold at, or is going direct to
+    emergency: bool = False  # squawking 7700: it has declared an emergency (World.declare_emergency)
 
 
 @dataclass
@@ -414,6 +415,7 @@ class Pilot:
     drift_t: float = 0.0  # ... last moved at this time
     expedite: bool = False  # expediting its descent now
     expedite_told: bool = False  # told to expedite (controllers plan with it at once, as with a new level)
+    emergency_t: float | None = None  # when it declared an emergency (squawk 7700), if it has
     decel_kt_s: float = 0.0
     decel_desc_kt_s: float = 0.0
     accel_kt_s: float = 0.0
@@ -617,9 +619,18 @@ class World:
                 phase="holding" if p.hold_fix and p.hold_state != "to_fix" else p.phase,
                 cleared=p.cleared, along=along, lateral=lateral, released_t=p.released_t,
                 target_hdg=p.target_hdg, target_alt=p.target_alt, target_spd=p.target_spd, loc=p.loc, gs=p.gs,
-                expedite=p.expedite_told, fix=p.hold_fix or p.direct_fix,
+                expedite=p.expedite_told, fix=p.hold_fix or p.direct_fix, emergency=p.emergency_t is not None,
             ))
         return out
+
+    def declare_emergency(self, cs: str) -> dict | None:
+        """The aircraft declares an emergency (squawks 7700) now: it flies as before, and from here on every view
+        of it says so. Returns the event for the session's log (None if it is not there or has declared already)."""
+        p = self.pilots.get(cs)
+        if p is None or p.emergency_t is not None:
+            return None
+        p.emergency_t = self.t
+        return {"kind": "emergency", "cs": cs, "text": f"{cs} squawking 7700: an emergency, with priority to land"}
 
     # ---- time --------------------------------------------------------------------
     def step(self, seconds: float = 1.0) -> list[dict]:

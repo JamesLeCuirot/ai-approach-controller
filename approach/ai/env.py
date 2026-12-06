@@ -71,6 +71,9 @@ PLANNER_1B = {"fixed_paths": True, "speeds": "none", "wind_aware": True, "stretc
               "base_turns": "ai"}
 TARGET_BUFFER_NM = 0.5  # the gap aimed for: the minimum plus this
 RATE_TOLD_S = 600.0  # a lower landing rate is told to the controllers this long before it begins, unless a session says
+EMERGENCY_MIN_NM = 12.0  # an emergency is declared by an aircraft at least this far from the runway, not yet on the final
+EMERGENCY_FINAL_NM = 8.0  # the least time it could take: straight to a final this long,
+EMERGENCY_KT, EMERGENCY_FINAL_KT = 220.0, 150.0  # at these speeds over the ground to the final and down it
 MAX_SKIP = 2  # extra 10 s spells a step may skip when no aircraft is in the sequence
 MAX_TAILWIND_KT = 15.0  # another hour's wind is used only if its tailwind on the runway is no more than this
 
@@ -380,6 +383,12 @@ class SpeedEnv(gym.Env if gym else object):
         # of it at told_s (ten minutes before it begins, if not given) and work to it from then (rate_told)
         self.rate = [{**r, "told_s": r.get("told_s", r["from_s"] - RATE_TOLD_S)} for r in options.get("rate") or []]
         wake.use_rate(self.rate_told(0.0))
+        # emergency: aircraft that declare an emergency during the session, each {"at_s", "pick"}: at at_s (or as
+        # soon after as there is one to pick) the aircraft at ``pick`` (0 to 1) of the way down the list, by
+        # callsign, of those under control at least EMERGENCY_MIN_NM out and not yet on the final approach.
+        # self.emergencies keeps how each was handled (_emergencies)
+        self.emergency_plan = sorted((dict(e) for e in options.get("emergency") or []), key=lambda e: e["at_s"])
+        self.emergencies: dict[str, dict] = {}
         hours = self.hours
         for _ in range(20):  # skip windows with no arrivals
             d, h = options.get("hour") or self.rng.choice(hours)
@@ -481,7 +490,9 @@ class SpeedEnv(gym.Env if gym else object):
             if terminated:
                 log = self.session.finish()
                 info = {"scores": log.scores, "counts": dict(self.counts), "gaps": list(self.gaps),
-                        "scenario": log.meta["scenario"], "wind": self.wind_hour}
+                        "scenario": log.meta["scenario"], "wind": self.wind_hour,
+                        **({"emergencies": [dict(e) for e in self.emergencies.values()]}
+                           if getattr(self, "emergencies", None) else {})}
         return obs, float(r), terminated, False, info
 
     def _act(self, action) -> float:
@@ -519,6 +530,8 @@ class SpeedEnv(gym.Env if gym else object):
                 break
             ticked = s.tick()
             before = {v.cs: v for v in s.views}  # where everyone was at the start of that second
+            if getattr(self, "emergency_plan", None) or getattr(self, "emergencies", None):
+                self._emergencies(ticked, before)
             for e in ticked:
                 events.append(e)
                 if e["kind"] == "landed":
@@ -531,6 +544,42 @@ class SpeedEnv(gym.Env if gym else object):
             if s.t % 2 == 0:
                 r += self._conflicts()
         return r, events
+
+    def _emergencies(self, ticked: list[dict], views: dict) -> None:
+        """Declare the emergencies that are due, and keep how each is handled: when it landed, how long that took
+        beside the least it could have taken from where it was (straight to an EMERGENCY_FINAL_NM final), and how
+        many aircraft landed ahead of it that were not yet on the final approach when it declared (``overtaken``:
+        with priority given, none)."""
+        s = self.session
+        while self.emergency_plan and self.emergency_plan[0]["at_s"] <= s.t:
+            able = sorted((v for v in views.values() if not v.loc and v.phase in ("vectoring", "holding")
+                           and math.hypot(v.along, v.lateral) >= EMERGENCY_MIN_NM and v.cs not in self.emergencies),
+                          key=lambda v: v.cs)
+            if not able:
+                break  # none to pick yet: as soon as there is one
+            plan = self.emergency_plan.pop(0)
+            v = able[min(int(plan["pick"] * len(able)), len(able) - 1)]
+            event = s.world.declare_emergency(v.cs)
+            if event is None:
+                continue
+            s.log.add_event(s.t, event["kind"], event["cs"], event["text"])
+            to_final = math.hypot(v.along - EMERGENCY_FINAL_NM, v.lateral)
+            least = to_final / EMERGENCY_KT * 60.0 + EMERGENCY_FINAL_NM / EMERGENCY_FINAL_KT * 60.0
+            self.emergencies[v.cs] = {"cs": v.cs, "declared_s": float(s.t), "nm_out": round(math.hypot(v.along, v.lateral), 1),
+                                      "alt_ft": round(v.alt_ft), "holding": v.phase == "holding",
+                                      "least_min": round(least, 1), "landed_s": None, "minutes": None,
+                                      "overtaken": 0, "on_final": sorted(w.cs for w in views.values() if w.loc)}
+        for e in ticked:
+            if e["kind"] != "landed":
+                continue
+            for cs, em in self.emergencies.items():
+                if em["landed_s"] is not None:
+                    continue
+                if e["cs"] == cs:
+                    em["landed_s"] = float(s.t)
+                    em["minutes"] = round((s.t - em["declared_s"]) / 60.0, 1)
+                elif e["cs"] not in em["on_final"]:
+                    em["overtaken"] += 1
 
     def _gap_at_landing(self, cs: str, views: dict) -> float:
         """When an aircraft lands: how far the next one on final is from its target gap."""
