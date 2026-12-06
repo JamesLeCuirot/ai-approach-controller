@@ -1,4 +1,4 @@
-# The six recorded hours that land on 08R, flown again with crews that come down as their distance asks (6 December 2026)
+# The thirteen recorded live hours flown again with crews that come down as their distance asks (6 December 2026)
 
 Work in progress (branch `wip/descents-needed`). A trial of a change to the simulated world: `--pressed needed`
 (`approach.sim.world.PRESSED`): a crew that has been cleared for the approach or told to expedite, and whose track
@@ -6,25 +6,27 @@ meets the final approach line ahead, comes down as fast as its distance asks, up
 reach (`data/real/egkk/response.json`, `descent.pressed_by_height_ft`, measured on the 46 training days). The standard
 simulated world is the user's to decide; nothing here changes it.
 
-Each hour flown with the three options and every safeguard: `bash runs/shadow/flown_again/pressed_needed/fly.sh <hours>`
+Each hour flown three ways in that world: `bash runs/shadow/flown_again/pressed_needed/fly.sh <hours>`
 
-- `<hour>_package.json`: in that world, as the package stands;
-- `<hour>_way_slowed.json`: with the way straight in tried slowed too, and room made (`--way-slowed`);
-- beside them, on branch `wip/all`, `runs/shadow/flown_again/<hour>_three_options_safeguards.json`: the same package
-  with crews as they are drawn now.
+- `<hour>_as_it_stands.json`: the network as it stands (no option, no safeguard);
+- `<hour>_package.json`: with the three options and every safeguard;
+- `<hour>_way_slowed.json`: the same with the way straight in tried slowed too, and room made (`--way-slowed`).
 
-Minutes per arrival over the aircraft the real controllers also landed, and the arrivals brought straight in:
+Beside them, on branch `wip/all`, the same hours with crews as they are drawn now:
+`runs/shadow/flown_again/<hour>_as_it_stands.json` and `<hour>_three_options_safeguards.json`.
 
-| Hour | The real controllers | Crews as drawn | Crews that come down as needed | With `--way-slowed` as well |
-| --- | --- | --- | --- | --- |
-| 2026-11-28T1605 | 14.05 | 15.06, none | 15.11, none | 14.82, 2 |
-| 2026-12-04T1519 | 15.15 | 16.43, none | 15.88, 1 | 15.74, 3 |
-| 2026-11-27T1411 | 14.86 | 16.61, none | 16.78, 1 | 15.60, 4 |
-| 2026-11-25T1708 | 15.31 | 16.96, none | 16.86, 1 | 16.86, 1 |
-| 2026-12-05T1004 | 16.49 | 16.37, none | 16.21, none | 16.38, 2 |
-| 2026-12-05T1154 | 16.43 | 15.61, none | 15.41, 1 | 15.41, 1 |
-| All six, 96 aircraft | 15.43 | 16.21, none of 59 looks | 16.05, 4 of 59 | 15.78, 13 of 52 |
+Minutes per arrival over the 210 aircraft the real controllers also landed (95 on 08R, 115 on 26L):
 
-Every arrival landed in every flight: no loss of separation, no go-around and no gap inside the minimum in any of the
-eighteen. Six hours cannot show a few tenths of a minute beyond chance, and a change to the simulated world moves
-every other result too: the network as it stands, the practice sessions and the hard hours have not been flown in it.
+| | All | 08R | 26L | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Brought straight in |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| The real controllers | 15.48 | 15.41 | 15.53 | | | | | |
+| Crews as drawn: the network as it stands | 16.48 | 16.86 | 16.16 | 212 of 213 | 0 | 2 | 0 | 0 |
+| Crews as drawn: the three options and the safeguards | 16.02 | 16.18 | 15.89 | 213 | 0 | 0 | 0 | 3 |
+| Crews as needed: the network as it stands | 16.53 | 16.85 | 16.27 | 213 | 0 | 0 | 0 | 0 |
+| Crews as needed: the three options and the safeguards | 15.92 | 16.02 | 15.84 | 213 | 0 | 0 | 0 | 7 |
+| Crews as needed: with `--way-slowed` as well | 15.80 | 15.74 | 15.86 | 213 | 0 | 0 | 0 | 17 |
+
+No loss of separation, go-around or gap inside the minimum in any of the 39 flights in the trial world. The gain of
+`--way-slowed` is on 08R (16.02 to 15.74, six hours); on 26L it changes next to nothing. Thirteen hours cannot show
+a tenth or two of a minute beyond chance, and a change to the simulated world moves every other result too: the
+practice sessions and the hard hours have not been flown in it.
