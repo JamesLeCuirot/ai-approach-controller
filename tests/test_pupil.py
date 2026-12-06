@@ -1691,3 +1691,14 @@ def test_a_session_with_a_change_of_runway_is_carried_on_with_every_aircraft_whe
     assert one["scores"]["arrivals"] == 26 and one["scores"]["mean_spacing_nm"] == 4.2 and one["wind"] == "w"
     assert one["scores"]["minutes_per_arrival_all"] == round((12 * 10.0 + 20 * 15.0) / 26, 1)
     assert one["counts"] == {"landed": 26, "go_arounds": 3, "separation_losses": 1, "decisions": 9} and len(one["gaps"]) == 3
+
+
+def test_the_minute_the_teacher_takes_over_is_drawn_for_each_session_by_the_seed():
+    """teach --takeover: a pupil flies alone to a minute drawn between the two given, the same for a session
+    whenever it is flown and different from session to session; the option asks for a pupil and no disturbances."""
+    minutes = [P.takeover_minute(8121, k, (20.0, 45.0)) for k in range(50)]
+    assert all(20.0 <= m <= 45.0 for m in minutes) and len({round(m, 3) for m in minutes}) == 50
+    assert minutes == [P.takeover_minute(8121, k, (20.0, 45.0)) for k in range(50)]
+    assert minutes != [P.takeover_minute(8122, k, (20.0, 45.0)) for k in range(50)]
+    assert max(minutes) - min(minutes) > 20.0  # across the whole range
+

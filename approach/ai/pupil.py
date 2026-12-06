@@ -2858,7 +2858,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         ctl, tries = aboard()
         done, broken, first = False, BrokenOff(), None
         # (takeover: the minute, drawn for the session whatever else is flown)
-        taken_at = random.Random(seed * 2971 + 7 * s["id"] + 3).uniform(*takeover) if takeover else None
+        taken_at = takeover_minute(seed, s["id"], takeover) if takeover else None
         while not done:
             if tries is not None:
                 tries.look()
@@ -3017,6 +3017,12 @@ def change_due(env, turn: dict) -> bool:
         return False
     return t >= turn["at_s"] + CHANGE_SETTLE_S or not any(
         p.loc or p.phase == "go_around" for p in env.session.world.pilots.values())
+
+
+def takeover_minute(seed: int, session: int, between: tuple[float, float]) -> float:
+    """The minute the teacher takes the traffic over from a pupil flying alone (teach --takeover): drawn between the
+    two for each session by the seed, whatever else is flown."""
+    return random.Random(seed * 2971 + 7 * session + 3).uniform(*between)
 
 
 def after_change(env, runway: str):
