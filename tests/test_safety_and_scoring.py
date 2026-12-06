@@ -79,6 +79,20 @@ def test_scoring_spacing_and_losses(airport):
     assert s["wake_violations"] == 1  # UK scheme: a lower medium needs 5 NM behind a heavy, and B was 4 NM behind
 
 
+def test_a_landing_rate_raises_the_spacing_a_pair_needs_and_leaves_the_wake_minimum_alone():
+    from approach import wake
+
+    try:
+        assert wake.RATE_NM == 0.0 and wake.spacing_nm("A320", "B738") == 3.0 and wake.spacing_nm("B77W", "A320") == 5.0
+        wake.use_rate(6.0)  # low visibility, say: six miles between every pair on final
+        assert wake.spacing_nm("A320", "B738") == 6.0 and wake.spacing_nm("B77W", "A320") == 6.0
+        assert wake.separation_nm("A320", "B738") == 3.0  # the wake minimum is what it was
+        wake.use_rate(4.0)
+        assert wake.spacing_nm("A320", "B738") == 4.0 and wake.spacing_nm("B77W", "A320") == 5.0  # wake asks more
+    finally:
+        wake.use_rate(0.0)
+
+
 def test_uk_wake_scheme():
     from approach import wake
 

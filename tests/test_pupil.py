@@ -427,6 +427,25 @@ def test_with_no_climbs_the_pupil_gives_no_level_above_where_an_aircraft_is():
     assert not no_climb(3000.0, 0, 2)  # no level wanted
     flight.on_way = {"AAA1": 500.0}  # on a way straight in: as before, no level above the one it has
     assert no_climb(9000.0, 5, 4) and not no_climb(9000.0, 3, 4)
+def test_with_a_landing_rate_told_the_pupil_is_shown_each_gap_smaller_by_what_it_asks():
+    from approach import wake
+
+    flight = SimpleNamespace(base_caution=0.5, model=SimpleNamespace(caution=0.5))
+    try:
+        P.Flight._rate_caution(flight)
+        assert flight.model.caution == 0.5  # no rate: as it was asked to fly
+        wake.use_rate(6.0)
+        P.Flight._rate_caution(flight)
+        assert flight.model.caution == 3.5  # three miles more than the radar minimum, on top
+        wake.use_rate(0.0)
+        P.Flight._rate_caution(flight)
+        assert flight.model.caution == 0.5
+        flight.base_caution = None  # a disturbed teacher's flight: the model is left as it is
+        wake.use_rate(6.0)
+        P.Flight._rate_caution(flight)
+        assert flight.model.caution == 0.5
+    finally:
+        wake.use_rate(0.0)
 
 
 def test_with_catch_up_an_aircraft_told_no_level_yet_can_be_tried_at_the_thousand_below_or_above():

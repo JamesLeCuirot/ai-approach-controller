@@ -811,7 +811,7 @@ class RulesController(Controller):
                   if q is not p and q.stage in ("downwind", "base", "cleared") and q.landing_t >= p.landing_t]
         if behind:
             q = min(behind, key=lambda q: q.landing_t)
-            gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(p.actype, q.actype))
+            gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(p.actype, q.actype))
             if q.landing_t - land < gap_nm / self._final_gs(v) * 3600.0:
                 return None
         return hdg
@@ -1205,7 +1205,7 @@ class RulesController(Controller):
             else:
                 need = t
                 if last is not None:
-                    gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(last.actype, p.actype)) + self._margin()
+                    gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(last.actype, p.actype)) + self._margin()
                     need = max(last.slot_t, last.landing_t) + gap_nm / self._final_gs(v) * 3600.0
                 straight = self._straight_plan(t, v, p, need)
                 if straight is None:
@@ -1292,7 +1292,7 @@ class RulesController(Controller):
                 probe = Plan(**{**vars(p), "side": side, "stage": "downwind"})
                 need = t
                 if prev_t is not None:
-                    gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(prev_type, p.actype)) + self._margin()
+                    gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(prev_type, p.actype)) + self._margin()
                     need = prev_t + gap_nm / self._final_gs(v) * 3600.0
                 if self.fixed_paths:
                     probe.d_join = D_JOIN_FIXED_NM
@@ -1373,13 +1373,13 @@ class RulesController(Controller):
                 p.slot_t = p.landing_t
                 p.spare_s = 1e9
                 if prev_t is not None:
-                    gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(prev_type, p.actype)) + self._margin()
+                    gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(prev_type, p.actype)) + self._margin()
                     p.slot_t = max(p.landing_t, prev_t + gap_nm / self._final_gs(v) * 3600.0)
                     p.spare_s = p.landing_t - (prev_t + gap_nm / self._final_gs(v) * 3600.0)
                 prev_t, prev_type = p.slot_t, p.actype
                 continue
             if p.stage == "downwind" and prev_t is not None:
-                gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(prev_type, p.actype)) + (
+                gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(prev_type, p.actype)) + (
                     PLANNING_MARGIN_NM if self.margin_nm is None else self.margin_nm)
                 need = prev_t + gap_nm / self._final_gs(v) * 3600.0  # landing time that keeps the gap
                 lo, hi = D_JOIN_MIN_NM, max(D_JOIN_MIN_NM, self.max_join(p.side))
@@ -1471,7 +1471,7 @@ class RulesController(Controller):
             d = max(p.d_join, D_JOIN_FIXED_NM)
         if prev_t is None:
             return d
-        gap_nm = max(TARGET_SPACING_NM, wake.separation_nm(prev_type, p.actype)) + self._margin()
+        gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(prev_type, p.actype)) + self._margin()
         want = prev_t + gap_nm / self._final_gs(v) * 3600.0 - self.absorb_s  # speed takes the rest
         if t + self._eta(v, p, d) >= want:
             return d
@@ -1488,7 +1488,7 @@ class RulesController(Controller):
 
     def _gap_s(self, lead_type: str, p: Plan, v) -> float:
         """Seconds an aircraft must land behind one of that type: the spacing and the margin, at its speed on final."""
-        return ((max(TARGET_SPACING_NM, wake.separation_nm(lead_type, p.actype)) + self._margin())
+        return ((max(TARGET_SPACING_NM, wake.spacing_nm(lead_type, p.actype)) + self._margin())
                 / self._final_gs(v) * 3600.0)
 
     def _line_place(self, line: list[list], t: float, views: dict, p: Plan) -> int:
@@ -1961,7 +1961,7 @@ class RulesController(Controller):
             lv, fv = views[lead.cs], views[follow.cs]
             if follow.stage != "cleared" or not fv.loc or fv.along < 5.0:
                 continue
-            want = max(TARGET_SPACING_NM, wake.separation_nm(lead.actype, follow.actype))
+            want = max(TARGET_SPACING_NM, wake.spacing_nm(lead.actype, follow.actype))
             # Where the follower will be when the leader lands, at the speeds both will fly from here.
             lead_s = self._eta(lv, lead)
             gap = fv.along - lead_s * self._gs(fv, 155.0, self.runway.course_true) / 3600.0

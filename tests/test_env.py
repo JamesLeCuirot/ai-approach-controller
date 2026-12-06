@@ -133,3 +133,33 @@ def test_a_harder_session_whose_second_hour_landed_on_the_other_runway_flies_the
     env.reset(options={"hour": ("2026-07-11", 7), "offset_s": 2940.0,
                        "extra": {"hour": ("2025-08-24", 10), "offset_s": 2700.0}})
     assert env.session.scenario.runway == "08R" and [a.callsign for a in env.session.scenario.arrivals] == alone
+
+
+@needs_gym
+def test_a_sessions_landing_rate_is_told_before_it_is_in_force_and_counts_at_a_landing():
+    """A spell of a lower landing rate: the controllers work to it from when they are told, and a landing is set
+    against it only while it is in force."""
+    from types import SimpleNamespace
+
+    from approach.ai.env import TARGET_BUFFER_NM, SpeedEnv
+
+    env = object.__new__(SpeedEnv)
+    env.rate = [{"from_s": 900.0, "to_s": 2700.0, "nm": 6.0, "told_s": 300.0}]
+    env.session = SimpleNamespace(t=0.0)
+    assert env.rate_told() == 0.0 and env.rate_in_force() == 0.0
+    env.session.t = 600.0  # told of, not yet in force
+    assert env.rate_told() == 6.0 and env.rate_in_force() == 0.0
+    env.session.t = 1200.0
+    assert env.rate_told() == 6.0 and env.rate_in_force() == 6.0
+    env.session.t = 2700.0  # over
+    assert env.rate_told() == 0.0 and env.rate_in_force() == 0.0
+    env.gaps, env.reward_w = [], {"gap_too_close_per_nm": 1.0, "gap_too_far_per_nm": 0.0}
+    views = {"AAA1": SimpleNamespace(cs="AAA1", actype="A320", loc=True, along=0.0),
+             "BBB2": SimpleNamespace(cs="BBB2", actype="A320", loc=True, along=4.2)}
+    env.session.t = 600.0
+    env._gap_at_landing("AAA1", views)
+    env.session.t = 1200.0
+    env._gap_at_landing("AAA1", views)
+    assert env.gaps == [(4.2, 3.0 + TARGET_BUFFER_NM), (4.2, 6.0 + TARGET_BUFFER_NM)]
+    del env.rate  # a session that was never given one (shadow mode's)
+    assert env.rate_told() == 0.0 and env.rate_in_force() == 0.0
