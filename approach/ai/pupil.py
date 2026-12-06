@@ -98,7 +98,9 @@ N_MODE, N_HDG, N_ALT, N_SPD = len(MODES), 73, 15, 11  # class 0 everywhere: noth
 HEADS = (("mode", N_MODE), ("hdg", N_HDG), ("alt", N_ALT), ("spd", N_SPD))
 STAGES = (None, "inbound", "downwind", "base", "cleared")  # the teacher's stage for an aircraft: an extra thing to predict
 N_SEEN = 34
-N_FEATURES = N_SEEN + N_MODE + 6
+DAY = N_SEEN + N_MODE + 6  # where the day's columns start: after what is seen of the aircraft and what it has been told
+N_DAY = 5  # the day's columns (features): what is out of the ordinary just now
+N_FEATURES = DAY + N_DAY
 PRACTICE_SEED = 2028
 STEADY = 2.0  # flying alone: how many times as likely a small change must be as what stands (Flight._pick)
 _AIRPORT = None
@@ -218,9 +220,29 @@ def slot_of(seconds) -> float:
 
 
 # ---- what the pupil sees -------------------------------------------------------------------------------------
-def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
+def day_of(world, t: float) -> dict:
+    """What is out of the ordinary just now, as the controllers have been told it: the spacing every pair on the
+    final approach needs for the time being (approach.wake.RATE_NM: a lower landing rate), and the next closure
+    of the runway they have been told of (World.closed): the seconds until it closes (0: it is closed) and until
+    it opens again."""
+    told = [c for c in getattr(world, "closed", None) or () if c.get("told_s", c["from_s"]) <= t < c["to_s"]]
+    c = min(told, key=lambda c: c["from_s"]) if told else None
+    return {"rate_nm": wake.RATE_NM, "closes_s": None if c is None else max(c["from_s"] - t, 0.0),
+            "opens_s": None if c is None else c["to_s"] - t}
+
+
+def features(a: dict, t: float, geo: dict, s: list[int], day: dict | None = None) -> list[float]:
     """One aircraft's row. ``a``: what a controller sees of it (AircraftView's fields, and ``holding``: whether its
-    crew is flying a hold); ``s``: what it has been told."""
+    crew is flying a hold); ``s``: what it has been told; ``day`` (day_of; None: an ordinary day): what is out of
+    the ordinary just now, which fills the row's last N_DAY columns:
+
+    - whether this aircraft has declared an emergency;
+    - the spacing every pair on the final approach needs for the time being, where a lower landing rate has been
+      told: the miles above the radar minimum, up to 5, in fifths (the same in every row);
+    - whether a closure of the runway has been told (or it is closed), and the time until it closes (0: closed)
+      and until it opens again, in tens of minutes up to 30 (the same in every row).
+
+    All are 0 on an ordinary day, and a network saved before they were added takes them as that (load_model)."""
     c = math.radians(geo["course"])
     rel = lambda h: math.radians(h) - c  # noqa: E731
     wa = a["wind_e_kt"] * math.sin(c) + a["wind_n_kt"] * math.cos(c)  # along the runway's course
@@ -242,6 +264,12 @@ def features(a: dict, t: float, geo: dict, s: list[int]) -> list[float]:
     out += mode + [math.sin(h) if s[1] else 0.0, math.cos(h) if s[1] else 0.0, float(s[2] > 0),
                    (s[2] + 1) * 1000.0 / 15000.0 if s[2] else 0.0, float(s[3] > 0),
                    (150.0 + 10.0 * s[3]) / 300.0 if s[3] else 0.0]
+    day = day or {}
+    rate = max(0.0, day.get("rate_nm", 0.0) - wake.RADAR_MINIMUM_NM)
+    closes, opens = day.get("closes_s"), day.get("opens_s")
+    out += [float(bool(a.get("emergency"))), min(rate, 5.0) / 5.0, float(opens is not None),
+            min(closes or 0.0, 1800.0) / 600.0 if opens is not None else 0.0,
+            min(opens, 1800.0) / 600.0 if opens is not None else 0.0]
     return out
 
 
@@ -268,11 +296,27 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 
     than it is, and landings as needing that much longer apart. A copy is less exact than its teacher, and the
     teacher plans its landings only half a mile outside the minimum.
 
+    The day's columns of the rows (features) are allowed for: with a lower landing rate told, each gap behind the
+    aircraft ahead is shown smaller by the miles the rate asks above the radar minimum and landings as needing
+    that much longer apart (as ``caution`` does, and on top of it), so that room to spare means room beyond what
+    the rate asks; with a closure of the runway told, no landing is reckoned between its closing and its opening
+    again: an aircraft that would land then is reckoned to land as it opens, and those behind it after it, which
+    is waiting the pupil is shown as any other; and an aircraft in an emergency is reckoned to land as soon as
+    it can fly there, any other aircraft that would land within a gap of that landing a gap after it instead:
+    the others' waiting then allows for it, as an arrival manager's would with a priority landing put in.
+
     ``nearer`` (flying only; miles for each aircraft, 0 for most): an aircraft is taken, for the order of the queue
     and the landing times, as having that much less to go than it has: its place in the queue, the gaps to it and the
     times reckoned for it and for those behind it are as if it were that much nearer the runway, while its own
     distance to go is shown as it is. How an aircraft in an emergency is given the next place (Flight._urgent)."""
     along, lat, on_loc = x[..., 0] * 40.0, x[..., 1] * 40.0, x[..., 16] > 0.5
+    shut = urgent = None
+    if x.shape[-1] > DAY:  # the day's columns: the same in every row of a picture (rows not there are 0)
+        caution = caution + x[..., DAY + 1].amax(-1, keepdim=True) * 5.0
+        shut = x[..., DAY + 2].amax(-1) > 0.5
+        closes, opens = x[..., DAY + 3].amax(-1) * 600.0, x[..., DAY + 4].amax(-1) * 600.0
+        if bool((x[..., DAY] > 0.5).any()):
+            urgent = (x[..., DAY] > 0.5) & mask & ~on_loc  # in an emergency, and not yet on the final approach
     side = torch.where(lat >= 0, 1.0, -1.0)
     via_d = torch.hypot(along - 14.6, lat - 6.0 * side) + 4.61 + 14.0
     via_b = torch.hypot(along - 13.6, lat - 1.5 * side) + 14.0
@@ -291,7 +335,7 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 
     gap_ahead = torch.where(ahead, diff, big.unsqueeze(-1).expand_as(diff)).amin(-1).clamp(max=20.0)
     behind = (diff < 0) & valid
     gap_behind = torch.where(behind, -diff, big.unsqueeze(-1).expand_as(diff)).amin(-1).clamp(max=20.0)
-    if caution:
+    if torch.is_tensor(caution) or caution:
         gap_ahead = torch.where(ahead.any(-1), (gap_ahead - caution).clamp(min=0.0), gap_ahead)
     out = [togo / 50.0, rank / 10.0, gap_ahead / 10.0, gap_behind / 10.0]
     if n >= 6:
@@ -301,11 +345,27 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 
         eta_s, heavy_s, mask_s = eta.gather(-1, order), heavy.gather(-1, order), mask.gather(-1, order)
         slots = []
         last = torch.full_like(eta_s[..., 0], -1e6)
+        longer = 24.0 * (caution.squeeze(-1) if torch.is_tensor(caution) else caution)
+        if urgent is not None:  # the nearest aircraft in an emergency: when it could be there (1e6: there is none)
+            urgent_s = urgent.gather(-1, order)
+            first = torch.where(urgent & mask, eta, big).amin(-1)
+            room = 84.0 + longer
         for k in range(eta_s.shape[-1]):
             slot_k = torch.maximum(eta_s[..., k], last)
+            if shut is not None:  # no landing while the runway is closed: as it opens again
+                slot_k = torch.where(shut & (slot_k >= closes) & (slot_k < opens), opens, slot_k)
+            if urgent is not None:
+                # An aircraft in an emergency lands when it can fly there; any other whose landing would fall
+                # within a gap of that lands a gap after it instead, and those behind it follow.
+                clash = ~urgent_s[..., k] & (slot_k > first - room) & (slot_k < first + room)
+                slot_k = torch.where(clash, first + room, slot_k)
+                slot_k = torch.where(urgent_s[..., k], eta_s[..., k], slot_k)
             slots.append(slot_k)
-            apart = torch.where(heavy_s[..., k], 124.0, 84.0) + 24.0 * caution
-            last = torch.where(mask_s[..., k], slot_k + apart, last)
+            apart = torch.where(heavy_s[..., k], 124.0, 84.0) + longer
+            if urgent is not None:
+                last = torch.where(mask_s[..., k], torch.maximum(slot_k + apart, last), last)
+            else:
+                last = torch.where(mask_s[..., k], slot_k + apart, last)
         slot_s = torch.stack(slots, -1)
         slot = torch.zeros_like(eta).scatter(-1, order, slot_s)
         out += [((slot - eta) / 300.0).clamp(max=4.0), (slot / 600.0).clamp(max=4.0)]
@@ -528,6 +588,7 @@ class Pupil(nn.Module):
     def __init__(self, d: int = 128, layers: int = 3, heads: int = 4, n_cues: int = N_CUES):
         super().__init__()
         self.seq = n_cues  # how many order cues
+        self.register_buffer("n_day", torch.tensor(N_DAY))  # the day's columns it has (saved with it: load_model)
         self.caution = 0.0  # flying alone: see cues
         self.inp = nn.Sequential(nn.Linear(N_FEATURES + self.seq, d), nn.ReLU(), nn.Linear(d, d))
         layer = nn.TransformerEncoderLayer(d, heads, 2 * d, dropout=0.0, batch_first=True, norm_first=True)
@@ -618,10 +679,8 @@ class Flight:
         # than it is (see cues)
         if model is not None and not noise:
             model.caution = caution
-        # A landing rate (approach.wake.RATE_NM): the pupil has no cue for the spacing asked, so it is shown each
-        # gap smaller by what the rate asks beyond the radar minimum, on top of ``caution`` (_rate_caution): a pupil
-        # taught to keep 3 NM then keeps the rate's spacing, as far as it follows that cue at all.
-        self.base_caution = caution if model is not None and not noise else None
+        # (A landing rate told, approach.wake.RATE_NM, is among the day's columns of every row, and the cues show
+        # each gap smaller by what it asks beyond the radar minimum, on top of ``caution``: see cues.)
         self.late = 0.3 if noise else 0.0  # noise: the chance that a step that can't be taken back is given late
         self.late_done: set[str] = set()
         self.pupil_want: dict[str, list[int]] = {}  # what the pupil wants each aircraft doing, this step
@@ -915,12 +974,6 @@ class Flight:
         nearer[0, rows] = float(nm)
         self.model.nearer = nearer
 
-    def _rate_caution(self) -> None:
-        """With a landing rate told (approach.wake.RATE_NM), the pupil is shown each gap behind the aircraft ahead
-        smaller by the spacing the rate asks beyond the radar minimum (see __init__); with none, as ``caution``."""
-        if getattr(self, "base_caution", None) is not None:
-            self.model.caution = self.base_caution + max(0.0, wake.RATE_NM - wake.RADAR_MINIMUM_NM)
-
     def _no_climb(self, v, want: list[int], told: list[int]) -> bool:
         """Whether the level the pupil wants for the aircraft is to be left out because it is a climb: with
         ``no_climbs``, for any aircraft (is_climb); otherwise only where Trying has it on a way
@@ -1076,6 +1129,7 @@ class Flight:
                  "slot": np.full(N_MAX, -1.0, dtype=np.float32), "did": np.zeros((N_MAX, 4), dtype=np.int64),
                  "sid": np.int32(self.sid), "own": np.zeros(N_MAX, dtype=bool), "t": np.float32(t),
                  "held": np.zeros((N_MAX, 4), dtype=bool)}  # held: answers held for it after trying (Trying)
+            day = day_of(self.session.world, t)
             for i, v in enumerate(vs):
                 k["own"][i] = self.owned_by(v.cs) == "pupil"
                 self.done.seen(v.cs, v.phase)
@@ -1083,7 +1137,7 @@ class Flight:
                 a = dataclasses.asdict(v)
                 a["holding"] = getattr(pilots.get(v.cs), "hold_fix", None) is not None
                 s = self.done.get(v.cs)
-                k["x"][i], k["m"][i], k["prev"][i] = features(a, t, self.geo, s), True, s
+                k["x"][i], k["m"][i], k["prev"][i] = features(a, t, self.geo, s, day), True, s
                 plan = self.teacher.plans.get(v.cs)
                 k["stage"][i] = STAGES.index(plan.stage) if plan is not None and plan.stage in STAGES else 0
                 k["slot"][i] = slot_of(plan.slot_t - t if plan is not None else None)
@@ -1091,7 +1145,6 @@ class Flight:
                 if self.expediting.get(v.cs) and v.alt_ft <= level + 300:
                     self.expediting[v.cs] = False  # down at the level the teacher wants it at
             if self.model is not None:
-                self._rate_caution()
                 self._urgent(vs)
                 with torch.no_grad():
                     logits, exp, _ = self.model(torch.from_numpy(k["x"][None]), torch.from_numpy(k["m"][None]))
@@ -1164,6 +1217,33 @@ def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3, test: bool
                 fits = [h for h in same if abs(n + counts[h][1] - (hard[0] + hard[1]) / 2.0) == gap]
             if fits:
                 s["extra"] = {"hour": pick.choice(fits), "offset_s": pick.uniform(0, 3600)}
+    return out
+
+
+RATES_NM = (4.0, 5.0, 6.0, 7.0)  # the spacings a drawn spell of a lower landing rate asks for
+
+
+def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, rates: float = 0.0) -> list[dict]:
+    """Sessions with surprises drawn into them by ``seed`` (for learning and practice: harder and more often than
+    real days have them). ``emergencies``: the share of sessions with an aircraft that declares an emergency, half
+    of them with a second one at least a quarter of an hour later: each at a drawn minute (8 to 50 into the
+    session) and a drawn place in the queue (SpeedEnv.reset's "emergency": anywhere from the next to land to the
+    last). ``rates``: the share with a spell of a lower landing rate: 15 to 30 minutes beginning 5 to 30 minutes
+    in, one of RATES_NM asked between every pair on the final approach, told ten minutes before ("rate"). The
+    sessions themselves (hour, start, crews) are as they were drawn."""
+    out = []
+    for s in sessions:
+        rng, s = random.Random(seed * 7919 + 104729 * s["id"] + 17), dict(s)
+        if rng.random() < emergencies:
+            at = rng.uniform(8.0, 50.0)
+            s["emergency"] = [{"at_s": 60.0 * at, "pick": rng.random()}]
+            if rng.random() < 0.5 and at + 15.0 < 50.0:
+                s["emergency"].append({"at_s": 60.0 * rng.uniform(at + 15.0, 50.0), "pick": rng.random()})
+        if rng.random() < rates:
+            start = rng.uniform(5.0, 30.0)
+            s["rate"] = [{"from_s": 60.0 * start, "to_s": 60.0 * (start + rng.uniform(15.0, 30.0)),
+                          "nm": rng.choice(RATES_NM), "told_s": 60.0 * start - 600.0}]
+        out.append(s)
     return out
 
 
@@ -1442,10 +1522,11 @@ def minutes_to_go(flight: "Flight", world, t: float) -> float:
     if not vs:
         return 0.0
     x, m = np.zeros((N_MAX, N_FEATURES), dtype=np.float32), np.zeros(N_MAX, dtype=bool)
+    day = day_of(world, t)
     for i, v in enumerate(vs):
         a = dataclasses.asdict(v)
         a["holding"] = getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
-        x[i], m[i] = features(a, t, flight.geo, flight.done.get(v.cs)), True
+        x[i], m[i] = features(a, t, flight.geo, flight.done.get(v.cs), day), True
     slot = cues(torch.from_numpy(x[None]), torch.from_numpy(m[None]), 6)[0, :, 5] * 600.0
     return float(slot[torch.from_numpy(m)].sum()) / 60.0
 
@@ -2722,7 +2803,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if urgent else
                         dict.fromkeys(("emergency", "emergency_nm_out", "emergency_minutes", "emergency_least_min",
                                        "emergency_overtaken", "emergency_passed_by", "emergency_holding"), "")
-                        if s.get("emergency") or emergency else {}),
+                        if emergency or any(x.get("emergency") for x in sessions) else {}),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
@@ -2865,6 +2946,7 @@ def tried(flights: list[Path], out: Path, log=print) -> dict:
     sessions = looks_n = 0
     for f in flights:
         z = dict(np.load(f"{f}.npz"))
+        z["x"] = with_day(z["x"])
         z["y"] = z["did"]  # what was flown (see above: not the teacher's marks)
         sid = sessions + np.cumsum(np.r_[0, z["sid"][1:] != z["sid"][:-1]])  # sessions numbered through the round
         sessions = int(sid[-1]) + 1
@@ -2915,7 +2997,8 @@ def load_tried(paths: list[Path]) -> tuple[dict, dict]:
     sets = []
     for p in paths:
         z = np.load(p)
-        sets.append({k: z[f"tried_{k}"] for k in ("x", "m", "row", "kind", "cls", "gain", "out")})
+        sets.append({k: with_day(z[f"tried_{k}"]) if k == "x" else z[f"tried_{k}"]
+                     for k in ("x", "m", "row", "kind", "cls", "gain", "out")})
     d = {k: np.concatenate([s[k] for s in sets]) for k in sets[0]}
     out = d.pop("out")
     return {k: v[~out] for k, v in d.items()}, {k: v[out] for k, v in d.items()}
@@ -2968,6 +3051,14 @@ def tried_measure(model, d: dict) -> dict:
 
 
 # ---- learning ------------------------------------------------------------------------------------------------
+def with_day(x: np.ndarray) -> np.ndarray:
+    """Rows recorded before the day's columns were added (features), with those columns put in as an ordinary
+    day's: nothing out of the ordinary."""
+    if x.shape[-1] >= N_FEATURES:
+        return x
+    return np.concatenate([x, np.zeros((*x.shape[:-1], N_FEATURES - x.shape[-1]), dtype=x.dtype)], -1)
+
+
 KEPT = ("x", "m", "y", "prev", "exp", "stage", "slot", "sid", "held", "risk")  # what is learnt from, of a recording
 
 
@@ -2978,6 +3069,7 @@ def load(paths: list[Path], risk: bool = False) -> tuple[dict, dict]:
     for p in paths:
         z = dict(np.load(p))
         share, noise = float(z.pop("share", 0.0)), float(z.pop("noise", 0.0))
+        z["x"] = with_day(z["x"])
         z.setdefault("slot", np.full(z["m"].shape, -1.0, dtype=np.float32))
         z.setdefault("held", np.zeros((*z["m"].shape, 4), dtype=bool))  # (recordings from before answers were held)
         if risk:
@@ -3118,6 +3210,13 @@ def _ranked_right(score: np.ndarray, truth: np.ndarray) -> float:
 def load_model(path: Path) -> Pupil:
     """A saved pupil, with however many order cues it was taught with (told from the width of its first layer)."""
     state = torch.load(path)
+    if "n_day" not in state:
+        # Saved before the day's columns were added (6 December 2026): they are put into its first layer counting
+        # for nothing, between the columns it knows and its cues, so that it answers as it always did. (The cues
+        # themselves allow for a landing rate or a closure told, where there is one.)
+        w = state["inp.0.weight"]
+        state["inp.0.weight"] = torch.cat([w[:, :DAY], torch.zeros(w.shape[0], N_DAY, dtype=w.dtype), w[:, DAY:]], 1)
+        state["n_day"] = torch.tensor(N_DAY)
     model = Pupil(n_cues=state["inp.0.weight"].shape[1] - N_FEATURES)
     model.load_state_dict(state, strict=False)  # (an older pupil has no slot head; it is not used flying)
     model.judges = "risk.weight" in state  # taught to judge trouble ahead (fit --risk-weight): Trying can be paced by it
@@ -3176,6 +3275,12 @@ def main() -> None:
                         "the days added on 2 December 2026 too")
     a.add_argument("--drill", type=float, default=0.0,
                    help="with --noise: the chance, an established aircraft a step, of a go-around called for practice")
+    a.add_argument("--emergencies", type=float, default=0.0, metavar="SHARE",
+                   help="this share of the sessions has an aircraft that declares an emergency, half of them two "
+                        "(with_surprises); give the teacher priority to see it handled: --planner with "
+                        "\"priority\": true")
+    a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
+                   help="this share of the sessions has a spell of a lower landing rate (with_surprises)")
     a.add_argument("--out", type=Path, required=True)
     _world_options(a)
     a = sub.add_parser("fit", help="teach the pupil the marks")
@@ -3263,6 +3368,11 @@ def main() -> None:
     a.add_argument("--storms", type=int, default=None, metavar="N",
                    help="N storm cells drift across every session flown (made up, drawn by the session's seed; never "
                         "over the last 14 NM of the final approach): no aircraft should be taken into one")
+    a.add_argument("--emergencies", type=float, default=0.0, metavar="SHARE",
+                   help="this share of the sessions flown has an aircraft that declares an emergency, half of them "
+                        "two, each at a drawn minute and place in the queue (with_surprises)")
+    a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
+                   help="this share of the sessions flown has a spell of a lower landing rate (with_surprises)")
     a.add_argument("--priority", action="store_true",
                    help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
                         "once, told to expedite, a way straight in looked for with room made, and its minutes in the "
@@ -3334,8 +3444,10 @@ def main() -> None:
         if args.pupil is not None and not args.noise:
             raise SystemExit("--pupil goes with --noise: without it the pupil aboard does nothing")
         aboard = None if args.pupil is None else load_model(args.pupil)
-        rows, samples = fly(aboard, sessions_of(args.seed, args.sessions, args.first, args.busy,
-                                                hard=tuple(args.hard) if args.hard else None, splits=args.splits), 1.0,
+        rows, samples = fly(aboard, with_surprises(
+            sessions_of(args.seed, args.sessions, args.first, args.busy,
+                        hard=tuple(args.hard) if args.hard else None, splits=args.splits),
+            args.seed, args.emergencies, args.rates), 1.0,
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
                             world=_world(args))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
@@ -3368,8 +3480,10 @@ def main() -> None:
         model_file = network(args.model)
         looks = [] if args.trying and not args.test else None
         rows, samples = fly(load_model(model_file),
-                            sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
-                                        hard=tuple(args.hard) if args.hard else None, splits=args.splits),
+                            with_surprises(
+                                sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
+                                            hard=tuple(args.hard) if args.hard else None, splits=args.splits),
+                                args.seed, args.emergencies, args.rates),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,

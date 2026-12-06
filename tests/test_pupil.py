@@ -3,6 +3,7 @@ import random
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 import torch
 
 from approach.ai import pupil as P
@@ -427,25 +428,110 @@ def test_with_no_climbs_the_pupil_gives_no_level_above_where_an_aircraft_is():
     assert not no_climb(3000.0, 0, 2)  # no level wanted
     flight.on_way = {"AAA1": 500.0}  # on a way straight in: as before, no level above the one it has
     assert no_climb(9000.0, 5, 4) and not no_climb(9000.0, 3, 4)
-def test_with_a_landing_rate_told_the_pupil_is_shown_each_gap_smaller_by_what_it_asks():
-    from approach import wake
+def _two_on_final():
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    for i, along in enumerate((4.0, 9.0)):  # two on the final, 5 NM apart
+        x[0, i, 0], x[0, i, 16], m[0, i] = along / 40.0, 1.0, True
+    return x, m
 
-    flight = SimpleNamespace(base_caution=0.5, model=SimpleNamespace(caution=0.5))
-    try:
-        P.Flight._rate_caution(flight)
-        assert flight.model.caution == 0.5  # no rate: as it was asked to fly
-        wake.use_rate(6.0)
-        P.Flight._rate_caution(flight)
-        assert flight.model.caution == 3.5  # three miles more than the radar minimum, on top
-        wake.use_rate(0.0)
-        P.Flight._rate_caution(flight)
-        assert flight.model.caution == 0.5
-        flight.base_caution = None  # a disturbed teacher's flight: the model is left as it is
-        wake.use_rate(6.0)
-        P.Flight._rate_caution(flight)
-        assert flight.model.caution == 0.5
-    finally:
-        wake.use_rate(0.0)
+
+def test_the_days_columns_say_what_is_out_of_the_ordinary():
+    """An ordinary day's row ends in noughts; an emergency, a landing rate told and a closure told are in the last
+    columns, the rate and the closure the same in every row."""
+    geo = P.geometry("08R")
+    a = {"along": 12.0, "lateral": -4.0, "alt_ft": 5000.0, "vs_fpm": -800.0, "cas_kt": 220.0, "gs_kt": 240.0,
+         "hdg": 270.0, "trk": 268.0, "target_hdg": 270.0, "target_alt": 4000.0, "target_spd": 220.0, "cleared": None,
+         "loc": False, "gs": False, "expedite": False, "phase": "vectoring", "released_t": 100.0, "wind_e_kt": 10.0,
+         "wind_n_kt": -5.0, "actype": "A320", "wake": "M", "holding": False}
+    plain = P.features(a, 400.0, geo, [1, 30, 5, 7])
+    assert len(plain) == P.N_FEATURES == P.DAY + P.N_DAY and plain[P.DAY:] == [0.0] * P.N_DAY
+    day = {"rate_nm": 6.0, "closes_s": 300.0, "opens_s": 900.0}
+    row = P.features({**a, "emergency": True}, 400.0, geo, [1, 30, 5, 7], day)
+    assert row[:P.DAY] == plain[:P.DAY]
+    assert row[P.DAY:] == pytest.approx([1.0, 0.6, 1.0, 0.5, 1.5])  # 3 NM above the minimum; 5 and 15 minutes
+    assert P.features(a, 400.0, geo, [1, 30, 5, 7], {"rate_nm": 0.0, "closes_s": None, "opens_s": None}) == plain
+    world = SimpleNamespace(closed=[{"from_s": 1200.0, "to_s": 1800.0, "told_s": 900.0}])
+    assert P.day_of(world, 600.0)["opens_s"] is None  # not told yet
+    assert P.day_of(world, 1000.0) == {"rate_nm": 0.0, "closes_s": 200.0, "opens_s": 800.0}
+    assert P.day_of(world, 1500.0) == {"rate_nm": 0.0, "closes_s": 0.0, "opens_s": 300.0}  # closed now
+    assert P.day_of(world, 1800.0)["opens_s"] is None  # open again
+
+
+def test_with_a_landing_rate_told_the_pupil_is_shown_each_gap_smaller_by_what_it_asks():
+    """The rate told is among the day's columns, and the cues show each gap smaller by what it asks beyond the radar
+    minimum, on top of any caution: what a caution of that many miles shows."""
+    x, m = _two_on_final()
+    told = x.clone()
+    told[0, :2, P.DAY + 1] = (6.0 - 3.0) / 5.0  # 6 NM asked between every pair
+    assert torch.allclose(P.cues(told, m), P.cues(x, m, caution=3.0), atol=1e-6)
+    assert torch.allclose(P.cues(told, m, caution=0.5), P.cues(x, m, caution=3.5), atol=1e-6)
+    assert abs(float(P.cues(told, m)[0, 1, 2]) * 10 - 2.0) < 1e-4  # the 5 NM gap shown as 2
+
+
+def test_with_a_closure_told_no_landing_is_reckoned_while_the_runway_is_closed():
+    """The second aircraft would land some 3.5 minutes from now; with the runway closed from 2 minutes to 10 minutes
+    from now it is reckoned to land as it opens, and the first, which lands before it closes, as before."""
+    x, m = _two_on_final()
+    told = x.clone()
+    told[0, :2, P.DAY + 2], told[0, :2, P.DAY + 3], told[0, :2, P.DAY + 4] = 1.0, 120.0 / 600.0, 600.0 / 600.0
+    plain, shut = P.cues(x, m)[0], P.cues(told, m)[0]
+    assert float(shut[0, 5]) == float(plain[0, 5]) and float(plain[0, 5]) * 600.0 < 120.0  # lands before it closes
+    assert 120.0 < float(plain[1, 5]) * 600.0 < 600.0 and abs(float(shut[1, 5]) * 600.0 - 600.0) < 1e-3
+    assert float(shut[1, 4]) > float(plain[1, 4])  # and so it has that much longer to wait
+    assert torch.equal(shut[..., :4], plain[..., :4])  # distances and gaps as they are
+
+
+def test_an_emergency_is_reckoned_to_land_as_soon_as_it_can_fly_there():
+    """Three in a queue off the final approach, each a minute and a half's flying behind the one before: the last
+    declares an emergency. It is reckoned to land when it can fly there, with no wait; the one just ahead of it,
+    whose landing would fall within a gap of that, lands a gap after it instead; the first, well ahead, as before."""
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    for i, along in enumerate((20.0, 23.0, 26.0)):  # 3 NM apart: 54 s of flying, less than the 84 s between landings
+        x[0, i, 0], x[0, i, 1], m[0, i] = along / 40.0, 6.0 / 40.0, True
+    plain = P.cues(x, m)[0]
+    assert float(plain[2, 4]) > float(plain[1, 4]) > float(plain[0, 4]) == 0.0  # each waits longer than the one before
+    urgent = x.clone()
+    urgent[0, 2, P.DAY] = 1.0
+    seen = P.cues(urgent, m)[0]
+    assert float(seen[2, 4]) == 0.0  # the emergency: no wait
+    assert float(seen[0, 5]) == float(plain[0, 5])  # the first lands as it would have
+    eta = float(seen[2, 5]) * 600.0
+    assert abs(float(seen[1, 5]) * 600.0 - (eta + 84.0)) < 1e-3  # the second: a gap behind the emergency
+    assert torch.equal(seen[..., :4], plain[..., :4])  # where each is in the queue by distance is as it is
+
+
+def test_a_network_saved_before_the_days_columns_answers_as_it_always_did(tmp_path):
+    """Its first layer is widened with columns that count for nothing, between what it knew and its cues."""
+    torch.manual_seed(3)
+    model = P.Pupil()
+    state = model.state_dict()
+    state.pop("n_day")
+    w = state["inp.0.weight"]
+    state["inp.0.weight"] = torch.cat([w[:, :P.DAY], w[:, P.DAY + P.N_DAY:]], 1)  # as it was saved before
+    torch.save(state, tmp_path / "old.pt")
+    old = P.load_model(tmp_path / "old.pt")
+    assert old.inp[0].weight.shape[1] == P.N_FEATURES + P.N_CUES and int(old.n_day) == P.N_DAY
+    assert float(old.inp[0].weight[:, P.DAY:P.DAY + P.N_DAY].abs().sum()) == 0.0
+    x = torch.randn(2, P.N_MAX, P.N_FEATURES)
+    x[..., P.DAY:] = 0.0
+    m = torch.ones(2, P.N_MAX, dtype=torch.bool)
+    narrow = torch.cat([x[..., :P.DAY], P.cues(x, m)], -1)  # what the old network was given: its rows and its cues
+    with torch.no_grad():
+        want = {k: head(old.enc(torch.nn.Sequential(
+            torch.nn.Identity())(narrow @ state["inp.0.weight"].T + state["inp.0.bias"]).relu() @ state["inp.2.weight"].T
+            + state["inp.2.bias"], src_key_padding_mask=~m)) for k, head in old.out.items()}
+        got, _, _ = old(x, m)
+    for k in want:
+        assert torch.allclose(got[k], want[k], atol=1e-5)
+    flagged = x.clone()
+    flagged[..., 0, P.DAY] = 1.0  # an emergency's mark alone: its answers for an aircraft on the final are unchanged
+    flagged[..., 0, 16] = 1.0
+    x[..., 0, 16] = 1.0
+    with torch.no_grad():
+        assert torch.allclose(old(flagged, m)[0]["hdg"], old(x, m)[0]["hdg"], atol=1e-5)
+    assert P.with_day(np.zeros((3, P.N_MAX, P.DAY), dtype=np.float32)).shape == (3, P.N_MAX, P.N_FEATURES)
 
 
 def test_with_priority_an_emergency_is_taken_off_its_stack_told_to_expedite_and_a_way_in_is_looked_for():
