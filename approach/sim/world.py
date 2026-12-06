@@ -787,7 +787,8 @@ class World:
                     p.descent_profile, p.expedite_profile = profiles_at(self.airport.icao, round(u, 3))
         profile = p.expedite_profile if p.expedite and p.expedite_profile else p.descent_profile
         rate = descent_rate_at(self.airport.icao, profile, v.alt_ft) * self._speed_factor(v.alt_ft, v.cas_kt)
-        if self.pressed == "needed" and (p.cleared or p.expedite) and not p.gs and p.descent_profile:
+        if (self.pressed == "needed" or p.emergency_t is not None) and (p.cleared or p.expedite) and not p.gs \
+                and p.descent_profile:  # (a crew in an emergency comes down as its distance asks in any world)
             need = self._needed_fpm(p, v)
             if need > rate:  # as fast as its distance asks, up to its limit
                 rate = min(need, max(rate, self._pressed_limit(p, v)))
@@ -940,7 +941,7 @@ class World:
             if p.gs:
                 nominal = -v.gs_kt * 6076.12 / 60.0 * math.tan(math.radians(rwy.glide_slope_deg))
                 most = 400.0  # how much faster than the path's own rate it comes back down to it from above
-                if self.pressed == "needed" and p.descent_profile:
+                if (self.pressed == "needed" or p.emergency_t is not None) and p.descent_profile:
                     most = max(most, self._pressed_limit(p, v) + nominal)  # (nominal is negative)
                 vs = nominal + max(-most, min(400.0, (gp - v.alt_ft) * 3.0))
                 self.stack(f"VS {p.cs} {vs:.0f}")
