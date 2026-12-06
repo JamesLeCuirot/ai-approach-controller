@@ -554,8 +554,14 @@ class Flight:
 
     def __init__(self, model, teacher, runway: str, session, share: float, rng: random.Random, noise: float = 0.0,
                  drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0,
-                 turn_in: str = "heading"):
+                 turn_in: str = "heading", no_climbs: bool = False):
         self.model, self.teacher, self.session, self.rng, self.noise = model, teacher, session, rng, noise
+        # no_climbs: the pupil does not tell an arrival to climb (_no_climb), and Trying does not try a climb
+        # (Trying.alternatives). Real controllers all but never do: on the 46 training days 12 of 16,000 arrivals
+        # climbed 800 ft or more from 2,500 ft or above, at about 850 ft/min, where the pupil trying before it
+        # speaks climbs about one arrival in six of a hard hour, and several losses of separation traced had a
+        # climb in them (an aircraft climbing slowly through the level of one coming down).
+        self.no_climbs = no_climbs
         # turn_in "track" (the pupil flying, one aircraft at a time): the heading it gives an aircraft cleared for
         # the approach is taken as the track it wants over the ground, and the heading that makes that track in the
         # wind at the aircraft is what is said (on the 5 degree grid), as a controller allows for drift on a closing
@@ -821,13 +827,20 @@ class Flight:
         return c[0] if -0.3 <= v.lateral * c[2] <= SHORT_CLOSE_NM else 0
 
     def _no_climb(self, v, want: list[int], told: list[int]) -> bool:
-        """Whether the level the pupil wants for the aircraft is to be left out because Trying has it on a way
+        """Whether the level the pupil wants for the aircraft is to be left out because it is a climb: with
+        ``no_climbs``, for any aircraft (is_climb); otherwise only where Trying has it on a way
         straight in (force, kind 6) and the level is a climb: above the level it has, or, told none yet, above
         where it is. On a way in an aircraft is where the pupil's teacher never had one, and in a practice session
         the pupil told one to descend to FL70, climb to FL110 and descend to 3,000 ft within twenty seconds; it lost
         a minute of its descent and went around."""
-        if self.session.world.t >= getattr(self, "on_way", {}).get(v.cs, -1e9) or not want[2]:
+        if not want[2]:
             return False
+        if self.session.world.t >= getattr(self, "on_way", {}).get(v.cs, -1e9):
+            # not on a way in. With no_climbs: no level that is a climb from where the aircraft is, unless it is
+            # below the height a go-around climbs to (an approach broken off low down) or the level is the one it
+            # has already
+            return (getattr(self, "no_climbs", False) and want[2] != told[2] and is_climb(want[2], v.alt_ft)
+                    and v.alt_ft >= CLIMB_FROM_FT)
         return want[2] > told[2] if told[2] else (want[2] + 1) * 1000 > v.alt_ft + 300.0
 
     def _pick(self, logits, i: int, told: list[int]) -> list[int]:
@@ -880,7 +893,7 @@ class Flight:
                 if told[i][0] != 1 and want[1] in (0, told[i][1]):
                     want[1] = int(state["logits"]["hdg"][0, i][1:].argmax()) + 1  # no heading of its own to give
             if self._no_climb(vs[i], want, told[i]):
-                want[2] = told[i][2]  # on a way straight in: not told to climb
+                want[2] = told[i][2]  # on a way straight in, or with no_climbs: not told to climb
                 k["held"][i, 2] = True
             closing = self._closing(vs[i])
             if closing:  # turned towards the line for a shorter final, and near it: the closing heading, and cleared
@@ -1140,6 +1153,15 @@ def _near(views: list, start: dict, margin_nm: float) -> set:
             if d < wake.RADAR_MINIMUM_NM - 0.1 + margin_nm and d < start.get(pair, 1e9) - NEAR_CLOSER_NM:
                 out.add(pair)
     return out
+
+
+CLIMB_FT = 300.0  # no_climbs: a level this far or more above where an aircraft is is a climb (less: a descent stopped)
+CLIMB_FROM_FT = 2700.0  # no_climbs: below this an aircraft may be climbed (an approach broken off low down)
+
+
+def is_climb(alt_answer: int, alt_ft: float) -> bool:
+    """Whether the level of an altitude answer is a climb for an aircraft at ``alt_ft`` (CLIMB_FT)."""
+    return (alt_answer + 1) * 1000.0 > alt_ft + CLIMB_FT
 
 
 CATCH_NM = 3.0  # catch_ft: a pair this close over the ground,
@@ -1575,6 +1597,8 @@ class Trying:
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1) for d in (-2, 2)]
         if mode:
             out.append((cs, 0, mode))  # whatever the pupil would have it do next, not yet
+        if getattr(self.flight, "no_climbs", False) and v is not None and v.alt_ft >= CLIMB_FROM_FT:
+            out = [c for c in out if not (c[1] == 2 and is_climb(c[2], v.alt_ft))]  # no climb is tried
         return out
 
     def _fly(self, jobs: list[tuple[int, tuple | None]], horizon_s: float | None = None) -> list[dict]:
@@ -2190,13 +2214,13 @@ class BrokenOff:
 
 def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, noise: float = 0.0,
               drill: float = 0.0, steady: float = 1.0, caution: float = 0.0, explore: float = 0.0,
-              turn_in: str = "heading") -> "Flight":
+              turn_in: str = "heading", no_climbs: bool = False) -> "Flight":
     """Put a pupil in charge of the session a training world has just started (approach.ai.lookahead's world, or
     shadow mode's): from here on every instruction of the session comes through the flight, and the world is stepped
     with no choices of its own (zeros)."""
     sess = env.session
     ctl = Flight(model, sess.controller, sess.log.meta.get("runway"), sess, share, rng or random.Random(0), noise,
-                 drill, steady, caution, explore, turn_in)
+                 drill, steady, caution, explore, turn_in, no_climbs)
     sess.controller = ctl
 
     def act(action, env=env, ctl=ctl):  # the training world's step, the planner's own instructions via the flight
@@ -2224,7 +2248,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False,
-        level_margin_ft: float | None = None) -> tuple[list[dict], dict]:
+        level_margin_ft: float | None = None, no_climbs: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2236,7 +2260,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     flown when trying are of the same world. ``looks`` (a list, with trying): every look is added to it, with what
     its copies showed and every change tried (_looks_of): what trying found out, kept whole to learn from.
     ``level_margin_ft``: the safety check's margin with its stack rules (approach.controllers.safety.SafetyCheck;
-    None: the environment variable APPROACH_LEVEL_MARGIN_FT, off if that is not set)."""
+    None: the environment variable APPROACH_LEVEL_MARGIN_FT, off if that is not set). ``no_climbs``: no arrival is
+    told to climb, by the pupil or by trying (Flight)."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import FIRST_TEACHER
@@ -2252,7 +2277,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True,
                            **({"extra": s["extra"]} if "extra" in s else {})})
-        ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
+        ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
                         catch_ft=trying_catch_ft,
@@ -2785,6 +2810,9 @@ def main() -> None:
                    help="with --trying: in a copy, an aircraft coming down faster onto another within three miles and "
                         "less than 1,000 ft plus this apart, cleared down through it, counts as a loss of separation "
                         "(0: only a loss does)")
+    a.add_argument("--no-climbs", action="store_true",
+                   help="no arrival is told to climb, by the network or by trying (a descent may still be stopped at "
+                        "the level just above): real controllers all but never climb an arrival")
     a.add_argument("--level-margin", type=float, default=None, metavar="FT",
                    help="the safety check's margin with its stack rules: a level is kept back where it would leave "
                         "two aircraft changing height less than 1,000 ft plus this apart, and aircraft at or bound "
@@ -2886,7 +2914,8 @@ def main() -> None:
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
-                            trying_shorter=args.shorter, level_margin_ft=args.level_margin)
+                            trying_shorter=args.shorter, level_margin_ft=args.level_margin,
+                            no_climbs=args.no_climbs)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:
