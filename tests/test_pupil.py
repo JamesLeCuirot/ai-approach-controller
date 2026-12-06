@@ -494,6 +494,11 @@ def test_an_aircraft_a_copy_shows_going_into_a_storm_cell_is_trouble_and_is_trie
     wide = [c for c in tries.alternatives("AAA1", weather=True) if c not in plain]
     # on heading class 10: thirty and twenty degrees either way, each held for as long as the copies fly
     assert wide == [("AAA1", 1, 10 + d, tries.horizon_s) for d in P.CELL_TURNS]
+    # going direct to a fix (or holding): put on a heading instead, for as long as the copies fly
+    tries, _ = _trying({"AAA1": [2, 0, 6, 5], "BBB2": [4, 0, 6, 2]}, quiet, None)
+    assert ("AAA1", 0, 1, tries.horizon_s) in tries.alternatives("AAA1", weather=True)
+    assert ("BBB2", 0, 1, tries.horizon_s) in tries.alternatives("BBB2", weather=True)
+    assert ("AAA1", 0, 1, tries.horizon_s) not in tries.alternatives("AAA1")
 
 
 def test_with_catch_up_an_aircraft_told_no_level_yet_can_be_tried_at_the_thousand_below_or_above():

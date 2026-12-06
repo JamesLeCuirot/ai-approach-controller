@@ -1755,6 +1755,10 @@ class Trying:
                 out += [(cs, 1, (hdg - 1 + d) % 72 + 1, self.horizon_s) for d in CELL_TURNS]
         if mode:
             out.append((cs, 0, mode))  # whatever the pupil would have it do next, not yet
+        if weather and mode in (2, 3, 4, 5):
+            # going direct to a fix or holding at one, and a copy shows it going into a storm cell: on a heading
+            # instead (the pupil's own), for as long as the copies fly
+            out.append((cs, 0, 1, self.horizon_s))
         if getattr(self.flight, "no_climbs", False) and v is not None and v.alt_ft >= CLIMB_FROM_FT:
             out = [c for c in out if not (c[1] == 2 and is_climb(c[2], v.alt_ft))]  # no climb is tried
         return out

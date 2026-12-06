@@ -61,3 +61,30 @@ def test_the_safety_check_keeps_back_a_heading_into_a_storm_cell():
     assert check._rules(east, me)[0]  # a heading that stays clear of it
     me.y += 6.0  # inside the cell: it may be turned any way, to come out
     assert check._rules(north, me)[0] or "weather" not in check._rules(north, me)[1]
+
+
+@needs_sector_file
+def test_the_safety_check_keeps_back_a_route_to_a_fix_through_a_storm_cell():
+    from approach.airports import egkk
+    from approach.controllers.safety import SafetyCheck
+
+    airport = egkk.load()
+    check = SafetyCheck(airport, "26L")
+    fx, fy = airport.xy(airport.holds["TIMBA"].position)
+    # an aircraft 20 NM west of TIMBA, sent direct to it and to hold there
+    me = SimpleNamespace(cs="AAA1", x=fx - 20.0, y=fy, hdg=90.0, target_hdg=90.0, tas_kt=240.0, gs_kt=240.0,
+                         wind_e_kt=0.0, wind_n_kt=0.0, loc=False, alt_ft=9000.0, target_alt=9000.0, along=20.0)
+    direct, hold = Instruction("AAA1", "direct", "TIMBA"), Instruction("AAA1", "hold", "TIMBA")
+    assert check._rules(direct, me)[0] and check._rules(hold, me)[0]  # no weather
+    check.now = 0.0
+    check.storms = [{"x": fx - 9.0, "y": fy, "r": 3.0, "vx": 0.0, "vy": 0.0}]  # a cell across the way, 11 NM ahead
+    ok, why = check._rules(direct, me)
+    assert not ok and "weather" in why and "TIMBA" in why
+    assert not check._rules(hold, me)[0]
+    check.storms = [{"x": fx - 9.0, "y": fy + 8.0, "r": 3.0, "vx": 0.0, "vy": 0.0}]  # well to one side of the way
+    assert check._rules(direct, me)[0]
+    check.storms = [{"x": fx, "y": fy, "r": 3.0, "vx": 0.0, "vy": 0.0}]  # over the fix: no place to hold
+    assert not check._rules(hold, me)[0]
+    # a cell that will have drifted across the way by the time the aircraft is there (five minutes to fly 20 NM)
+    check.storms = [{"x": fx - 6.0, "y": fy - 10.0, "r": 3.0, "vx": 0.0, "vy": 180.0}]
+    assert not check._rules(direct, me)[0]

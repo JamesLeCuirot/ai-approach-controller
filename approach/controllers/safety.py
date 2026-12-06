@@ -272,7 +272,23 @@ class SafetyCheck:
                     as_is = storm_cells.enters(self.storms, self._path(me, me.target_hdg), self.now, STEP_S)
                     if as_is is None or into < as_is:
                         return False, "would take it into the weather"
+        if instr.kind in ("direct", "hold") and self.storms and not me.loc \
+                and not storm_cells.inside(self.storms, me.x, me.y, self.now):
+            # The whole way to the fix is known, so the whole way is looked at, with the cells moving as it is flown;
+            # and a hold under a cell is no place to hold. (The first sessions flown with cells: five aircraft of one
+            # session went into a cell, every one of them going direct to its stack.)
+            way = self._way_to(me, self._fix(str(instr.value)))
+            if storm_cells.enters(self.storms, way, self.now, STEP_S) is not None:
+                return False, f"its way to {instr.value} goes through the weather"
         return True, ""
+
+    def _way_to(self, me, fix) -> list[tuple[float, float]]:
+        """Straight from the aircraft to a fix at the speed it has over the ground, a point every STEP_S (the last
+        one the fix itself); at least a minute of it."""
+        fx, fy = self.airport.xy(fix)
+        d = math.hypot(fx - me.x, fy - me.y)
+        steps = max(int(d / max(me.gs_kt, 120.0) * 3600.0 / STEP_S), 60 // STEP_S)
+        return [(me.x + (fx - me.x) * k / steps, me.y + (fy - me.y) * k / steps) for k in range(1, steps + 1)]
 
     def _rma_path(self, me, hdg: float) -> list[tuple[float, float]]:
         """The next minute on a heading, cut short where it crosses the final approach track (it joins final there,
