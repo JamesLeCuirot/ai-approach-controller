@@ -676,3 +676,38 @@ def test_weather_keeps_the_planners_stacks_and_ways_in_clear_of_storm_cells():
     assert dry is not None and D_JOIN_FIXED_NM < dry <= 16.0 and not c._way_wet(0.0, on_downwind, p, dry)
     c.storms = [dict(zip(("x", "y"), ap.centreline_point("08R", 13.0, 6.0 * c.south)), r=9.0, vx=0.0, vy=0.0)]
     assert c._dry_join(0.0, on_downwind, p, D_JOIN_FIXED_NM, D_JOIN_FIXED_NM, 20.0) is None  # no way in is clear
+
+
+def test_a_session_carried_on_queues_the_aircraft_already_in_a_stack_by_their_heights():
+    """While adopting (a session carried on after a change of runway) an aircraft that starts holding is queued by
+    its height among those holding in its stack; otherwise at the back, first come first served."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.controllers.rules import Plan, RulesController
+
+    ap = egkk.load()
+    kw = dict(fixed_paths=True, speeds="slot", wind_aware=True, stretch=True, release="eager", descent="plan",
+              height_by="time", eta="speeds", fill=True)
+    fx, fy = ap.xy(ap.holds["WILLO"].position)
+    along, lateral = ap.runway_frame("08R", fx, fy)
+    for adopting in (True, False):
+        c = RulesController(ap, "08R", **kw)
+        if adopting:
+            c.adopting_until = 900.0
+        at = _fd_view(ap, "08R", along, lateral, 270.0, alt=8000.0)
+        view = lambda cs, alt, phase: SimpleNamespace(**{**vars(at), "cs": cs, "alt_ft": alt, "target_alt": alt,  # noqa: E731
+                                                         "phase": phase, "cleared": None})
+        views = [view("LOW", 7000.0, "holding"), view("HIGH", 9000.0, "holding"), view("MID", 8000.0, "vectoring")]
+        hold = dict(stage="inbound", hold_fix="WILLO", direct_sent=True)
+        c.plans = {"LOW": Plan("LOW", "A320", 100.0, c.south, holding=True, **hold),
+                   "HIGH": Plan("HIGH", "A320", 200.0, c.south, holding=True, **hold),
+                   "MID": Plan("MID", "A320", 50.0, c.south, **hold)}
+        c.last_plan_t = 0.0
+        c.decide(10.0, views)
+        low, high, mid = (c.plans[k] for k in ("LOW", "HIGH", "MID"))
+        assert mid.holding
+        if adopting:
+            assert low.key < mid.key < high.key and (low.stack_level, mid.stack_level, high.stack_level) == (7000, 8000, 9000)
+        else:
+            assert mid.key > high.key > low.key  # the back of the queue, whatever its height

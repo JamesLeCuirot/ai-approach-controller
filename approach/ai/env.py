@@ -415,6 +415,10 @@ class SpeedEnv(gym.Env if gym else object):
                 scenario = real_sessions.overlay(scenario, other, self.airport)
             except ValueError:  # the second window landed on the other runway (a day with a runway change, the
                 pass            # window past the hour the runway was told from): the first is flown as it is
+        if options.get("scenario") is not None:
+            # A scenario given ready-made, in place of the hour's own traffic (its wind and wake scheme stay the
+            # hour's): a session carried on from another after a change of runway (approach.ai.pupil.after_change)
+            scenario = options["scenario"]
         wind_hour = options.get("wind_hour") or datetime.fromtimestamp(start + self.window_s / 2, tz=timezone.utc).strftime("%Y-%m-%dT%H")
         wind = None
         if "wind_hour" not in options and "hour" not in options and self.rng.random() < self.other_wind_p:
@@ -519,15 +523,7 @@ class SpeedEnv(gym.Env if gym else object):
             r += self._shaping(obs)
             self.counts["decisions"] += 1
             terminated = self.session.done
-            info = {}
-            if terminated:
-                log = self.session.finish()
-                if getattr(self.session.world, "avoid_weather", False):
-                    self.counts["weather_deviations"] = self.session.world.deviations
-                info = {"scores": log.scores, "counts": dict(self.counts), "gaps": list(self.gaps),
-                        "scenario": log.meta["scenario"], "wind": self.wind_hour,
-                        **({"emergencies": [dict(e) for e in self.emergencies.values()]}
-                           if getattr(self, "emergencies", None) else {})}
+            info = self.results() if terminated else {}
         return obs, float(r), terminated, False, info
 
     def _act(self, action) -> float:
@@ -634,6 +630,17 @@ class SpeedEnv(gym.Env if gym else object):
                 else:
                     em["overtaken"] += e["cs"] not in em["on_final"]
                     em["passed_by"] += e["cs"] not in em["nearer"]  # (it had further to fly, and landed first)
+
+    def results(self) -> dict:
+        """The session's results as they stand: what step() gives at its end, or for a session stopped before its
+        end to be carried on in another (a change of runway)."""
+        log = self.session.finish()
+        if getattr(self.session.world, "avoid_weather", False):
+            self.counts["weather_deviations"] = self.session.world.deviations
+        return {"scores": log.scores, "counts": dict(self.counts), "gaps": list(self.gaps),
+                "scenario": log.meta["scenario"], "wind": self.wind_hour,
+                **({"emergencies": [dict(e) for e in self.emergencies.values()]}
+                   if getattr(self, "emergencies", None) else {})}
 
     def _gap_at_landing(self, cs: str, views: dict) -> float:
         """When an aircraft lands: how far the next one on final is from its target gap."""

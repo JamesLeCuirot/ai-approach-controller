@@ -1619,3 +1619,48 @@ def test_the_weathers_columns_say_where_a_cell_is_and_which_way_round():
     assert storms.enters_in([], 0.0, 0.0, 0.0, 240.0, 0.0, 0.0, 100.0) is None
     near = storms.nearest(cells, 0.0, 0.0, 100.0)
     assert near == pytest.approx((10.0, 0.0))
+
+
+def test_a_session_with_a_change_of_runway_is_carried_on_with_every_aircraft_where_it_is():
+    """change_due: at the change's time, once nobody is on the old runway's localiser or going around (or four minutes
+    on); after_change: the aircraft in the air handed over again where they are, the arrivals still to come at their
+    times from now, on the other runway; joined: the two parts' results as one session's."""
+    from approach.airports import egkk
+    from approach.scenarios import Arrival, Scenario
+
+    ap = egkk.load()
+    pilot = lambda loc=False, phase="vectoring": SimpleNamespace(loc=loc, phase=phase)  # noqa: E731
+    env = SimpleNamespace(session=SimpleNamespace(t=1400.0, world=SimpleNamespace(pilots={"A": pilot(), "B": pilot(loc=True)})))
+    turn = {"at_s": 1500.0}
+    assert not P.change_due(env, turn)  # not yet
+    env.session.t = 1500.0
+    assert not P.change_due(env, turn)  # one still on the localiser
+    env.session.world.pilots["B"] = pilot(phase="go_around")
+    assert not P.change_due(env, turn)  # going around
+    env.session.t = 1500.0 + P.CHANGE_SETTLE_S
+    assert P.change_due(env, turn)  # long enough
+    env.session.t, env.session.world.pilots["B"] = 1500.0, pilot()
+    assert P.change_due(env, turn)
+
+    wx, wy = ap.xy(ap.holds["WILLO"].position)
+    view = SimpleNamespace(cs="HOLD1", actype="A320", x=wx + 2.0, y=wy - 1.0, alt_ft=8040.0, trk=95.0, gs_kt=231.0, vs_fpm=-20.0)
+    later = [Arrival("GONE1", "A320", "TIMBA", release_s=900.0), Arrival("NEXT1", "B738", "TIMBA", release_s=1620.5, lat=51.0, lon=0.5),
+             Arrival("NEXT2", "A320", "WILLO", release_s=2400.0, lat=50.9, lon=-0.6)]
+    session = SimpleNamespace(t=1512.0, airport=ap, world=SimpleNamespace(views=lambda: [view]), pending=later, released=1,
+                              scenario=Scenario(name="real_x", title="Real traffic", runway="26L", duration_s=5000.0, weather="2026-01-01T10"))
+    then = P.after_change(SimpleNamespace(session=session), "08R")
+    assert then.runway == "08R" and then.weather == "2026-01-01T10" and then.duration_s == 5000.0 - 1512.0 + 1800.0
+    assert [a.callsign for a in then.arrivals] == ["HOLD1", "NEXT1", "NEXT2"]  # the one already handed over and landed: not
+    here = then.arrivals[0]
+    assert here.release_s == 0.0 and here.fix == "WILLO" and here.level_ft == 8000 and here.track == 95.0 and here.gs_kt == 231.0
+    assert ap.grid.to_xy(here.lat, here.lon) == pytest.approx((wx + 2.0, wy - 1.0), abs=0.01)
+    assert [a.release_s for a in then.arrivals[1:]] == [108.5, 888.0] and then.arrivals[1].lat == 51.0
+
+    before = {"scores": {"arrivals": 12, "minutes_per_arrival_all": 10.0}, "counts": {"landed": 6, "go_arounds": 1, "separation_losses": 0},
+              "gaps": [(3.1, 3.0)]}
+    after = {"scores": {"arrivals": 20, "minutes_per_arrival_all": 15.0, "mean_spacing_nm": 4.2}, "wind": "w",
+             "counts": {"landed": 20, "go_arounds": 2, "separation_losses": 1, "decisions": 9}, "gaps": [(4.0, 3.0), (2.4, 3.0)]}
+    one = P.joined(before, after, carried=6)  # six of the first part's twelve were in the air at the change
+    assert one["scores"]["arrivals"] == 26 and one["scores"]["mean_spacing_nm"] == 4.2 and one["wind"] == "w"
+    assert one["scores"]["minutes_per_arrival_all"] == round((12 * 10.0 + 20 * 15.0) / 26, 1)
+    assert one["counts"] == {"landed": 26, "go_arounds": 3, "separation_losses": 1, "decisions": 9} and len(one["gaps"]) == 3

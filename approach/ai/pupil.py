@@ -2781,7 +2781,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         no_climbs: bool = False, rate: list[dict] | None = None,
         emergency: list[dict] | None = None, trying_priority: bool = False,
         closed: list[dict] | None = None, storms: int | list | None = None,
-        crews_avoid: bool = False) -> tuple[list[dict], dict]:
+        crews_avoid: bool = False, change: dict | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2799,7 +2799,12 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     ("rate" among its entries) comes first. ``emergency``: aircraft that declare an emergency in every session
     ({"at_s", "pick"}, as SpeedEnv.reset has them; a session's own first); each row then says how the first was
     handled: its minutes from the call to landing, the least it could have taken, and how many aircraft that
-    were not yet on the final approach landed ahead of it."""
+    were not yet on the final approach landed ahead of it. ``change``: a change of runway in every session flown
+    ({"at_s"[, "told_s"]}; a session's own, "change" among its entries, comes first): the runway in use closes at
+    at_s for good, told CHANGE_TOLD_S before; when its last approaches are done (change_due) the session is
+    carried on on the other runway with every aircraft where it is (after_change), and the two parts are scored
+    as one session (joined). Each row then says when the change was, how many aircraft were in the air at it,
+    how many went around at the closed runway, and how long the airport went without a landing."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import FIRST_TEACHER
@@ -2814,35 +2819,92 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         if part is not None and not part[0] <= n < part[1]:
             continue
         t0 = time.time()
-        env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True,
+        turn = s.get("change") or change
+        shut = list(s.get("closed") or closed or [])
+        if turn:  # the runway in use closes at the change, for good
+            shut.append({"from_s": turn["at_s"], "to_s": turn["at_s"] + 1e6,
+                         "told_s": turn.get("told_s", turn["at_s"] - CHANGE_TOLD_S)})
+        hour = {"hour": s["hour"], "offset_s": s["offset_s"], "teacher": True}
+        env.reset(options={**hour, "pilot_seed": s["pilot_seed"],
                            **({"extra": s["extra"]} if "extra" in s else {}),
                            **({"rate": s.get("rate") or rate} if s.get("rate") or rate else {}),
                            **({"emergency": s.get("emergency") or emergency} if s.get("emergency") or emergency else {}),
-                           **({"closed": s.get("closed") or closed} if s.get("closed") or closed else {}),
+                           **({"closed": shut} if shut else {}),
                            **({"storms": s.get("storms") or storms} if s.get("storms") or storms else {}),
                            **({"crews_avoid": True} if crews_avoid else {})})
-        ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
-        tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
-                        turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
-                        catch_ft=trying_catch_ft,
-                        level_holds=trying_level_holds, second=trying_second, record=looks is not None,
-                        judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
-                        quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
-                        way_slowed=trying_way_slowed, final_levels=trying_final_levels,
-                        priority=trying_priority)
-                 if trying and model is not None else None)
-        done, broken = False, BrokenOff()
+
+        def aboard(k: int = 0):
+            ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
+            tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n + 7919 * k, gaps=trying_gaps, idle=trying_idle,
+                            turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
+                            catch_ft=trying_catch_ft,
+                            level_holds=trying_level_holds, second=trying_second, record=looks is not None,
+                            judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
+                            quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
+                            way_slowed=trying_way_slowed, final_levels=trying_final_levels,
+                            priority=trying_priority)
+                     if trying and model is not None else None)
+            return ctl, tries
+
+        ctl, tries = aboard()
+        done, broken, first = False, BrokenOff(), None
         while not done:
             if tries is not None:
                 tries.look()
             _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
             broken.step(env.session)
+            if turn and first is None and not done and change_due(env, turn):
+                # The change of runway: the session is carried on on the other runway, with every aircraft where
+                # it is and a controller that starts afresh.
+                landed = [e["t"] for e in env.session.log.events if e.get("kind") == "landed"]
+                other = next(r for r in ("26L", "08R") if r != ctl.geo["runway"])
+                first = {"info": env.results(), "ctl": ctl, "tries": tries, "runway": ctl.geo["runway"],
+                         "at_s": float(env.session.t), "carried": len(env.session.world.pilots),
+                         "last_landing_s": max(landed, default=None)}
+                at = env.session.t  # (storm cells go on from where they have drifted to)
+                cells = [{**c, "x": c["x"] + c.get("vx", 0.0) * at / 3600.0, "y": c["y"] + c.get("vy", 0.0) * at / 3600.0}
+                         for c in getattr(env, "storms", None) or []]
+                env.reset(options={**hour, "pilot_seed": s["pilot_seed"] + 1, "scenario": after_change(env, other),
+                                   **({"storms": cells} if cells else {}),
+                                   **({"crews_avoid": True} if crews_avoid else {})})
+                # (its planner takes the aircraft already in the stacks in the order of their heights)
+                getattr(env.controller, "rules", env.controller).adopting_until = ADOPT_S
+                ctl, tries = aboard(1)
+        turned = None
+        if first is not None:  # the two parts as one session
+            then = [e["t"] for e in env.session.log.events if e.get("kind") == "landed"]
+            quiet = (None if first["last_landing_s"] is None or not then
+                     else round((first["at_s"] - first["last_landing_s"] + min(then)) / 60.0, 1))
+            turned = {"runway": f"{first['runway']} then {ctl.geo['runway']}", "at_min": round(turn["at_s"] / 60.0, 1),
+                      "carried_on_min": round(first["at_s"] / 60.0, 1), "carried": first["carried"],
+                      "closed_go_arounds": first["info"]["counts"].get("closed_go_arounds", 0), "quiet_min": quiet}
+            info = joined(first["info"], info, first["carried"])
+            a = first["ctl"]
+            ctl.owner = {**a.owner, **ctl.owner}
+            ctl.spoken, ctl.blocked = ctl.spoken + a.spoken, ctl.blocked + a.blocked
+            ctl.disturbed, ctl.pupil_disturbed = ctl.disturbed + a.disturbed, ctl.pupil_disturbed + a.pupil_disturbed
+            ctl.drilled = list(a.drilled) + list(ctl.drilled)
+            if tries is not None and first["tries"] is not None:
+                for k, v in first["tries"].stats.items():
+                    tries.stats[k] = tries.stats.get(k, 0) + v
+            for k in a.samples:
+                k["sid"] = np.int64(n)
+            if looks is not None and first["tries"] is not None:
+                looks += _looks_of(first["tries"].record, a, n, len(samples))
+            samples += a.samples
         row = episode_row(info)
         urgent = (info.get("emergencies") or [None])[0]
-        rows.append({"session": s["id"], "runway": ctl.geo["runway"],
+        rows.append({"session": s["id"], "runway": turned["runway"] if turned else ctl.geo["runway"],
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "approaches_broken_off": broken.total(),
+                     **({"runway_change_min": turned["at_min"] if turned else "",
+                         "carried_on_min": turned["carried_on_min"] if turned else "",
+                         "in_the_air_at_the_change": turned["carried"] if turned else "",
+                         "went_around_at_the_closed_runway": turned["closed_go_arounds"] if turned else "",
+                         "minutes_with_no_landing": ("" if not turned or turned["quiet_min"] is None
+                                                     else turned["quiet_min"])}
+                        if change or any(x.get("change") for x in sessions) else {}),
                      **({"runway_closed_min": round(sum(c["to_s"] - c["from_s"] for c in env.closed) / 60.0, 1),
                          "closed_go_arounds": info["counts"].get("closed_go_arounds", 0)}
                         if closed or any(x.get("closed") for x in sessions) else {}),
@@ -2889,6 +2951,64 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
             if tries.shorter:
                 log("shorter finals tried:", tries.shorts)
     return rows, ({k: np.stack([s[k] for s in samples]) for k in samples[0]} if samples else {})
+
+
+CHANGE_TOLD_S = 600.0  # a change of runway is told to the controllers this long before, unless a session says
+ADOPT_S = 900.0  # a session carried on: for this long the planner queues aircraft joining a stack by their heights
+CHANGE_SETTLE_S = 240.0  # after the change the old runway's last approaches have this long to finish (landed, or
+# gone around and back under control) before the session is carried on on the other runway regardless
+
+
+def change_due(env, turn: dict) -> bool:
+    """Whether a session with a change of runway is to be carried on on the other runway now: the change's time
+    has come, and no aircraft is still on the old runway's localiser or going around from it (or CHANGE_SETTLE_S
+    have passed)."""
+    t = env.session.t
+    if t < turn["at_s"]:
+        return False
+    return t >= turn["at_s"] + CHANGE_SETTLE_S or not any(
+        p.loc or p.phase == "go_around" for p in env.session.world.pilots.values())
+
+
+def after_change(env, runway: str):
+    """The scenario that carries a session on on another runway: every aircraft in the air handed over again at
+    once where it is, on the track, at the level and at the speed it has (nothing it had been told carries over:
+    the controllers start with it afresh, as on any handover), and the arrivals not yet handed over at their
+    times from now."""
+    from approach.scenarios import Arrival, Scenario
+
+    s = env.session
+    ap = s.airport
+    out = []
+    for v in s.world.views():
+        at = ap.grid.to_latlon(v.x, v.y)
+        fix = min(FIXES, key=lambda f: math.hypot(*(a - b for a, b in zip(ap.xy(ap.holds[f].position), (v.x, v.y)))))
+        out.append(Arrival(callsign=v.cs, actype=v.actype, fix=fix, release_s=0.0,
+                           level_ft=int(round(v.alt_ft / 100.0) * 100), speed_kt=0, lat=at.lat, lon=at.lon,
+                           track=v.trk, gs_kt=v.gs_kt, vrate_fpm=v.vs_fpm))
+    out += [dataclasses.replace(a, release_s=round(a.release_s - s.t, 1)) for a in s.pending[s.released:]]
+    return Scenario(name=f"{s.scenario.name}_then_{runway}", title=f"{s.scenario.title}, then runway {runway}",
+                    runway=runway, arrivals=out, duration_s=max(s.scenario.duration_s - s.t, 0.0) + 1800.0,
+                    weather=s.scenario.weather,
+                    notes=f"Carried on from {s.scenario.name} at {s.t / 60.0:.0f} min after a change of runway.")
+
+
+def joined(before: dict, after: dict, carried: int) -> dict:
+    """The results of a session flown in two parts (a change of runway) as one session's: counts and landing gaps
+    added up; the arrivals those of both parts, the ``carried`` aircraft that were in the air at the change
+    counted once; minutes per arrival over them all (an aircraft's minutes in the first part and in the second
+    both count). The other scores are the second part's."""
+    a, b = before["scores"], after["scores"]
+    n_a, n_b = int(a.get("arrivals") or 0), int(b.get("arrivals") or 0)
+    n = max(n_a + n_b - carried, 1)
+    minutes = float(a.get("minutes_per_arrival_all") or 0.0) * n_a + float(b.get("minutes_per_arrival_all") or 0.0) * n_b
+    counts = dict(after["counts"])
+    for k, v in before["counts"].items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            counts[k] = counts.get(k, 0) + v
+    return {**after, "counts": counts, "gaps": list(before.get("gaps", [])) + list(after.get("gaps", [])),
+            "scores": {**b, "arrivals": n_a + n_b - carried, "minutes_per_arrival_all": round(minutes / n, 1)},
+            **({"emergencies": before["emergencies"]} if before.get("emergencies") else {})}
 
 
 def _looks_of(record: list[dict], ctl: "Flight", session: int, offset: int) -> list[dict]:
@@ -3438,6 +3558,10 @@ def main() -> None:
                    help="this share of the sessions flown has a spell of a lower landing rate (with_surprises)")
     a.add_argument("--closures", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions flown has the runway closed for some minutes (with_surprises)")
+    a.add_argument("--change", type=float, default=None, metavar="AT_MIN",
+                   help="a change of runway AT_MIN minutes into every session flown: the runway in use closes for "
+                        "good, told ten minutes before, and the session is carried on on the other runway with "
+                        "every aircraft where it is")
     a.add_argument("--crews-avoid", action="store_true",
                    help="with --storms: the simulated crews turn away from a storm cell by themselves, as real ones "
                         "do, and turn back onto their way once it is clear; each time one does is counted")
@@ -3573,7 +3697,8 @@ def main() -> None:
                             trying_priority=args.priority,
                             closed=[{"from_s": a * 60.0, "to_s": b * 60.0, "told_s": a * 60.0 - args.closed_told * 60.0}
                                     for a, b in args.closed or []],
-                            storms=args.storms, crews_avoid=args.crews_avoid)
+                            storms=args.storms, crews_avoid=args.crews_avoid,
+                            change={"at_s": args.change * 60.0} if args.change is not None else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:

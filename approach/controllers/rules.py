@@ -609,6 +609,7 @@ class RulesController(Controller):
         # Off, the planner knows nothing of the weather (every result before 6 December 2026).
         self.weather = weather
         self.storms: list[dict] = []
+        self.adopting_until = -1e9  # until then, aircraft joining a stack are queued by height (see decide)
         self.closed: list[dict] = []
         self.sequence = sequence
         self.height_by = height_by
@@ -1825,7 +1826,22 @@ class RulesController(Controller):
                     self._say(p, "hold", p.hold_fix)
                     p.holding = True
                     self.notes.append(f"{p.cs} holding at {p.hold_fix}")
-                    if not p.below_stack:  # first come, first served: the back of this stack's queue
+                    if not p.below_stack and t < self.adopting_until:
+                        # A session carried on from another (a change of runway): the aircraft are in the stacks
+                        # already, at the heights they have, and are taken into each stack's queue in the order
+                        # of those heights, the lowest first: above every holder below it, below every holder
+                        # above it. Queued as they happened to reach the fix, the first in a queue sat above the
+                        # rest, could not leave before them, and they could not leave before it (practice
+                        # session 17 with a change of runway: 8 of 30 landed).
+                        holders = [q for q in self._stack(p.hold_fix, views) if q.holding and q is not p]
+                        below = [q.key for q in holders if views[q.cs].alt_ft < v.alt_ft - 300.0]
+                        above = [q.key for q in holders if views[q.cs].alt_ft >= v.alt_ft - 300.0]
+                        if holders:
+                            lo = max(below) if below else min(above) - 2.0
+                            p.key = (lo + (min(above) if above else lo + 2.0)) / 2.0
+                            self.last_plan_t = -1e9
+                        self._stack_levels(views)
+                    elif not p.below_stack:  # first come, first served: the back of this stack's queue
                         keys = [q.key for q in self._stack(p.hold_fix, views) if q.holding and q is not p]
                         if keys and p.key <= max(keys):
                             p.key = max(keys) + 1.0
