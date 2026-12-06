@@ -61,6 +61,7 @@ _BS_READY = False
 TURN_RATE_REF_DEG_S = 2.0  # BlueSky airliner turn rate at the reference speed below
 TURN_RATE_REF_TAS_KT = 247.0
 RUNWAY_OCCUPANCY_S = 50.0
+CLOSED_GO_AROUND_NM = 2.0  # an aircraft this near the runway while it is closed (World.closed) goes around
 # The longest a turn in a hold takes before the pilot carries on regardless: half a turn at the lowest measured bank
 # (15 degrees) and holding speed high up takes about 3 minutes; the turn back towards the inbound leg is a quarter turn.
 HOLD_TURN_MAX_S = {"turn_out": 240.0, "turn_in": 150.0}
@@ -529,6 +530,7 @@ class World:
         self.descents = descents
         self.slowing = slowing
         self.pressed = pressed
+        self.closed: list[dict] = []  # spells with the runway closed (runway_closed); none unless a session sets them
         self.cap_rng = random.Random(seed * 15485863 + 7)  # its own, so the other draws stay as they were
         self.bs = _bluesky(sim_dt or SIM_DT_S)
         from bluesky import stack
@@ -677,6 +679,13 @@ class World:
                 emergency=p.emergency_t is not None,
             ))
         return out
+
+    def runway_closed(self, t: float | None = None) -> bool:
+        """Whether the runway is closed at ``t`` (now, if not given): inside one of the session's closures
+        (``closed``: each {"from_s", "to_s"[, "told_s"]}; an inspection, something on the runway). No aircraft lands
+        while it is: one that comes within CLOSED_GO_AROUND_NM goes around."""
+        t = self.t if t is None else t
+        return any(c["from_s"] <= t < c["to_s"] for c in self.closed)
 
     def declare_emergency(self, cs: str) -> dict | None:
         """The aircraft declares an emergency (squawks 7700) now: it flies as before, and from here on every view
@@ -961,6 +970,8 @@ class World:
                                "text": f"{p.cs} {'stable' if stable else 'unstable'} at 1,000 ft ({v.cas_kt:.0f} kt)"})
                 if not stable:
                     return events + self._start_go_around(p, v, "unstable at 1,000 ft")
+            if v.along < CLOSED_GO_AROUND_NM and self.runway_closed():
+                return events + self._start_go_around(p, v, "runway closed")
             if v.along < 0.6 and self.t - self.last_landing_t < RUNWAY_OCCUPANCY_S:
                 return events + self._start_go_around(p, v, "runway still occupied")
             if p.gs and v.along <= 0.0 and v.alt_ft <= rwy.elevation_ft + 150:

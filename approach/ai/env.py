@@ -71,6 +71,7 @@ PLANNER_1B = {"fixed_paths": True, "speeds": "none", "wind_aware": True, "stretc
               "base_turns": "ai"}
 TARGET_BUFFER_NM = 0.5  # the gap aimed for: the minimum plus this
 RATE_TOLD_S = 600.0  # a lower landing rate is told to the controllers this long before it begins, unless a session says
+CLOSED_TOLD_S = 300.0  # and a closed runway this long before (an inspection asked for; a session may say 0: at once)
 EMERGENCY_MIN_NM = 12.0  # an emergency is declared by an aircraft at least this far from the runway, not yet on the final
 EMERGENCY_FINAL_NM = 8.0  # the least time it could take: straight to a final this long,
 EMERGENCY_KT, EMERGENCY_FINAL_KT = 220.0, 150.0  # at these speeds over the ground to the final and down it
@@ -437,6 +438,10 @@ class SpeedEnv(gym.Env if gym else object):
                                        slowing=self.slowing, speed_check=self.speed_check,
                                        level_margin_ft=self.level_margin_ft, pressed=self.pressed,
                                        stack_seen=self.stack_seen)
+        # closed: spells with the runway closed, each {"from_s", "to_s"[, "told_s"]} (World.runway_closed): the
+        # controllers are told at told_s (CLOSED_TOLD_S before it begins, if not given)
+        self.closed = [{**c, "told_s": c.get("told_s", c["from_s"] - CLOSED_TOLD_S)} for c in options.get("closed") or []]
+        self.session.world.closed = self.closed
         self.in_conflict: set[tuple[str, str]] = set()
         self.wake_flagged: set[tuple[str, str]] = set()
         self.gaps: list[tuple[float, float]] = []  # (gap, target) at each landing with a follower on final
@@ -545,6 +550,8 @@ class SpeedEnv(gym.Env if gym else object):
                     r += w["landing"] + self._gap_at_landing(e["cs"], before)
                 elif e["kind"] == "go_around":
                     self.counts["go_arounds"] += 1
+                    if e.get("reason") == "runway closed":
+                        self.counts["closed_go_arounds"] = self.counts.get("closed_go_arounds", 0) + 1
                     r -= w["go_around"]
             r -= w["per_aircraft_minute"] * len(s.world.pilots) / 60.0
             if s.t % 2 == 0:

@@ -476,3 +476,33 @@ def test_an_aircraft_that_declares_an_emergency_says_so_in_every_view(airport):
     world.step(5)
     assert world.views()[0].emergency and world.pilots["TEST1"].emergency_t is not None
     assert world.declare_emergency("TEST1") is None and world.declare_emergency("NOBODY") is None
+
+
+def test_an_aircraft_reaching_a_closed_runway_goes_around(airport):
+    """The same scripted approach as test_cancelled_approach_clearance_is_not_flown: with the runway closed for the
+    minutes it would land in, the aircraft goes around two miles out ("runway closed"); with the runway open, or
+    closed only before it gets there, it lands or flies on as it did."""
+    from approach.sim.world import World
+
+    def fly(closed):
+        world = World(airport, "26L", seed=5)
+        world.closed = closed
+        spawn_at_willo(world, airport, cs="EZY12AB")
+        script = {5: [("heading", 75.0), ("altitude", 4000)], 300: [("altitude", 3000), ("speed", 180)],
+                  420: [("heading", 315.0)], 520: [("heading", 287.0), ("cleared_ils", "26L")]}
+        events = []
+        for t in range(1500):
+            for kind, value in script.get(t, []):
+                world.instruct(Instruction("EZY12AB", kind, value))
+            events += world.step(1)
+            if any(e["kind"] in ("landed", "go_around") for e in events):
+                break
+        return [(e["kind"], e.get("reason")) for e in events if e["kind"] in ("landed", "go_around")], world
+
+    done, world = fly([])
+    assert done == [("landed", None)] and not world.runway_closed()
+    landed_at = world.t
+    done, world = fly([{"from_s": landed_at - 120.0, "to_s": landed_at + 600.0}])
+    assert done == [("go_around", "runway closed")] and world.runway_closed()
+    done, _ = fly([{"from_s": 0.0, "to_s": landed_at - 300.0}])  # open again well before it gets there
+    assert done == [("landed", None)]
