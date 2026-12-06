@@ -315,6 +315,104 @@ def test_with_the_margin_two_aircraft_bound_for_one_fix_are_separated_by_height_
     assert SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=0).review(join, abeam(8000))[0]
 
 
+def test_by_a_stack_a_level_is_judged_on_where_an_aircraft_could_be_and_how_fast_it_is_seen_coming_down(airport, monkeypatch):
+    """stack_seen (with the margin). Two arrivals going direct to TIMBA from opposite sides, each 14 NM from it: by
+    their tracks they are still over ten miles apart two minutes on, so with the margin alone the upper one may be
+    given the level of the lower. Each could be within ten miles of the fix inside a minute, so with stack_seen
+    they are at one stack from then, and it may not. And where the lower one is coming down slowly to 1,000 ft
+    below the level the upper one is given, the model has it clear in time and the rate seen does not: blocked
+    until the lower one, at the rate it is seen coming down, will be clear."""
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World, profiles_at
+
+    monkeypatch.delenv("APPROACH_STACK_SEEN", raising=False)
+    tx, ty = airport.xy(airport.holds["TIMBA"].position)
+
+    def pair(low_from, low_to, steps, slow=False):
+        world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+        for cs, dx, hdg, alt in (("LOW", -14.5, 90.0, low_from), ("HIGH", 14.5, 270.0, 10000)):
+            ll = airport.grid.to_latlon(tx + dx, ty)
+            world.spawn(cs, "A320", ll.lat, ll.lon, hdg, alt, 220)
+        world.step(5)
+        if slow:  # a crew among the slowest down
+            crew = world.pilots["LOW"]
+            crew.descent_u = 0.03
+            crew.descent_profile, crew.expedite_profile = profiles_at(airport.icao, 0.03)
+        for cs in ("LOW", "HIGH"):
+            world.instruct(Instruction(cs, "direct", "TIMBA"))
+        if low_to != low_from:
+            world.instruct(Instruction("LOW", "altitude", low_to))
+        world.step(steps)
+        return world.views()
+
+    margin = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300)
+    seen = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300, stack_seen=True)
+    assert not margin.stack_seen and seen.stack_seen
+    assert not SafetyCheck(airport, "26L", lookahead="model", stack_seen=True).stack_seen  # only with the margin
+    monkeypatch.setenv("APPROACH_STACK_SEEN", "1")
+    assert SafetyCheck(airport, "26L", lookahead="model", level_margin_ft=300).stack_seen
+    monkeypatch.delenv("APPROACH_STACK_SEEN")
+
+    # The lower one level at 9,000 ft; the upper one, level at 10,000 ft, given 9,000 ft.
+    views = pair(9000, 9000, 10)
+    assert {v.cs: v.fix for v in views} == {"LOW": "TIMBA", "HIGH": "TIMBA"}
+    down = Instruction("HIGH", "altitude", 9000)
+    assert margin.review(down, views)[0]
+    ok, why = seen.review(down, views)
+    assert not ok and "LOW" in why
+    assert seen.review(Instruction("HIGH", "altitude", 10000 - 0), views)[0]  # the level it has: nothing changes
+
+    # The lower one coming down from 9,500 ft to 8,000 ft with a slow crew, some 1,300 ft still to go.
+    views = pair(9500, 8000, 25, slow=True)
+    low = next(v for v in views if v.cs == "LOW")
+    assert 9000 < low.alt_ft < 9450 and -800 < low.vs_fpm < -300
+    assert margin.review(down, views)[0]  # the model has it down in time
+    ok, why = seen.review(down, views)
+    assert not ok and "LOW" in why
+    # Later, nearly down: at the rate seen it is clear before the upper one can be at 9,000 ft.
+    views = pair(9500, 8000, 150, slow=True)
+    low = next(v for v in views if v.cs == "LOW")
+    assert low.alt_ft < 8400
+    assert seen.review(down, views)[0]
+
+
+def test_an_aircraft_just_taken_out_of_a_hold_still_counts_as_at_that_stack(airport):
+    """stack_seen. Two aircraft holding at TIMBA at 5,000 ft and 7,000 ft are each given a heading, away from each
+    other, and the upper one 6,000 ft. Neither is holding now, and by their tracks they part: with the margin alone
+    the lower one may be climbed to 6,000 ft. With stack_seen both are said to have left that stack within the last
+    two minutes and still count as at it: it may not. Two minutes on they are judged by their tracks again."""
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import STACK_LEFT_S, World
+
+    hold = airport.holds["TIMBA"]
+    inbound = airport.magnetic_to_true(hold.inbound_course_mag)
+    world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+    for cs, alt in (("LOW", 5000), ("HIGH", 7000)):
+        world.spawn(cs, "A320", hold.position.lat, hold.position.lon, inbound, alt, 220)
+        world.instruct(Instruction(cs, "hold", "TIMBA"))
+    world.step(40)
+    assert {v.cs: (v.phase, v.fix, v.left) for v in world.views()} == {"LOW": ("holding", "TIMBA", None),
+                                                                       "HIGH": ("holding", "TIMBA", None)}
+    here = {v.cs: v.hdg for v in world.views()}
+    world.instruct(Instruction("LOW", "heading", (here["LOW"] + 90.0) % 360.0))
+    world.instruct(Instruction("HIGH", "heading", (here["HIGH"] - 90.0) % 360.0))
+    world.instruct(Instruction("HIGH", "altitude", 6000))
+    world.step(15)
+    views = world.views()
+    assert {v.cs: (v.phase, v.fix, v.left) for v in views} == {"LOW": ("vectoring", None, "TIMBA"),
+                                                               "HIGH": ("vectoring", None, "TIMBA")}
+    climb = Instruction("LOW", "altitude", 6000)
+    margin = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300)
+    seen = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300, stack_seen=True)
+    assert margin.review(climb, views)[0]  # on headings that part, by their tracks
+    ok, why = seen.review(climb, views)
+    assert not ok and "HIGH" in why
+    world.step(int(STACK_LEFT_S))
+    views = world.views()
+    assert all(v.left is None for v in views)
+    assert seen.review(climb, views)[0]  # two minutes on, miles apart: by their tracks again
+
+
 def test_stage2_world_as_planned_adds_no_instructions_and_choices_take_effect():
     import torch as th
 

@@ -1324,3 +1324,18 @@ def test_an_aircraft_making_room_stays_on_its_heading_until_the_one_brought_stra
     assert not flight._waits(me, other(False), [1, 0, 3, 5])
     flight.session.world.t = 400.0
     assert not flight._waits(me, other(False), [1, 20, 3, 5])  # the time is up
+
+
+def test_an_aircraft_on_the_localiser_can_be_left_at_its_level():
+    """As it stands a level above the one an aircraft has is among the changes tried for it wherever it is. With
+    final_levels off it is not tried for an aircraft on the localiser: a climb there is a go-around by another
+    name. Off the localiser nothing changes."""
+    tries, _ = _trying({"AAA1": [6, 10, 2, 2], "BBB2": [1, 20, 2, 6]}, {}, None)
+    on_final = lambda loc: SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=2400.0, loc=loc)])  # noqa: E731
+    tries.env.session.world = on_final(True)
+    assert ("AAA1", 2, 3) in tries.alternatives("AAA1", going_around=True)  # as it stands: 4,000 ft where it has 3,000
+    tries.final_levels = False
+    assert [c for c in tries.alternatives("AAA1", going_around=True) if c[1] == 2] == []
+    assert [c for c in tries.alternatives("AAA1", going_around=True) if c[1] == 3]  # its speed may still be changed
+    tries.env.session.world = on_final(False)
+    assert ("AAA1", 2, 3) in tries.alternatives("AAA1", going_around=True)  # not yet on the localiser: as ever

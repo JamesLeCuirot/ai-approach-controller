@@ -57,15 +57,15 @@ class LiveSession:
                  wind=None, use_safety: bool = True, frames: bool = True, pilots: str = "bluesky",
                  lookahead: str = "old", go_arounds: str = "published", descents: str = "by_height",
                  slowing: str = "drawn", speed_check: bool = False, level_margin_ft: float | None = None,
-                 pressed: str = "drawn"):
+                 pressed: str = "drawn", stack_seen: bool | None = None):
         self.airport = airport
         self.scenario = scenario
         self.controller = controller
         self.log = log
         self.world = World(airport, scenario.runway, seed=seed, wind=wind, pilots=pilots, go_arounds=go_arounds,
                            descents=descents, slowing=slowing, pressed=pressed)
-        self.safety = (SafetyCheck(airport, scenario.runway, lookahead, descents, speed_check, level_margin_ft)
-                       if use_safety else None)
+        self.safety = (SafetyCheck(airport, scenario.runway, lookahead, descents, speed_check, level_margin_ft,
+                                   stack_seen) if use_safety else None)
         self.pending = sorted(scenario.arrivals, key=lambda a: a.release_s)
         self.released = 0
         self.t = 0

@@ -122,6 +122,7 @@ SLOWING = ("drawn", "needed")
 # A drawn rate that goes with the square of the airspeed gives a crew slowed to 190 kt about 750 ft/min however short
 # of distance it is: it cannot slow down and get down at once, which a short way onto the final approach asks for.
 PRESSED = ("drawn", "needed")
+STACK_LEFT_S = 120.0  # an aircraft taken out of a hold is said to have left that stack (AircraftView.left) for this long
 PRESSED_BOUNDS = (700.0, 3000.0)  # ft/min
 PRESSED_UNDER_FT = 200.0  # "needed": it aims to meet the line this much under the glide path, to take the path from below
 PRESSED_BY_NM = 5.0  # only where its track meets the line this far out or further,
@@ -425,6 +426,7 @@ class AircraftView:
     gs: bool
     expedite: bool = False  # told to expedite its descent, until it reaches its cleared level
     fix: str | None = None  # the fix it is holding at, has been told to hold at, or is going direct to
+    left: str | None = None  # the fix whose hold it was taken out of within the last STACK_LEFT_S
 
 
 @dataclass
@@ -441,6 +443,8 @@ class Pilot:
     gs: bool = False
     direct_fix: str | None = None
     hold_fix: str | None = None
+    left_fix: str | None = None  # the fix whose hold it was last taken out of, and when
+    left_t: float = -1e9
     hold_state: str = ""  # to_fix, turn_out, outbound, turn_in, inbound
     hold_t: float = 0.0
     pending: list[tuple[float, Instruction]] = field(default_factory=list)
@@ -666,6 +670,7 @@ class World:
                 cleared=p.cleared, along=along, lateral=lateral, released_t=p.released_t,
                 target_hdg=p.target_hdg, target_alt=p.target_alt, target_spd=p.target_spd, loc=p.loc, gs=p.gs,
                 expedite=p.expedite_told, fix=p.hold_fix or p.direct_fix,
+                left=p.left_fix if self.t - p.left_t < STACK_LEFT_S else None,
             ))
         return out
 
@@ -692,6 +697,8 @@ class World:
         cs = p.cs
         if instr.kind == "heading":
             p.direct_fix = None
+            if p.hold_fix and p.hold_state != "to_fix":
+                p.left_fix, p.left_t = p.hold_fix, self.t
             p.hold_fix = None  # a heading takes it out of the hold
             if not p.loc:
                 self._hdg(cs, float(instr.value), force=True)
@@ -701,6 +708,8 @@ class World:
         elif instr.kind == "speed":
             self._speed(p, float(instr.value))
         elif instr.kind == "direct":
+            if p.hold_fix and p.hold_state != "to_fix" and p.hold_fix != str(instr.value):
+                p.left_fix, p.left_t = p.hold_fix, self.t
             p.direct_fix = str(instr.value)
             p.hold_fix = None
         elif instr.kind == "hold" and str(instr.value) in self.airport.holds:

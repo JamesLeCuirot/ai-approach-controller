@@ -2507,6 +2507,140 @@ At about 14:15 UTC on 5 December the machine this work runs on was replaced by a
 - *Lost: the downloads.* The raw ADS-B days, the recorded feeds of the live hours and the fetched winds. The arrivals drawn from them, each live hour's sessions and results, and every score are in the repository; the winds are fetched again by `scripts/setup_machine.sh`. The three live hours recorded from adsb.fi cannot be recorded again.
 - *Kept:* everything on the main branch, to the thirteenth live hour.
 
+### The options and the margin built again, in the open (5 December, afternoon)
+
+The user was asked how to go on after the machine was replaced, and chose to have the lost work built again and to have work in progress kept on branches of the public repository named `wip/...`, results included, as it is made. The main branch still takes only finished, measured work.
+
+Built again and pushed the same afternoon: the way straight in from the near side with its slow-crew copy, the look for a shorter final, the margin in the safety check, and the two tools the traces are made with (`scripts/keep_flight.py` flies a flight again keeping every aircraft's place and every instruction; `scripts/trace_loss.py` reads a loss of separation out of what it kept). Hard hour 8 was flown on the new machine as a check and matched the record row for row.
+
+**The live hours flown again from their sessions.** Nine of the thirteen live hours kept no file of the arrivals as they were judged at handover, and the recorded feeds went with the machine. Each hour's session is in the repository, so the handovers are rebuilt from it: each aircraft as it first appears. On the two hours of 5 December, which have both, the rebuilt handovers are the same aircraft within 0.4 NM, 50 ft, 1 kt and 1°. Only the real rate of descent at handover is missing from a rebuilt one.
+
+**A go-around from the look for time, and a rule.** In the hour of 19 November flown again with the three options, an aircraft on its way straight in, 23 NM out, was kept at 250 kt for three minutes by the look for time. It was turned onto final 13 NM out at 240 kt and went around. The look for time now leaves alone an aircraft that would be within 18 NM of the runway when its three minutes end.
+
+| Thirteen live hours, 210 aircraft the real controllers also landed | Landed | Losses of separation | Go-arounds | Minutes per arrival | 08R | 26L |
+| --- | --- | --- | --- | --- | --- | --- |
+| The real controllers | | | | 15.48 | 15.41 | 15.53 |
+| The network as it stands | 212 of 213 | 0 | 2 | 16.48 | 16.86 | 16.16 |
+| With the three options | 213 | 1 | 0 | 15.97 | 16.13 | 15.84 |
+
+The three options were quicker than the network as it stands in all thirteen hours, by 0.01 to 0.89 minutes. Their one loss of separation was not made by an option (below).
+
+### The margin alone on the hard hours (5 December)
+
+The twelve hard hours were flown with the 300 ft margin and nothing else changed, on both sets of draws.
+
+| Twenty-four hard hours, 804 arrivals | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| The network as it stands | 804 | 4 | 4 | 24 | 20.15 |
+| With the margin as it first was | 803 | 3 | 7 | 20 | 20.44 |
+
+One loss fewer is within chance, and there were three more go-arounds, an aircraft not landed and 0.3 minutes more. The margin alone stayed off. It did remove the loss it was built for (two holders stepped down together in hour 1). Its own three losses were flown again and traced.
+
+- *Two were a catch-up from above, minutes after the instruction.* An arrival handed over at FL126 was cleared at once to 4,000 ft with an expedite, 22 NM from an aircraft leaving TIMBA at 9,700 ft and coming down at 700 ft/min. Two hundred seconds later it came down onto it at 1,800 ft/min as their tracks crossed: 2.3 NM and 895 ft. The second was the same, 176 seconds after its clearance (2.8 NM, 892 ft). The safety check looks 120 seconds ahead when an instruction is given, so a margin at that moment cannot see these.
+- *One was a hole in the margin.* A holder at 7,000 ft was given a heading and 6,000 ft, and ten seconds later the aircraft above it was given FL70. The lower one was no longer holding, so the two were judged by their tracks, six miles apart. They were inside three miles 80 seconds on, by when the upper one was level and the margin no longer applied: 2.9 NM, 869 ft.
+
+### A catch-up from above counted as trouble in trying's copies (5 December)
+
+Trying flies its copies five minutes on, where the safety check looks two minutes ahead, so it can see such a meeting. But the pair end a hundred feet inside the minimum with one set of crews and a hundred feet outside it with another, so a copy does not always show it as trouble. An option (`--catch-up FT`, off) makes the near miss count: in a copy, two aircraft within three miles and less than 1,000 ft plus the margin apart, the upper one coming down at least 100 ft/min faster than the lower one and cleared down through its level, count as a loss of separation. Trying then looks for a change that removes it, as it does for any loss.
+
+Hard hour 3, where the margin alone had its catch-up loss, flown with the margin and `--catch-up 300`: 36 of 36 landed, no loss of separation, no go-around, no gap inside the minimum, 20.2 minutes per arrival (the margin alone: one loss and 19.5; as it stands: none and 21.1).
+
+### Rules for the stacks in the safety check (5 December, evening)
+
+Each further loss of separation was flown again and traced before anything was changed. All of them were at or near a stack, and each showed a place where the safety check trusted a predicted track.
+
+| Flight | The two aircraft | What the check did not see | Nearest |
+| --- | --- | --- | --- |
+| Hard hour 10, the margin alone | A holder given a heading and 6,000 ft, and the aircraft above it given FL70 | Once released, the lower one was no longer "holding", and the pair were judged by their tracks | 2.9 NM, 869 ft |
+| Hard hour 3, the margin's second form with catch-up | An arrival 13 NM from TIMBA given FL100, and a holder there coming down through FL100 | The arrival was not yet in the stack, and by the predicted tracks they passed more than three miles apart | 2.8 NM, 396 ft |
+| Live hour of 1 December, 06:28, the three options | Two arrivals bound for TIMBA, ten miles apart, both given FL80 by trying | Neither was holding yet, so both were flown straight on; one then turned into the hold | 2.6 NM, 0 ft |
+
+The margin was reworked three times on the way, and the rules it ends with are these. All of them are part of the one option (`--level-margin FT`; the environment variable `APPROACH_LEVEL_MARGIN_FT` where the option is not given), and none applies with it off.
+
+1. *Height only, by a stack.* Distance over the ground is not counted between an aircraft and another in its own stack, between two aircraft either of which is holding while they are within 10 NM of each other, or between two aircraft bound for the same fix within 10 NM of each other. Such pairs are kept apart by height alone, as a controller keeps a stack.
+2. *No level that brings an aircraft closer than it would be.* A level or an expedite is kept back where, at any moment of the look-ahead, it leaves the aircraft within the lateral minimum of another, less than 1,000 ft from it (1,000 ft plus the margin while the other is changing height), and more than 50 ft closer than it would be without the instruction. It holds where the usual test lets an instruction through because a loss already predicted comes no sooner.
+3. *A route to a fix is checked.* An instruction to fly direct to a fix or to hold at it is checked as a heading towards the fix would be, against the aircraft already at or bound for that fix.
+
+The live hour of 1 December flown again with the three options and all of this: 14 of 14 landed, no loss of separation, no go-around, 16.4 minutes per arrival (the options alone 16.5 with the loss; as it stands 17.0).
+
+### An arrival that was told no level (5 December, night)
+
+Hard hour 3 flown with the three options and every safeguard had one loss of separation. An arrival was handed over at 12,200 ft and sent to TIMBA, where the stack was full up to FL120. The stack rules kept back every descent the network asked for it, some twenty times, so it had been told no level at all. It flew on at 12,200 ft into the holder at 12,000 ft: 2.9 NM and 200 ft.
+
+The safety check only keeps instructions back. It does not give one. Trying could have, but its level changes start from the level an aircraft has been told, and this one had none. With the catch-up option on, trying now also tries the thousand below and the thousand above for an aircraft that has been told no level and that a copy shows in a loss. The hour flown again with that: 36 of 36 landed, no loss of separation, one go-around, 21.4 minutes per arrival (22.9 with the loss). Every flight in the next section was then flown again from the start on that one version.
+
+### The safeguards, and the three options with them, measured (6 December)
+
+"The safeguards" are the margin with its stack rules (`--level-margin 300`) and the catch-up in trying's copies with the level for an aircraft told none (`--catch-up 300`). Flown alone, and with the three options (`--way-in --quicker --shorter`), on the twelve hard hours with both sets of draws and on the thirteen live hours. Records: `runs/pupil/all/` and `runs/shadow/flown_again/`.
+
+| Twenty-four hard hours, 804 arrivals | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival | Instructions kept back |
+| --- | --- | --- | --- | --- | --- | --- |
+| The network as it stands | 804 | 4 | 4 | 24 | 20.15 | 1,104 |
+| With the safeguards | 801 | 1 | 7 | 19 | 20.59 | 3,325 |
+| With the three options and the safeguards | 803 | 3 | 9 | 18 | 20.60 | 3,834 |
+
+| Thirteen live hours, 210 aircraft | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival | 08R | 26L |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The real controllers | | | | | 15.48 | 15.41 | 15.53 |
+| The network as it stands | 212 of 213 | 0 | 2 | 0 | 16.48 | 16.86 | 16.16 |
+| With the safeguards | 213 | 0 | 0 | 0 | 16.45 | 16.94 | 16.05 |
+| With the three options | 213 | 1 | 0 | 0 | 15.97 | 16.13 | 15.84 |
+| With the three options and the safeguards | 213 | 0 | 0 | 0 | 16.02 | 16.18 | 15.89 |
+
+**On the live hours both meet the rule for a change** (no more losses of separation and no worse elsewhere). The safeguards cost nothing there and the two go-arounds are gone; the options with the safeguards are quicker than the network as it stands in twelve hours of thirteen and keep nearly all of what the options gain.
+
+**On the hard hours neither does.** The safeguards have three losses of separation fewer and three go-arounds more, are 0.44 minutes per arrival slower (slower in 13 hours, quicker in 9), and left three aircraft of the heaviest hour unlanded at its end. They keep back three times the instructions, and in the heaviest hours that holds aircraft up. With the options as well the losses of separation are back to three, with nine go-arounds. Everything stays off, and the trade is the user's to weigh: the hard hours are harder than any real hour recorded.
+
+Three of the flights were flown again and traced.
+
+- *Hard hour 9, the options and the safeguards: one loss of separation and four go-arounds, where the network as it stands, and the safeguards alone, flew the hour with none in 16.4 minutes.* The options changed one thing in it (a shorter final at t = 750 s), and the hour then went another way. An arrival handed over at FL143, 39 NM out, was pointed at the final approach by the network itself and told 180 kt ten seconds later; it met the localiser 2,900 ft above the glide path and went around. Trying saw that go-around coming only when it was too late, and told the aircraft to climb to 4,000 ft under four miles from the runway: a change that scored well because the go-around was coming anyway. After a second go-around the network took a third aircraft off its turn onto final and climbed it to 6,000 ft, the level the one that had gone around was flying, and the two crossed levels 2.9 NM apart (439 ft); the safety check had kept the closing turn back three times and then let it through, for a reason not yet found. With the other draws the same hour came out with nothing but two close gaps.
+- *Hard hour 2, other draws, the options and the safeguards (2.6 NM, 822 ft), and hard hour 0, other draws, the safeguards alone (2.8 NM, 595 ft).* One fault. In the first, a holder at WILLO was given FL90 while an arrival bound for the stack was coming down through it to FL80; in the second, a holder at 12,000 ft was cleared down through the level of an arrival at 11,000 ft, 16 NM away. Each time the check had the descending aircraft clear by the time the two were within 10 NM, at the rate it predicts; the crews came down at 500 to 750 ft/min, at 190 to 220 kt, and were not. The margin of 300 ft covers a crew a little slower than predicted, not one half as fast for a minute or more.
+
+**What these ask for next** (each means flying the hard hours again):
+
+1. *In a stack, a level on what is seen, not what is predicted.* For aircraft at or bound for the same stack, the change of height is to be tested at a slow crew's rate as well as the predicted one, whichever aircraft is changing height: the upper one gets the level when the lower one is seen to have left it.
+2. *Trying leaves the level of an aircraft on the glide path alone.* A climb there is a go-around by another name, and a copy does not count it as one.
+3. *The turn the check let through in hard hour 9*, to be found.
+4. *The network's own short routes for high arrivals* (next section).
+
+### Why no arrival is brought straight in on 08R, and what real crews do that the simulated ones cannot (5 and 6 December)
+
+With the three options and the safeguards the network is 0.54 minutes per arrival behind the real controllers on the thirteen live hours. Counted by runway and by where each aircraft was handed over, over half of that is on 08R in the arrivals from the west and the south: 46 aircraft, each 1.3 to 1.4 minutes slower than its real flight. The real controllers bring many of them almost straight in (9 to 10 minutes from the handover in the hour of 28 November, where the network took 13 to 14). On the six live hours that land on 08R the look for a way straight in was made 59 times and brought no aircraft in.
+
+**One hour followed** (28 November), with every way in tried kept in the hour's result and one look tried with six sets of crews (the tools are on the branch below):
+
+- *Every way in was turned down because the aircraft went around in a copy.* One brought in at its handover (forced, to see) landed stable 9.2 minutes after it with the crew it had (its real flight: 9.3; the network's way: 13.1), and went around with another set of crews. Brought in two minutes later it met the final approach line 10 NM out at 211 kt and could not slow down in the miles left.
+- *The real crews are slower there.* On the two hours of 5 December that kept their real tracks (33 arrivals), the aircraft are at 185 to 190 kt over the ground 12 to 15 NM from touchdown and join the final approach at about 185 kt, 8 to 12 NM out.
+- *The aircraft it meets.* Slowed so, the aircraft made a stable approach in most copies and was then in a loss of separation or a close gap with one other aircraft: the one on the downwind that would land at the same moment. The real controllers landed that aircraft after the one brought straight in, 2.1 minutes later than the network lands it.
+
+**A seventh version of the way in** (`--way-slowed`, off; branch `wip/way-in-managed`). Each way in is tried a second way: told no more than 220 kt from four minutes before it reaches the line and 180 kt from two and a half, turned onto the line and cleared from 3 NM as for a shorter final; where the copy shows it right but in the way of an aircraft on the downwind, with that aircraft kept on its downwind until this one is on the localiser; and given up six miles from the line if it will be too high there. Where the best way with the first crews is turned down with the others, the next best is tried. On the six 08R hours it brought in two aircraft at 58 looks: 16.33 minutes per arrival against 16.21, not a gain. The aircraft itself still went around in the copies of over half the ways tried, and no way steeper than 335 ft for each NM was made: 39 of the 58 looks.
+
+**What the real crews do.** How fast each real arrival came down through a band of height, against how short of distance it was at the top of the band (its height above the airfield for each NM of track it went on to fly), on the 46 training days (`python -m approach.data.response --pressed`):
+
+| Height for each NM still to fly, at the top of the band | 7,000 ft down to 3,500 ft: arrivals, middle rate | 11,000 ft down to 7,000 ft |
+| --- | --- | --- |
+| 200 to 250 ft | 5,881: 716 ft/min | 3,243: 977 ft/min |
+| 250 to 275 ft | 3,421: 819 | 1,734: 1,196 |
+| 275 to 300 ft | 2,397: 903 | 1,421: 1,337 |
+| 300 to 325 ft | 1,209: 984 | 804: 1,464 |
+| 325 to 350 ft | 521: 1,075 | 296: 1,666 |
+| 350 to 400 ft | 225: 1,201 | 129: 1,906 |
+
+A real crew comes down about as fast as its distance asks, and at much the same airspeed whatever that is (195 to 205 kt in the lower band). The 244 arrivals that came into the lower band 350 ft or more for each NM came down at a middle 1,207 ft/min at 194 kt, the slowest tenth of them at 998 and the quickest at 1,578. A simulated crew's rate is drawn from the spread of all descents (a middle 783 ft/min in that band) and goes with its airspeed, so one slowed to 190 kt comes down at about 750 ft/min however short of distance it is. It cannot slow down and get down at once, and a short way onto the final approach asks for both in its last fifteen miles. The real ones can (flap, gear and speed brake). The same fault met the network's own flying in hard hour 9 above.
+
+**A trial of a change to the simulated world** (`--pressed needed`, off; branch `wip/descents-needed`, where the measurement above is in `data/real/egkk/response.json` as `descent.pressed_by_height_ft`, every other figure in the file unchanged). A crew that has been cleared for the approach or told to expedite, and whose track meets the final approach line ahead, comes down as fast as it has to so as to meet the glide path there, never slower than its drawn rate and no faster than its own place in those measured rates; above the glide path on the localiser it comes back down to it as fast as that allows. Nothing else about a crew changes. The look followed above, tried again with six sets of crews in that world: the aircraft made a stable approach in every copy of every way and landed 9.1 to 10.4 minutes after its handover.
+
+| Thirteen live hours, 210 aircraft | All | 08R | 26L | Landed | Losses of separation, go-arounds, gaps | Brought straight in |
+| --- | --- | --- | --- | --- | --- | --- |
+| The real controllers | 15.48 | 15.41 | 15.53 | | | |
+| Crews as drawn: the network as it stands | 16.48 | 16.86 | 16.16 | 212 of 213 | 0, 2, 0 | 0 |
+| Crews as drawn: the three options and the safeguards | 16.02 | 16.18 | 15.89 | 213 | 0, 0, 0 | 3 |
+| Crews as needed: the network as it stands | 16.53 | 16.85 | 16.27 | 213 | 0, 0, 0 | 0 |
+| Crews as needed: the three options and the safeguards | 15.92 | 16.02 | 15.84 | 213 | 0, 0, 0 | 7 |
+| Crews as needed: with `--way-slowed` as well | 15.80 | 15.74 | 15.86 | 213 | 0, 0, 0 | 17 |
+
+In that world the seventh version brings 17 arrivals straight in and the network is 0.32 minutes per arrival behind the real controllers, 0.33 on 08R where it was 0.77; on 26L it changes next to nothing. Thirteen hours cannot show a tenth or two of a minute beyond chance, and a change to the simulated world moves every other result: the practice sessions and the hard hours have not been flown in it. Whether crews short of distance come down so in the standard world is the user's to decide, as the slowing on the glide path was.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
@@ -2653,6 +2787,8 @@ Each stage produces a result worth publishing, so the project can put out papers
 - [ ] **Does Gatwick use 2.5 NM on final?** UK and EASA rules (AMC1 ATS.TR.210(c)(2)) allow 2.5 NM between aircraft established on the same final within 10 NM, where approved, and real Gatwick pairs at 2.5–3 NM appear in the data. The scoring allows it for every controller; confirm with a Gatwick controller.
 - [ ] **Wake turbulence at Gatwick:** the exact date it moved from the UK scheme to RECAT-EU with time-based separation (we use 26 March 2025, the day NATS announced it), and whether wake minima matter anywhere but on final. Under the UK scheme the real controllers' spacing falls short ten times as often after that date as before, which supports the switch.
 - [ ] **Time-based spacing behind heavy and super aircraft, for stage 3.** Checked against the real data with `scripts/time_based_check.py`, using the reported headwind along the runway. Behind a heavy or super, with no departure in between, the distance used to stay fixed as the headwind grew; since March 2025 it shrinks by about 1 NM for every 10 kt of headwind while the time stays level (86 pairs, so the range is wide: 0.1 to 1.9 NM). Lower medium behind lower medium, most of the traffic, behaves the same in both periods, as expected: its minimum is the 3 NM radar minimum, which is a distance, and its closest pairs sit just above 3 NM in any wind. So stage 1a keeps distances, and stage 3 adds time-based spacing for wake pairs on days from March 2025, its reference conditions set from this data.
+- [ ] **The safeguards on the trained network** (6 December): on thirteen live hours they cost nothing and remove both go-arounds; on twenty-four hard hours they have one loss of separation against four, seven go-arounds against four, three aircraft unlanded and 0.44 minutes per arrival more. Off until the user decides; the stack rule is to be tightened first (a level on what is seen, not what is predicted).
+- [ ] **Crews short of distance in the standard world** (6 December): real crews come down as fast as their distance asks (measured on the 46 training days); the simulated ones cannot slow down and get down at once, which is why no arrival is brought straight in on 08R. A trial world on a branch has them do so once cleared for the approach or told to expedite. The user's to decide, after the practice sessions and the hard hours are flown in it.
 - [x] **Where real aircraft join final:** our downwinds join at 11–14 NM; a guide says 8–12 NM. Checked against the ADS-B data on 5 December: over 106 days the real controllers' aircraft join 10.6 NM out in the middle on 08R and 10.7 NM on 26L, a quarter of them inside 9.6 and 9.7 NM, where the network's join 12.1 and 12.5 NM out (see "Where the real controllers turn in").
 
 ## Sources
