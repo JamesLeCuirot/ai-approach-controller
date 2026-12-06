@@ -2783,6 +2783,92 @@ Every option of the last days was shaped on the thirteen hours before this one, 
 
 All 15 aircraft landed in every flight, with no loss of separation, go-around or gap inside the minimum. The three options take a minute per arrival off the hour, as they did on the thirteen; the safeguards cost nothing; and the slowed way in, in the trial world, takes off a quarter of a minute more. One hour says little by itself, but it is the first that could not have been fitted to.
 
+### A fifteenth live hour (6 December)
+
+Flown live on 6 December, 15:55 to 16:55 UTC, runway 08R, from adsb.fi's feed polled every 5 seconds ([`runs/shadow/2026-12-06T1555`](../runs/shadow/2026-12-06T1555) on branch `wip/all`; adsb.fi's data is for personal, non-commercial use, so its positions stay off any public page), by the network as it stands, trying before it speaks, with no option.
+
+| The fifteenth live hour | The network | The real controllers |
+| --- | --- | --- |
+| Landed | 22 | 21 |
+| Losses of separation | 0 | 0 |
+| Go-arounds | 0 | 0 |
+| Minutes per arrival | 18.2 | 17.2 |
+
+Safe again, and a minute slow again on 08R. The network was at most 18 seconds behind the clock.
+
+### The surprises of stages 4 to 6: built, and how the network of today copes with each (6 December)
+
+Stages 4 to 6 ask the controller to cope with what a day throws at it. Four surprises can now be put into any session, each an option that is off unless asked for; with none, a session flies as it always has (practice session 0 and hard hour 8 fly to the figure of their records on every branch below).
+
+| Surprise | Stage | Option (`pupil fly`) | What the simulated world does |
+| --- | --- | --- | --- |
+| A lower landing rate for a spell | 5 | `--rate FROM_MIN TO_MIN NM` | Every pair on the final approach needs that spacing for that spell (low visibility, a strong wind, departures to fit in); told ten minutes before |
+| An emergency | 4 | `--emergency AT_MIN PICK` | An arrival squawks 7700 at that minute: the one that far down the queue of those at least 12 NM out and not yet on the final approach. Its crew comes down as fast as its distance asks |
+| The runway closed for some minutes | 5 | `--closed FROM_MIN TO_MIN` | No aircraft lands; one that comes within 2 NM goes around; told five minutes before |
+| Storm cells | 6 | `--storms N` | N cells, 3 to 6 NM in radius, drift across the sector at 8 to 25 kt (made up, drawn by the session's seed; never over the last 14 NM of the final approach). The safety check keeps back an instruction that would take an aircraft into one, and each aircraft that goes into one is counted |
+
+Each was first flown by the network kept, trying before it speaks, with nothing taught for it, on the busiest of the 48 practice sessions. "Nothing happening" is the same sessions' rows of the record (`practice_33`).
+
+**A lower landing rate** (8 sessions, 202 arrivals; 6 NM asked from minute 10 to minute 40; [`runs/pupil/landing_rate`](../runs/pupil/landing_rate/) on branch `wip/landing-rate`). The network is shown each gap smaller by what the rate asks beyond the radar minimum, so it keeps the rate's spacing as far as it keeps any.
+
+| | Landed | Losses of separation | Go-arounds | Pairs inside the spacing asked | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| Nothing happening | 202 | 0 | 3 | 3 | 18.13 |
+| 6 NM for half an hour | 202 | 1 | 3 | 8 | 21.35 |
+
+It copes: every arrival landed, the spacing kept by all but eight pairs, three minutes an arrival more (the half-hour takes some eight landings fewer than the traffic brings). One loss of separation, where the waiting is done: in the stacks.
+
+**An emergency** (the last aircraft in the queue declares at minute 20; branch `wip/together`). The network treats it as any arrival: nobody that had further to fly passes it, and it waits its turn.
+
+| The emergency, from declaring to landing | Session 35 | Session 17 | Session 6 |
+| --- | --- | --- | --- |
+| How far out it was | 32 NM | 35 NM | 20 NM |
+| Minutes, the network of today | 16.3 | 16.8 | 17.0 |
+| Aircraft that landed ahead of it | 6 | 5 | 5 |
+| Minutes, with priority given through trying | 15.7 | 17.1 | |
+
+Priority through trying (the emergency taken off its stack, told to expedite, a way straight in looked for with room made, its minutes weighing heavily in every copy's score) moved it by under a minute, with a go-around more in each session. A way straight in runs into the traffic that cannot wait: the aircraft just ahead on the same route below it, the aircraft overhead. Showing the untaught network the queue as if the emergency were first in it did nothing either (17.3 and 17.0 minutes in session 35, two ways). Putting an aircraft first means planning the whole sequence again round it, which is the teacher's job to show and the network's to learn.
+
+**The runway closed for ten minutes** (minute 20 to 30; branch `wip/together-next`). Session 35: 27 landed, no loss of separation, 6 go-arounds, every one of them an aircraft flown down to the closed runway; 22.8 minutes per arrival against 17.8. Shown the closure in its cues (no landing reckoned while the runway is closed) but not taught: 5 go-arounds. The network of today knows how to make an aircraft wait; it does not know that a closure is a reason to.
+
+**Storm cells** (two cells; branches `wip/storms`, `wip/together-next`). The first version kept back headings into a cell; the second also routes and holds, and tries a heading for an aircraft whose route a cell has drifted across.
+
+| | Sessions | Landed | Aircraft into a cell | Losses of separation | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| Nothing happening | 4 | 112 | | 0 | 18.87 |
+| Headings into a cell kept back | 4 | 112 | 9 | 2 | 21.67 |
+| Routes and holds kept back too (session 35 alone) | 1 | 27 | 1 | 1 | 24.0 (17.8 without weather; 28.6 with the first version) |
+
+The network cannot see the weather: it asks for a way the safety check keeps back (277 instructions kept back in session 35 against some 25 on a clear day), asks again, and loses minutes and separation doing it. Real crews do not wait to be told either: they will not fly into a cell, and take a heading round it. That is now an option of the simulated world (`--crews-avoid`, branch `wip/crews-avoid-weather`): a crew looks two and a half minutes along its way, turns the least that clears a cell by a mile, and turns back once its way is clear; each time one does is counted. First flights with it are in the air.
+
+### Teaching the network the surprises: the teacher first (6 December)
+
+Rounds of the network's own flying have taught it nothing that could be measured; hours flown by the planner, its teacher, have taught it everything it does. So each surprise is first given to the planner, as an option that is off unless asked for, and tested with the planner flying alone (half a minute a session, where a flight of the network trying before it speaks takes twenty).
+
+**Priority for an emergency** (`"priority": true`; branch `wip/teach-scenarios`, [`runs/pupil/teacher_priority`](../runs/pupil/teacher_priority/)). An aircraft that has declared is first among the aircraft not yet released: the landing order is planned again at once, it is the first looked at to be brought straight in and the first to leave for the runway. Nothing already released is moved back for it.
+
+| The planner alone, 48 practice sessions, an emergency in each | The emergency: minutes from declaring to landing | Losses of separation | Go-arounds | Minutes per arrival |
+| --- | --- | --- | --- | --- |
+| No priority | 14.8 | 33 | 9 | 17.04 |
+| Priority: first among those not yet released | 14.4 | 36 | 12 | 17.06 |
+| Released aircraft that would not land a gap ahead of it moved back as well | 14.6 | 36 | 13 | 17.11 |
+| That, and the emergency ordered among those on base once on its downwind | 16.0 | 47 | 20 | 17.40 |
+
+The emergency lands sooner by 0.5 to 4.1 minutes in the seven sessions where it was waiting its turn and as before in the other 39. The fuller forms did worse: an aircraft moved back behind the emergency could not always take the delay on its downwind, turned in on time all the same, and the emergency went around behind it. What the priority does not do: fly the emergency any faster than the planner's usual paths and speeds (14.4 minutes where a straight line at 220 kt would take 12.4), bring one in that is too high for a straight-in, or take one out of a stack past the aircraft below it.
+
+**A closed runway** (`"closures": true`; branch `wip/planner-closures`, [`runs/pupil/teacher_closures`](../runs/pupil/teacher_closures/)). A landing time that falls in a closure the planner has been told of is moved to when the runway opens again: an aircraft not yet released waits in its stack; one on its downwind that cannot take the wait there goes back to its stack; one on base or cleared for the approach, not yet on the localiser, is taken off its approach and brought round.
+
+| The planner alone, 8 busy sessions, the runway closed for ten minutes | Go-arounds | of them at the closed runway | Losses of separation | Minutes per arrival |
+| --- | --- | --- | --- | --- |
+| Knowing nothing of the closure | 39 | 35 | 28 | 24.51 |
+| With closures | 10 | 5 | 36 | 24.47 |
+
+**A landing rate** needed nothing new: the planner spaces by the rate told.
+
+**What the network is shown.** Five more numbers in every aircraft's row: whether it has declared an emergency; the spacing a landing rate told asks above the radar minimum; whether a closure has been told, the time until the runway closes and the time until it opens again. All nought on an ordinary day, and a network saved before them loads with those columns counting for nothing, so it answers as it always did. The cues it works out for itself allow for them too: room to spare is room beyond the rate's spacing, no landing is reckoned while the runway is closed, and an emergency is reckoned to land as soon as it can fly there, with the others a gap round it.
+
+**The first teaching round.** Surprises are drawn into training sessions by seed, harder and more often than real days have them (`pupil teach --emergencies 0.8 --rates 0.3 --closures 0.9`: an emergency in four sessions of five, half of those with a second; a spell of 4 to 7 NM asked in three of ten; the runway closed for 5 to 15 minutes). 880 hours were recorded with the teacher that has the priority and the closures, in the kinds the network kept was taught from (the teacher alone, the teacher disturbed, the network aboard making its own slips, and hard hours of each): 460 with emergencies and landing rates drawn in, 180 ordinary, and 240 with closures. The network kept is taught on with them (`fit --start`, 6 passes). Not kept in the repository; a recorded hour takes a quarter of a minute to make again.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
