@@ -122,7 +122,7 @@ SLOWING = ("drawn", "needed")
 # A drawn rate that goes with the square of the airspeed gives a crew slowed to 190 kt about 750 ft/min however short
 # of distance it is: it cannot slow down and get down at once, which a short way onto the final approach asks for.
 PRESSED = ("drawn", "needed")
-STACK_LEFT_S = 120.0  # an aircraft taken out of a hold is said to have left that stack (AircraftView.left) for this long
+STACK_LEFT_S = 0.0  # (this branch: off, to measure the safeguards' second round in the trial world without it; 120 on wip/next)
 PRESSED_BOUNDS = (700.0, 3000.0)  # ft/min
 PRESSED_UNDER_FT = 200.0  # "needed": it aims to meet the line this much under the glide path, to take the path from below
 PRESSED_BY_NM = 5.0  # only where its track meets the line this far out or further,
