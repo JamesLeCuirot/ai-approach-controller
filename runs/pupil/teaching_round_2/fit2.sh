@@ -11,7 +11,11 @@ pgrep -f "approach.ai.pupil fit" > /dev/null && { echo "a fit is running"; exit 
 sets=""
 for s in s1_alone_surprises s3_aboard_surprises s4_hard_aboard_surprises s7_aboard s15_alone_closures s16_aboard_closures \
          s12_alone_weather s13_aboard_weather s14_hard_aboard_weather; do
-  [ -f $R/$s.npz ] || { echo "$(date -u '+%F %T') fit $name NOT STARTED: $s.npz is missing" >> $F/fit.log; exit 1; }
+  if [ ! -f $R/$s.npz ]; then
+    # (the hard weather hours are the last to be recorded: the fit goes without them if they are not in yet)
+    [ $s = s14_hard_aboard_weather ] && { echo "$(date -u '+%F %T') fit $name: without $s (not recorded yet)" >> $F/fit.log; continue; }
+    echo "$(date -u '+%F %T') fit $name NOT STARTED: $s.npz is missing" >> $F/fit.log; exit 1
+  fi
   [ -f $R/sub_$s.npz ] || .venv/bin/python $SC/teach/subset.py $R/$s.npz $R/sub_$s.npz 0.6 >> $F/subsets.log 2>&1
   sets="$sets $R/sub_$s.npz"
 done
