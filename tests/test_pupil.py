@@ -555,6 +555,9 @@ def test_with_priority_an_emergency_is_taken_off_its_stack_told_to_expedite_and_
     assert tries.score({**quiet, "urgent_minutes": 3.0}) == tries.score(quiet)  # off: as it was
     tries.priority, tries.urgent_seen, tries.urgent_last, tries.way_slowed = True, set(), {}, False
     assert abs(tries.score(quiet) - tries.score({**quiet, "urgent_minutes": 3.0}) - 3.0 * P.URGENT_WEIGHT) < 1e-9
+    tries.priority, tries.urgent_weight = False, 0.5  # the weighing alone, at a weight of its own, nothing forced
+    assert abs(tries.score(quiet) - tries.score({**quiet, "urgent_minutes": 3.0}) - 1.5) < 1e-9
+    tries.priority, tries.urgent_weight = True, 0.0
     views = [SimpleNamespace(cs="AAA1", emergency=True, loc=False), SimpleNamespace(cs="BBB2", emergency=False, loc=False)]
     tries.env.session.world = SimpleNamespace(views=lambda: views)
     tries.flight.on_way = {}
@@ -1584,6 +1587,30 @@ def test_surprises_are_drawn_into_sessions_without_changing_the_sessions_or_one_
             assert r["nm"] in P.RATES_NM and 900.0 <= r["to_s"] - r["from_s"] <= 1800.0 and r["told_s"] == r["from_s"] - 600.0
         for c in s.get("closed", []):
             assert 300.0 <= c["to_s"] - c["from_s"] <= 900.0 and c["from_s"] - c["told_s"] in (0.0, 300.0)
+
+
+def test_drawn_emergencies_can_be_kept_to_one_end_of_the_queue_without_changing_the_other_draws():
+    sessions = [{"id": k, "hour": ("2026-01-01", 10), "offset_s": 0.0, "pilot_seed": k} for k in range(200)]
+    some = P.with_surprises(sessions, 8101, emergencies=0.8, rates=0.3)
+    back = P.with_surprises(sessions, 8101, emergencies=0.8, rates=0.3, picks=(0.6, 1.0))
+    assert [s.get("rate") for s in back] == [s.get("rate") for s in some]
+    for a, b in zip(some, back):
+        assert len(a.get("emergency", [])) == len(b.get("emergency", []))
+        for e, far in zip(a.get("emergency", []), b.get("emergency", [])):
+            assert far["at_s"] == e["at_s"] and 0.6 <= far["pick"] < 1.0
+            assert abs(far["pick"] - (0.6 + 0.4 * e["pick"])) < 1e-12
+
+
+def test_in_a_fit_the_answers_for_an_aircraft_in_an_emergency_can_count_several_times():
+    x = torch.zeros(2, 3, P.N_FEATURES)
+    x[0, 1, P.DAY] = 1.0  # the second aircraft of the first picture has declared
+    changed = torch.tensor([[False, True, False], [True, False, False]])
+    plain = P.lesson_weights(x, changed)
+    assert plain.tolist() == [[1.0, 10.0, 1.0], [10.0, 1.0, 1.0]]  # as it was: a change counts ten times
+    assert P.lesson_weights(x, changed, urgent_weight=5.0).tolist() == [[1.0, 50.0, 1.0], [10.0, 1.0, 1.0]]
+    held = torch.tensor([[True, False, False], [False, False, False]])
+    assert P.lesson_weights(x, changed, held, held_weight=3.0, urgent_weight=5.0).tolist() == [[3.0, 50.0, 1.0],
+                                                                                              [10.0, 1.0, 1.0]]
 
 
 def test_the_weathers_columns_say_where_a_cell_is_and_which_way_round():

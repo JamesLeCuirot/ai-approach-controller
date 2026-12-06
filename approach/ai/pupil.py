@@ -1260,12 +1260,13 @@ RATES_NM = (4.0, 5.0, 6.0, 7.0)  # the spacings a drawn spell of a lower landing
 
 
 def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, rates: float = 0.0,
-                   closures: float = 0.0, storms: float = 0.0) -> list[dict]:
+                   closures: float = 0.0, storms: float = 0.0, picks: tuple[float, float] = (0.0, 1.0)) -> list[dict]:
     """Sessions with surprises drawn into them by ``seed`` (for learning and practice: harder and more often than
     real days have them). ``emergencies``: the share of sessions with an aircraft that declares an emergency, half
     of them with a second one at least a quarter of an hour later: each at a drawn minute (8 to 50 into the
     session) and a drawn place in the queue (SpeedEnv.reset's "emergency": anywhere from the next to land to the
-    last). ``rates``: the share with a spell of a lower landing rate: 15 to 30 minutes beginning 5 to 30 minutes
+    last; ``picks``: between these two shares of the way down it, so that (0.6, 1.0) draws those with most to gain
+    from priority, the ones that would wait longest for their turn). ``rates``: the share with a spell of a lower landing rate: 15 to 30 minutes beginning 5 to 30 minutes
     in, one of RATES_NM asked between every pair on the final approach, told ten minutes before ("rate").
     ``closures``: the share with the runway closed for 5 to 15 minutes beginning 10 to 40 minutes in, told five
     minutes before, or as it closes in one of four ("closed"). The sessions themselves (hour, start, crews)
@@ -1277,9 +1278,10 @@ def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, ra
         rng, s = random.Random(seed * 7919 + 104729 * s["id"] + 17), dict(s)
         if rng.random() < emergencies:
             at = rng.uniform(8.0, 50.0)
-            s["emergency"] = [{"at_s": 60.0 * at, "pick": rng.random()}]
+            place = lambda: picks[0] + (picks[1] - picks[0]) * rng.random()  # noqa: E731 (the draws as they were)
+            s["emergency"] = [{"at_s": 60.0 * at, "pick": place()}]
             if rng.random() < 0.5 and at + 15.0 < 50.0:
-                s["emergency"].append({"at_s": 60.0 * rng.uniform(at + 15.0, 50.0), "pick": rng.random()})
+                s["emergency"].append({"at_s": 60.0 * rng.uniform(at + 15.0, 50.0), "pick": place()})
         if rng.random() < rates:
             start = rng.uniform(5.0, 30.0)
             s["rate"] = [{"from_s": 60.0 * start, "to_s": 60.0 * (start + rng.uniform(15.0, 30.0)),
@@ -1817,7 +1819,7 @@ class Trying:
                  catch_ft: float = 0.0, way_slowed: bool = False, final_levels: bool = True,
                  level_holds: bool = True, second: bool = False, record: bool = False,
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
-                 way_in: bool = False, shorter: bool = False, priority: bool = False):
+                 way_in: bool = False, shorter: bool = False, priority: bool = False, urgent_weight: float = 0.0):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1832,7 +1834,11 @@ class Trying:
         # once, told to expedite, a way straight in looked for for it with room made, and in every copy's score its
         # minutes in the air count URGENT_WEIGHT each, so that a change that lands it sooner is worth making and one
         # that delays it is not.
+        # urgent_weight: that weighing alone, at this much a minute, with nothing forced: the pupil's own answers for
+        # the emergency and for the others are tried as any are, and those that land the emergency sooner come out
+        # ahead (for a pupil taught the planner's priority: its lesson held to where trying shows it pays).
         self.priority, self.urgent_seen, self.urgent_last = priority, set(), {}
+        self.urgent_weight = URGENT_WEIGHT if priority else urgent_weight
         if priority:
             flight.urgent_nearer_nm = URGENT_NEARER_NM  # (the pupil's own sequencing gives it the next place)
         self.sift, self.quicker, self.quick_last = sift, quicker, {}
@@ -1866,7 +1872,8 @@ class Trying:
         return -(5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ())))
                  + 3.0 * len(copy["gaps"]) + 3.0 * len(copy.get("left_area", ()))
                  + CELL_WEIGHT * len(copy.get("cells", ()))
-                 + (URGENT_WEIGHT * copy.get("urgent_minutes", 0.0) if getattr(self, "priority", False) else 0.0)
+                 + (getattr(self, "urgent_weight", 0.0) or (URGENT_WEIGHT if getattr(self, "priority", False) else 0.0))
+                 * copy.get("urgent_minutes", 0.0)
                  + self.time_weight * (copy["aircraft_minutes"]
                                        + (copy.get("minutes_to_go", 0.0) if self.to_go else 0.0)))
 
@@ -2780,6 +2787,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
         emergency: list[dict] | None = None, trying_priority: bool = False,
+        trying_urgent_weight: float = 0.0,
         closed: list[dict] | None = None, storms: int | list | None = None,
         crews_avoid: bool = False, change: dict | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
@@ -2842,7 +2850,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                             quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
                             way_slowed=trying_way_slowed, final_levels=trying_final_levels,
-                            priority=trying_priority)
+                            priority=trying_priority, urgent_weight=trying_urgent_weight)
                      if trying and model is not None else None)
             return ctl, tries
 
@@ -3256,10 +3264,23 @@ def load(paths: list[Path], risk: bool = False) -> tuple[dict, dict]:
     return join(train), join(held)
 
 
+def lesson_weights(x: torch.Tensor, changed: torch.Tensor, held: torch.Tensor | None = None,
+                   change_weight: float = 10.0, held_weight: float = 1.0, urgent_weight: float = 1.0) -> torch.Tensor:
+    """How much each aircraft's answer of one kind counts in a batch (fit): ``change_weight`` times where it changes
+    what the aircraft is doing, ``held_weight`` times on top where it was held after trying (``held``), and
+    ``urgent_weight`` times on top for an aircraft that has declared an emergency (its row's DAY column)."""
+    w = 1.0 + (change_weight - 1.0) * changed.float()
+    if held is not None and held_weight != 1.0:
+        w = w * (1.0 + (held_weight - 1.0) * held.float())
+    if urgent_weight != 1.0:
+        w = w * (1.0 + (urgent_weight - 1.0) * (x[..., DAY] > 0.5).float())
+    return w
+
+
 def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: float = 10.0, start: Path | None = None,
         threads: int = 2, log=print, held_weight: float = 1.0, risk_weight: float = 0.0,
         tries: tuple[dict, dict] | None = None, tried_weight: float = 1.0, tried_temp: float = TRIED_TEMP,
-        tried_passes: float = 4.0) -> Pupil:
+        tried_passes: float = 4.0, urgent_weight: float = 1.0) -> Pupil:
     """Teach the pupil the marks: for each aircraft at each step, what it should be doing after it. The steps where
     that changes (an instruction is due) count ``change_weight`` times: they are few, and they are the ones that
     matter. An answer that was held for the aircraft after trying (flights flown with Trying) counts
@@ -3269,7 +3290,10 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
     much learning to judge each aircraft's trouble ahead counts beside its answers (0: not learnt). ``tries``
     (load_tried: those to learn from, those kept out): among the batches of marks, batches of what trying found
     out, the pupil taught to prefer among the answers tried as they came out (tried_loss), counting
-    ``tried_weight`` and gone through ``tried_passes`` times an epoch."""
+    ``tried_weight`` and gone through ``tried_passes`` times an epoch. ``urgent_weight``: every answer for an
+    aircraft that has declared an emergency (its row says so) counts this many times on top of the rest: the
+    planner's priority is in a few hundred such answers among hundreds of thousands, and at their own weight a pass
+    learns it and the next forgets it (the first teaching round, 6 December)."""
     torch.set_num_threads(threads)
     torch.manual_seed(0)
     np.random.seed(0)
@@ -3294,10 +3318,9 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
         for i, (k, _) in enumerate(HEADS):
             sel = m_mode if k == "mode" else m
             if sel.any():
-                w = 1.0 + (change_weight - 1.0) * (y[..., i] != prev[..., i]).float()
-                if held_weight != 1.0 and "held" in d:
-                    w = w * (1.0 + (held_weight - 1.0) * T(d["held"][idx])[..., i].float())
-                w = w[sel]
+                w = lesson_weights(x, y[..., i] != prev[..., i],
+                                   T(d["held"][idx])[..., i] if held_weight != 1.0 and "held" in d else None,
+                                   change_weight, held_weight, urgent_weight)[sel]
                 loss = nn.functional.cross_entropy(logits[k][sel], y[..., i][sel], reduction="none")
                 total = total + (loss * w).sum() / w.sum()
         if not m.any():
@@ -3455,6 +3478,9 @@ def main() -> None:
                    help="this share of the sessions has an aircraft that declares an emergency, half of them two "
                         "(with_surprises); give the teacher priority to see it handled: --planner with "
                         "\"priority\": true")
+    a.add_argument("--emergency-picks", type=float, nargs=2, default=(0.0, 1.0), metavar=("FROM", "TO"),
+                   help="with --emergencies: how far down the queue the aircraft that declares is drawn from (0: the "
+                        "next to land, 1: the last); 0.6 1 draws those with most to gain from priority")
     a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions has a spell of a lower landing rate (with_surprises)")
     a.add_argument("--closures", type=float, default=0.0, metavar="SHARE",
@@ -3476,6 +3502,8 @@ def main() -> None:
                    help="how many times an answer held after trying counts (flights flown with fly --trying)")
     a.add_argument("--risk-weight", type=float, default=0.0,
                    help="learn to judge each aircraft's trouble ahead beside its answers, counting this much (0: no)")
+    a.add_argument("--urgent-weight", type=float, default=1.0,
+                   help="how many times an answer for an aircraft that has declared an emergency counts")
     a.add_argument("--tried", type=Path, nargs="+", default=None,
                    help="rounds of the pupil's own flying made ready (the tried command): learn from every change "
                         "tried in them as well (their steps are learnt from if they are among --data too)")
@@ -3554,6 +3582,12 @@ def main() -> None:
     a.add_argument("--emergencies", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions flown has an aircraft that declares an emergency, half of them "
                         "two, each at a drawn minute and place in the queue (with_surprises)")
+    a.add_argument("--emergency-picks", type=float, nargs=2, default=(0.0, 1.0), metavar=("FROM", "TO"),
+                   help="with --emergencies: how far down the queue the aircraft that declares is drawn from")
+    a.add_argument("--weigh-emergency", type=float, default=0.0, metavar="WEIGHT",
+                   help="with --trying: in every copy's score each minute an aircraft in an emergency still has to "
+                        "fly counts this much (an aircraft-minute of any other counts 0.1), with nothing forced: for "
+                        "a pupil taught the planner's priority (--priority weighs 2 and forces the rest)")
     a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions flown has a spell of a lower landing rate (with_surprises)")
     a.add_argument("--closures", type=float, default=0.0, metavar="SHARE",
@@ -3639,7 +3673,8 @@ def main() -> None:
         rows, samples = fly(aboard, with_surprises(
             sessions_of(args.seed, args.sessions, args.first, args.busy,
                         hard=tuple(args.hard) if args.hard else None, splits=args.splits),
-            args.seed, args.emergencies, args.rates, args.closures, args.weather), 1.0,
+            args.seed, args.emergencies, args.rates, args.closures, args.weather,
+            picks=tuple(args.emergency_picks)), 1.0,
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
                             world=_world(args), crews_avoid=args.weather > 0)
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
@@ -3661,7 +3696,7 @@ def main() -> None:
                 print("before:", {"tries_kept_out": tried_measure(start, tries[1])})
         fit(data, held, args.out, args.epochs, args.change_weight, args.start, held_weight=args.held_weight,
             risk_weight=args.risk_weight, tries=tries, tried_weight=args.tried_weight, tried_temp=args.tried_temp,
-            tried_passes=args.tried_passes)
+            tried_passes=args.tried_passes, urgent_weight=args.urgent_weight)
     else:
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
@@ -3675,7 +3710,8 @@ def main() -> None:
                             with_surprises(
                                 sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
                                             hard=tuple(args.hard) if args.hard else None, splits=args.splits),
-                                args.seed, args.emergencies, args.rates, args.closures),
+                                args.seed, args.emergencies, args.rates, args.closures,
+                                picks=tuple(args.emergency_picks)),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
@@ -3694,7 +3730,7 @@ def main() -> None:
                             rate=[{"from_s": a * 60.0, "to_s": b * 60.0, "nm": nm,
                                    "told_s": a * 60.0 - args.rate_told * 60.0} for a, b, nm in args.rate or []],
                             emergency=[{"at_s": at * 60.0, "pick": pick} for at, pick in args.emergency or []],
-                            trying_priority=args.priority,
+                            trying_priority=args.priority, trying_urgent_weight=args.weigh_emergency,
                             closed=[{"from_s": a * 60.0, "to_s": b * 60.0, "told_s": a * 60.0 - args.closed_told * 60.0}
                                     for a, b in args.closed or []],
                             storms=args.storms, crews_avoid=args.crews_avoid,
