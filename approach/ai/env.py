@@ -70,6 +70,7 @@ TURN_AS_PLANNED, TURN_NOW, TURN_NOT_YET = 0, 1, 2
 PLANNER_1B = {"fixed_paths": True, "speeds": "none", "wind_aware": True, "stretch": True, "release": "eager",
               "base_turns": "ai"}
 TARGET_BUFFER_NM = 0.5  # the gap aimed for: the minimum plus this
+RATE_TOLD_S = 600.0  # a lower landing rate is told to the controllers this long before it begins, unless a session says
 MAX_SKIP = 2  # extra 10 s spells a step may skip when no aircraft is in the sequence
 MAX_TAILWIND_KT = 15.0  # another hour's wind is used only if its tailwind on the runway is no more than this
 
@@ -149,7 +150,7 @@ def observe(views: list, controller: RulesController, t: float, base_turns: bool
         limits = speed.band(p.stage, v.along)
         ahead = slots[i - 1] if i > 0 else None
         behind = slots[i + 1] if i + 1 < len(slots) else None
-        need = max(wake.RADAR_MINIMUM_NM, wake.separation_nm(by_cs[ahead].actype, v.actype)) if ahead else 3.0
+        need = max(wake.RADAR_MINIMUM_NM, wake.spacing_nm(by_cs[ahead].actype, v.actype)) if ahead else 3.0
         cat = wake.category(v.actype)
         minimum = airport.minimum_altitude_ft(v.x, v.y) or 0.0
         inside = 0.0
@@ -374,6 +375,11 @@ class SpeedEnv(gym.Env if gym else object):
         from approach.data.gfs import fetch_for_airport, parse_time
 
         options = options or {}
+        # rate: spells of a lower landing rate, each {"from_s", "to_s", "nm"[, "told_s"]} in the session's seconds:
+        # from from_s to to_s every pair on final needs nm of spacing (rate_in_force), and the controllers are told
+        # of it at told_s (ten minutes before it begins, if not given) and work to it from then (rate_told)
+        self.rate = [{**r, "told_s": r.get("told_s", r["from_s"] - RATE_TOLD_S)} for r in options.get("rate") or []]
+        wake.use_rate(self.rate_told(0.0))
         hours = self.hours
         for _ in range(20):  # skip windows with no arrivals
             d, h = options.get("hour") or self.rng.choice(hours)
@@ -442,8 +448,19 @@ class SpeedEnv(gym.Env if gym else object):
         speeds = teacher_action(self.slots, self.session.world.views(), self.controller)
         return np.concatenate([speeds, np.full(N_MAX, TURN_AS_PLANNED, dtype=np.int64)]) if self.base_turns else speeds
 
+    def rate_in_force(self, t: float | None = None) -> float:
+        """The landing rate's spacing in force at the session's time ``t`` (now, if not given); 0 for none."""
+        t = self.session.t if t is None else t
+        return max((r["nm"] for r in getattr(self, "rate", ()) if r["from_s"] <= t < r["to_s"]), default=0.0)
+
+    def rate_told(self, t: float | None = None) -> float:
+        """The landing rate's spacing the controllers work to at ``t``: one in force, or told of and still to come."""
+        t = self.session.t if t is None else t
+        return max((r["nm"] for r in getattr(self, "rate", ()) if r["told_s"] <= t < r["to_s"]), default=0.0)
+
     def step(self, action):
         r = 0.0
+        wake.use_rate(self.rate_told())
         with wake.scheme(self.scheme):
             r += self._act(action)
             r_adv, _ = self._advance(speed.DECISION_S)
@@ -496,6 +513,7 @@ class SpeedEnv(gym.Env if gym else object):
         """Move the session on; reward landings, gaps at landing, go-arounds, conflicts and time."""
         s, w, r = self.session, self.reward_w, 0.0
         events = []
+        wake.use_rate(self.rate_told())
         for _ in range(int(seconds)):
             if s.done:
                 break
@@ -521,7 +539,8 @@ class SpeedEnv(gym.Env if gym else object):
         if not followers or lead is None:
             return 0.0
         f = followers[0]
-        target = max(wake.RADAR_MINIMUM_NM, wake.separation_nm(lead.actype, f.actype)) + TARGET_BUFFER_NM
+        target = max(wake.RADAR_MINIMUM_NM, wake.separation_nm(lead.actype, f.actype),
+                     self.rate_in_force()) + TARGET_BUFFER_NM
         self.gaps.append((round(f.along, 2), round(target, 2)))
         err = f.along - target
         if err < 0:

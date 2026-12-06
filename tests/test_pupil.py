@@ -391,6 +391,27 @@ def test_for_an_aircraft_in_a_loss_of_separation_its_descent_stopped_where_it_is
     assert [c for c in tries.alternatives("AAA1", losing=True) if len(c) > 3] == [("AAA1", 2, 3, P.LEVEL_HOLD_S)]
 
 
+def test_with_a_landing_rate_told_the_pupil_is_shown_each_gap_smaller_by_what_it_asks():
+    from approach import wake
+
+    flight = SimpleNamespace(base_caution=0.5, model=SimpleNamespace(caution=0.5))
+    try:
+        P.Flight._rate_caution(flight)
+        assert flight.model.caution == 0.5  # no rate: as it was asked to fly
+        wake.use_rate(6.0)
+        P.Flight._rate_caution(flight)
+        assert flight.model.caution == 3.5  # three miles more than the radar minimum, on top
+        wake.use_rate(0.0)
+        P.Flight._rate_caution(flight)
+        assert flight.model.caution == 0.5
+        flight.base_caution = None  # a disturbed teacher's flight: the model is left as it is
+        wake.use_rate(6.0)
+        P.Flight._rate_caution(flight)
+        assert flight.model.caution == 0.5
+    finally:
+        wake.use_rate(0.0)
+
+
 def test_with_catch_up_an_aircraft_told_no_level_yet_can_be_tried_at_the_thousand_below_or_above():
     """An arrival that every descent has been kept back for has been told no level. As it stands the changes tried
     for a level start from the level an aircraft has, so none is tried for it; with catch_up on, the thousand below

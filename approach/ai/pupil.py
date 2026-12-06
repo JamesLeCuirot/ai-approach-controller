@@ -603,6 +603,10 @@ class Flight:
         # than it is (see cues)
         if model is not None and not noise:
             model.caution = caution
+        # A landing rate (approach.wake.RATE_NM): the pupil has no cue for the spacing asked, so it is shown each
+        # gap smaller by what the rate asks beyond the radar minimum, on top of ``caution`` (_rate_caution): a pupil
+        # taught to keep 3 NM then keeps the rate's spacing, as far as it follows that cue at all.
+        self.base_caution = caution if model is not None and not noise else None
         self.late = 0.3 if noise else 0.0  # noise: the chance that a step that can't be taken back is given late
         self.late_done: set[str] = set()
         self.pupil_want: dict[str, list[int]] = {}  # what the pupil wants each aircraft doing, this step
@@ -820,6 +824,12 @@ class Flight:
             c[2] = math.copysign(1.0, v.lateral)
         return c[0] if -0.3 <= v.lateral * c[2] <= SHORT_CLOSE_NM else 0
 
+    def _rate_caution(self) -> None:
+        """With a landing rate told (approach.wake.RATE_NM), the pupil is shown each gap behind the aircraft ahead
+        smaller by the spacing the rate asks beyond the radar minimum (see __init__); with none, as ``caution``."""
+        if getattr(self, "base_caution", None) is not None:
+            self.model.caution = self.base_caution + max(0.0, wake.RATE_NM - wake.RADAR_MINIMUM_NM)
+
     def _no_climb(self, v, want: list[int], told: list[int]) -> bool:
         """Whether the level the pupil wants for the aircraft is to be left out because Trying has it on a way
         straight in (force, kind 6) and the level is a climb: above the level it has, or, told none yet, above
@@ -975,6 +985,7 @@ class Flight:
                 if self.expediting.get(v.cs) and v.alt_ft <= level + 300:
                     self.expediting[v.cs] = False  # down at the level the teacher wants it at
             if self.model is not None:
+                self._rate_caution()
                 with torch.no_grad():
                     logits, exp, _ = self.model(torch.from_numpy(k["x"][None]), torch.from_numpy(k["m"][None]))
                 self.pupil_want = {}
@@ -1232,7 +1243,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     if close:
         final = sorted((v for v in world.views() if v.loc and v.along > 0.0), key=lambda v: v.along)
         for lead, behind in zip(final, final[1:]):
-            least = max(wake.RADAR_MINIMUM_NM, wake.separation_nm(lead.actype, behind.actype))
+            least = max(wake.RADAR_MINIMUM_NM, wake.spacing_nm(lead.actype, behind.actype))  # (a landing rate's too)
             if behind.along - lead.along < least:
                 log["gaps"].append([lead.cs, behind.cs])
     log["losses"] += [list(pair) for pair in sorted(near) if list(pair) not in log["losses"]]
@@ -2224,7 +2235,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False,
-        level_margin_ft: float | None = None) -> tuple[list[dict], dict]:
+        level_margin_ft: float | None = None, rate: list[dict] | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2236,7 +2247,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     flown when trying are of the same world. ``looks`` (a list, with trying): every look is added to it, with what
     its copies showed and every change tried (_looks_of): what trying found out, kept whole to learn from.
     ``level_margin_ft``: the safety check's margin with its stack rules (approach.controllers.safety.SafetyCheck;
-    None: the environment variable APPROACH_LEVEL_MARGIN_FT, off if that is not set)."""
+    None: the environment variable APPROACH_LEVEL_MARGIN_FT, off if that is not set). ``rate``: spells of a lower
+    landing rate flown in every session (approach.ai.env.SpeedEnv.reset: {"from_s", "to_s", "nm"[, "told_s"]}); a
+    session's own ("rate" among its entries) comes first."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import FIRST_TEACHER
@@ -2251,7 +2264,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
             continue
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True,
-                           **({"extra": s["extra"]} if "extra" in s else {})})
+                           **({"extra": s["extra"]} if "extra" in s else {}),
+                           **({"rate": s.get("rate") or rate} if s.get("rate") or rate else {})})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
@@ -2785,6 +2799,12 @@ def main() -> None:
                    help="with --trying: in a copy, an aircraft coming down faster onto another within three miles and "
                         "less than 1,000 ft plus this apart, cleared down through it, counts as a loss of separation "
                         "(0: only a loss does)")
+    a.add_argument("--rate", type=float, nargs=3, action="append", metavar=("FROM_MIN", "TO_MIN", "NM"),
+                   help="a lower landing rate for a spell of every session flown: from FROM_MIN to TO_MIN minutes "
+                        "into it every pair on final needs NM of spacing (low visibility, a strong wind, departures "
+                        "to fit in). May be given more than once")
+    a.add_argument("--rate-told", type=float, default=10.0, metavar="MIN",
+                   help="with --rate: how many minutes before a spell begins the controller is told of it")
     a.add_argument("--level-margin", type=float, default=None, metavar="FT",
                    help="the safety check's margin with its stack rules: a level is kept back where it would leave "
                         "two aircraft changing height less than 1,000 ft plus this apart, and aircraft at or bound "
@@ -2886,7 +2906,9 @@ def main() -> None:
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
-                            trying_shorter=args.shorter, level_margin_ft=args.level_margin)
+                            trying_shorter=args.shorter, level_margin_ft=args.level_margin,
+                            rate=[{"from_s": a * 60.0, "to_s": b * 60.0, "nm": nm,
+                                   "told_s": a * 60.0 - args.rate_told * 60.0} for a, b, nm in args.rate or []])
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:

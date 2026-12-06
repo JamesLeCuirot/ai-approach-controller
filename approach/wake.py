@@ -27,6 +27,12 @@ CATEGORIES = ["J", "H", "U", "M", "S", "L"]
 RECAT_EU_FROM = {"EGKK": date(2025, 3, 26)}  # the day NATS announced it; the exact go-live is to confirm
 RADAR_MINIMUM_NM = 3.0
 SCHEME = "UK"
+# A landing rate for the session being flown: for now every pair on final needs at least this spacing, as the
+# controllers have been told (0: none). In low visibility, a strong wind or with departures to fit in, a runway takes
+# fewer aircraft an hour than wake and radar minima alone allow; the session sets this as it goes (use_rate), and
+# whoever spaces aircraft on final asks spacing_nm. The wake minima themselves (separation_nm) and their count are
+# left alone.
+RATE_NM = 0.0
 
 NAMES = {
     "UK": {"J": "Super", "H": "Heavy", "U": "Upper Medium", "M": "Lower Medium", "S": "Small", "L": "Light"},
@@ -127,6 +133,17 @@ def separation_nm(leader_type: str, follower_type: str, scheme: str | None = Non
     s = scheme or SCHEME
     pair = (category(leader_type, s), category(follower_type, s))
     return float(SEPARATION_NM[s].get(pair, RADAR_MINIMUM_NM))
+
+
+def use_rate(nm: float) -> None:
+    """The landing rate's spacing from now on (RATE_NM); 0 for none."""
+    global RATE_NM
+    RATE_NM = max(0.0, float(nm))
+
+
+def spacing_nm(leader_type: str, follower_type: str, scheme: str | None = None) -> float:
+    """The spacing a pair needs on final for now: its wake minimum, or the landing rate's where that is more."""
+    return max(separation_nm(leader_type, follower_type, scheme), RATE_NM)
 
 
 def approach_speed(actype: str) -> int:
