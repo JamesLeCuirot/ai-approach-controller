@@ -1212,11 +1212,13 @@ WAY_AGAIN_ALONG_NM, WAY_AGAIN_BEYOND_NM = 13.0, 18.0  # (having run on, it may b
 # priority: an aircraft in an emergency (squawking 7700). In a copy's score each minute it is still in the air counts
 # this much (an aircraft-minute of any other counts 0.1, a go-around 3, a loss of separation 5); it is kept off its
 # stack and told to expedite for this long; a way straight in is looked for for it this often until one is made,
-# from this near (along the approach, and from the runway), on either side of the final approach line.
+# from this near (along the approach, and from the runway), on either side of the final approach line, to meet the
+# line from URGENT_JOIN_NM out.
 URGENT_WEIGHT = 2.0
 URGENT_HELD_S = 1800.0
 URGENT_EVERY_S = 60.0
-URGENT_ALONG_NM, URGENT_BEYOND_NM = 12.0, 16.0
+URGENT_ALONG_NM, URGENT_BEYOND_NM = 11.0, 14.0
+URGENT_JOIN_NM = 8.0  # the nearest place on the final approach line it is brought straight towards (any other: WAY_JOIN_NM)
 URGENT_FINAL_NM, URGENT_KT, URGENT_FINAL_KT = 8.0, 220.0, 150.0  # (what it still has to fly when a copy ends: as the score has it)
 SHORT_ALONG_NM = (9.3, 11.5)  # shorter: an aircraft on the downwind abreast of these miles out along the approach,
 SHORT_BESIDE_NM = (3.0, 9.0)  # this far beside the final approach line, on the side the pupil's teacher works from,
@@ -1995,7 +1997,8 @@ class Trying:
                     or math.hypot(v.along, v.lateral) < (WAY_AGAIN_BEYOND_NM if often else WAY_BEYOND_NM)
                     or often >= WAY_TRIES or t - last < WAY_EVERY_S or t < flight.off_stack.get(v.cs, -1e9)):
                 continue
-            near = min(max(v.along - abs(v.lateral) / math.tan(math.radians(WAY_MEET_DEG)), WAY_JOIN_NM[0]), WAY_JOIN_NM[1])
+            nearest = URGENT_JOIN_NM if urgent is not None else WAY_JOIN_NM[0]  # (an emergency may join nearer in)
+            near = min(max(v.along - abs(v.lateral) / math.tan(math.radians(WAY_MEET_DEG)), nearest), WAY_JOIN_NM[1])
             before = flight.done.get(v.cs)[3]
             keep = (0 if before == 0 and v.alt_ft >= OWN_SPEED_ABOVE_FT
                     else max(before, min(N_SPD - 1, int((v.cas_kt - 145.0) // 10))))
