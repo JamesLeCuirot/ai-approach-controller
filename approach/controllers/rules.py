@@ -111,6 +111,10 @@ WEATHER_MARGIN_NM, WEATHER_HOLD_NM, WEATHER_STACK_S, WEATHER_FINAL_NM = 1.5, 2.0
 # closures: no landing is planned from CLOSED_BEFORE_S before the runway closes until CLOSED_AFTER_S after it opens
 # again (an aircraft within 2 NM of a closed runway goes around: World.runway_closed)
 CLOSED_BEFORE_S, CLOSED_AFTER_S = 30.0, 60.0
+# priority="room": an aircraft that lands its gap ahead of the emergency anyway, or within URGENT_WAIT_S of that,
+# stays ahead of it; one already released moves back behind it only if it can still land that late with
+# URGENT_SPARE_S to spare.
+URGENT_WAIT_S, URGENT_SPARE_S = 30.0, 30.0
 # ... and an aircraft sent back from its downwind to wait holds below the stack at one of these levels, a different
 # one from every other aircraft waiting below that stack (_parking_level)
 PARK_LEVELS_FT = (4000, 5000, 6000)
@@ -246,7 +250,7 @@ class RulesController(Controller):
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
                  release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
                  descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading",
-                 priority: bool = False, closures: bool = False, weather: bool = False):
+                 priority: bool | str = False, closures: bool = False, weather: bool = False):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -596,7 +600,21 @@ class RulesController(Controller):
         # behind it: 25.7 minutes in session 4); that, with the emergency ordered among the aircraft on base
         # once on its downwind, 16.0. Off, an emergency is planned as any arrival (every result before
         # 6 December 2026).
+        #
+        # ``priority="room"``: that, and room is made for it among the aircraft already released. The place it
+        # could land in is kept for it from the moment it declares: every aircraft on a downwind that would not
+        # land its gap ahead of it anyway moves back behind that place, on a longer downwind, if it and those
+        # behind it can all take the delay there (_moves_back: the first fuller form moved back aircraft that
+        # could not, and they turned in on time all the same); one that cannot stays ahead. The aircraft
+        # holding below it in its stack leave first, at once. An aircraft moved back that reaches its base leg
+        # before the emergency reaches its own keeps its place behind it (the second fuller form put the
+        # emergency among those on base instead, ahead of aircraft about to land). Needs ``fill``.
+        if priority not in (False, True, "room"):
+            raise ValueError(f"priority must be False, True or room, not {priority!r}")
+        if priority == "room" and not fill:
+            raise ValueError("priority room needs fill")
         self.priority = priority
+        self.room = priority == "room"
         # ``closures``: the planner keeps landings out of a closure of the runway it has been told of (``closed``:
         # the session's closures, each {"from_s", "to_s", "told_s"}; the session sets it). A landing time that
         # falls in one is moved to when the runway opens again (_open_at): an aircraft not yet released waits in
@@ -1301,7 +1319,13 @@ class RulesController(Controller):
                 plan = None  # it would land while the runway is closed, and cannot lose that much: on to its stack
             if plan is None:
                 return None  # it can't be, or its place is later than it could make it, and every later place more so
-            if i < len(line):
+            if i < len(line) and self.room and p.urgent:  # room: ahead of every one that can move back for it
+                lands = max(t + self._eta(v, plan), need)
+                if line[i][0] + self._gap_s(line[i][1], p, v) <= lands + URGENT_WAIT_S:
+                    continue  # that one lands its gap ahead of it anyway
+                if not self._moves_back(t, lands, p.actype, [(e[0], e[2]) for e in line[i:]], views):
+                    continue
+            elif i < len(line):
                 when, _, q, _, room = line[i]
                 lands = max(t + self._eta(v, plan), need)
                 spare = FILL_MARGIN_S + (STRAIGHT_AHEAD_S if self.straight_reach == "wide" else 0.0)
@@ -1314,23 +1338,48 @@ class RulesController(Controller):
         if self.straight_in and self.fixed_paths:
             self._straight_pass(t, views)
         # priority: of those not yet released, an aircraft in an emergency is dealt with first
-        first = lambda p: self.priority and p.urgent and p.stage == "inbound"  # noqa: E731
+        # room: so are the aircraft holding below it in its stack, which leave before it can; and an aircraft on
+        # base that was moved back behind an emergency still on its downwind keeps its place behind it
+        below: set[str] = set()
+        ups: list[tuple[float, float]] = []  # (its place in the order, when it lands as things stood) of each on a downwind
+        if self.room:
+            for u in self.plans.values():
+                if not u.urgent or u.cs not in views:
+                    continue
+                if u.stage == "inbound" and u.holding and not u.below_stack:
+                    below |= {q.cs for q in self._stack(u.hold_fix, views)
+                              if q.holding and q is not u and views[q.cs].alt_ft < views[u.cs].alt_ft - 300}
+                elif u.stage == "downwind":
+                    ups.append((u.key, max(u.slot_t, u.landing_t)))
+        first = lambda p: self.priority and p.stage == "inbound" and (p.urgent or p.cs in below)  # noqa: E731
+        stage = lambda p: (2 if p.stage == "base" and any(p.key > k and max(p.slot_t, p.landing_t) > when  # noqa: E731
+                                                          for k, when in ups)
+                           else {"cleared": 0, "base": 1, "downwind": 2}.get(p.stage, 3))
         if self.sequence in ("soonest", "skip"):
             rank = {p.cs: self._release_order(t, p, views) for p in self.plans.values()
                     if p.cs in views and p.stage == "inbound"}
             order = sorted((p for p in self.plans.values() if p.cs in views),
-                           key=lambda p: ({"cleared": 0, "base": 1, "downwind": 2}.get(p.stage, 3),
-                                          not first(p), rank.get(p.cs, (False, p.key))))
+                           key=lambda p: (stage(p), not first(p), p.cs not in below, rank.get(p.cs, (False, p.key))))
         else:
             order = sorted((p for p in self.plans.values() if p.cs in views),
-                           key=lambda p: ({"cleared": 0, "base": 1, "downwind": 2}.get(p.stage, 3),
-                                          not first(p), p.key))
+                           key=lambda p: (stage(p), not first(p), p.cs not in below, p.key))
+        # room: the place kept for an aircraft in an emergency not yet released that nothing in its stack holds
+        # up: [the soonest it could land, its plan, its view, its place in the line once it is kept]
+        kept = None
+        if self.room:
+            u = next((p for p in order if p.urgent and p.stage == "inbound" and p.cs not in below
+                      and not self._lower_leaves_first(p, views)), None)
+            if u is not None:
+                vu = views[u.cs]
+                probe = Plan(**{**vars(u), "side": self._side(vu), "stage": "downwind"})
+                kept = [self._open_at(t + self._eta(vu, probe, D_JOIN_FIXED_NM if self.fixed_paths
+                                                    else D_JOIN_MIN_NM)), u, vu, None]
         prev_t, prev_type = None, None
         stacks_seen: set[str] = set()
         waiting_ahead = 0  # aircraft on their way in or holding, not released in this replan, ahead of this one
         line: list[list] = []  # fill: the landing order laid out so far, each [time, type, plan, released, room]
         placed = None  # fill: the aircraft just dealt with and its place, added to the line before the next
-        for p in order:
+        for at, p in enumerate(order):
             v = views[p.cs]
             nobody_waiting = waiting_ahead == 0
             turn_ok = True
@@ -1341,8 +1390,21 @@ class RulesController(Controller):
                 if placed is not None:
                     self._line_add(line, views, *placed)
                 place = len(line)
-                if p.stage == "inbound":  # the earliest place it can take without delaying anyone
-                    place = self._line_place(line, t, views, p)
+                if kept is not None and kept[3] is None and p.stage == "downwind":
+                    # room: the emergency's place is here, ahead of this aircraft, unless this one lands its gap
+                    # ahead of it anyway or it and those behind it cannot all move back
+                    soon, u, vu = kept[:3]
+                    lands = soon if prev_t is None else max(soon, prev_t + self._gap_s(prev_type, u, vu))
+                    landing = lambda q: max(q.slot_t, q.landing_t)  # noqa: E731 (as they stood at the last look)
+                    if landing(p) + self._gap_s(p.actype, u, vu) > lands + URGENT_WAIT_S and self._moves_back(
+                            t, lands, u.actype, [(landing(q), q) for q in order[at:] if q.stage == "downwind"], views):
+                        kept[0], kept[3] = lands, len(line)
+                        prev_t, prev_type = lands, u.actype
+                if p.stage == "inbound":
+                    if kept is not None and p is kept[1] and kept[3] is not None:
+                        place = kept[3]  # room: the place kept for it
+                    else:  # the earliest place it can take without delaying anyone
+                        place = self._line_place(line, t, views, p)
                     prev_t, prev_type = (line[place - 1][0], line[place - 1][1]) if place else (None, None)
                     nobody_waiting = all(e[3] for e in line[:place])
                 placed = (p, place)
@@ -1655,6 +1717,62 @@ class RulesController(Controller):
                     when = c["to_s"] + CLOSED_AFTER_S
         return when
 
+    def _can_wait(self, t: float, q: Plan, v, until: float) -> bool:
+        """room: whether an aircraft already released could still land as late as ``until`` (with URGENT_SPARE_S to
+        spare): one on its downwind, by the longest downwind inside the RMA and what speed takes there (absorb_s;
+        with eta "speeds", FILL_ROOM_SHARE of what its slowest speeds would take, as fill reckons an aircraft's
+        room); one brought straight in, by its speed alone. Not one on base or cleared, nor one whose turn is the
+        AI's."""
+        if q.stage != "downwind" or q.ai_turn_d or q.ai_owns_turn:
+            return False
+        if q.straight:
+            return t + self._eta(v, q) + self._straight_absorb(v, q) >= until + URGENT_SPARE_S
+        hi = max(q.d_join, self.max_join(q.side))
+        slow = self.absorb_s
+        if self.eta == "speeds":
+            slow = max(slow, FILL_ROOM_SHARE * (self._eta_speeds(v, q, hi, slowest=True) - self._eta_speeds(v, q, hi)))
+        return t + self._eta(v, q, hi) + slow >= until + URGENT_SPARE_S
+
+    def _moves_back(self, t: float, lands: float, actype: str, behind: list[tuple[float, Plan]], views: dict) -> bool:
+        """room: whether the released aircraft in ``behind`` (the time each lands as things stand and its plan, in
+        landing order) can all land behind an aircraft of type ``actype`` that lands at ``lands``: each its gap
+        behind the one before it, and every one that is later for it able to wait that long (_can_wait)."""
+        n, lead = lands, actype
+        for when, q in behind:
+            need = n + self._gap_s(lead, q, views[q.cs])
+            if need <= when:
+                return True  # it lands its gap behind anyway, and those behind it are not moved
+            if not self._can_wait(t, q, views[q.cs], need):
+                return False
+            n, lead = need, q.actype
+        return True
+
+    def _urgent_up(self, t: float, p: Plan, views: dict) -> None:
+        """room: an aircraft already on its downwind has declared an emergency. It moves up the order of those
+        released, from the one just ahead of it: past each aircraft on a downwind that would not land its gap
+        ahead of the soonest it could land itself, for as long as those passed can all move back (_moves_back)."""
+        v = views[p.cs]
+        soon = t + (self._eta(v, p) if p.straight else
+                    self._eta(v, p, max(D_JOIN_FIXED_NM if self.fixed_paths else D_JOIN_MIN_NM, p.min_join)))
+        landing = lambda q: max(q.slot_t, q.landing_t)  # noqa: E731
+        fixed = max(((landing(q), q) for q in self.plans.values() if q.cs in views and q.stage in ("base", "cleared")),
+                    key=lambda e: e[0], default=None)
+        ahead = sorted((q for q in self.plans.values() if q.cs in views and q.stage == "downwind" and q is not p
+                        and q.key < p.key), key=lambda q: q.key)
+        passed: list[tuple[float, Plan]] = []
+        for k in range(len(ahead) - 1, -1, -1):
+            q = ahead[k]
+            before = (landing(ahead[k - 1]), ahead[k - 1]) if k else fixed
+            lands = soon if before is None else max(soon, before[0] + self._gap_s(before[1].actype, p, v))
+            if landing(q) + self._gap_s(q.actype, p, v) <= lands + URGENT_WAIT_S:
+                break  # that one lands its gap ahead of it anyway
+            if not self._moves_back(t, lands, p.actype, [(landing(q), q)] + passed, views):
+                break
+            passed = [(landing(q), q)] + passed
+            p.key = ((ahead[k - 1].key if k else q.key - 1.0) + q.key) / 2.0
+        if passed:
+            self.notes.append(f"{p.cs} emergency: ahead of {' '.join(q.cs for _, q in passed)}")
+
     def _line_place(self, line: list[list], t: float, views: dict, p: Plan) -> int:
         """fill=True: the place in the landing order laid out so far for an aircraft not yet released: the earliest
         where it can land the gap behind the one before it and the gap (and FILL_MARGIN_S) ahead of the one after,
@@ -1685,7 +1803,9 @@ class RulesController(Controller):
         move back if it takes some of their gap."""
         released = p.stage != "inbound"
         room = 0.0
-        if released and p.stage == "downwind" and self.eta == "speeds" and not p.straight:
+        if self.room and p.urgent:
+            pass  # room: nobody is put in ahead of an emergency on the strength of what it could lose by slowing
+        elif released and p.stage == "downwind" and self.eta == "speeds" and not p.straight:
             v = views[p.cs]
             room = max(0.0, FILL_ROOM_SHARE * (self._eta_speeds(v, p, slowest=True) - self._eta_speeds(v, p))
                        - (p.slot_t - p.landing_t))
@@ -1787,6 +1907,8 @@ class RulesController(Controller):
                     p.urgent = True  # (and the landing order is planned again at once)
                     self.last_plan_t = -1e9
                     self.notes.append(f"{p.cs} emergency: priority")
+                    if self.room and p.stage == "downwind":
+                        self._urgent_up(t, p, views)
         if t - self.last_plan_t >= 30:
             if self.weather and self.storms:
                 self._stacks_for_weather(t, views)

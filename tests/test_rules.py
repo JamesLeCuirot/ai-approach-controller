@@ -747,3 +747,102 @@ def test_an_aircraft_sent_back_for_a_closure_waits_at_a_level_of_its_own():
     c.plans["MORE"] = Plan("MORE", "A320", 9.0, c.south, stage="downwind", hold_fix="WILLO")
     assert c._closed_out(100.0, c.plans["MORE"], views["MORE"], 3060.0, views)
     assert (c.plans["MORE"].hold_fix, c.plans["MORE"].park) == ("TIMBA", 4000)  # WILLO has no level left: the other stack
+
+
+def _room_scene(priority):
+    """An emergency holding at WILLO that could land in ``soon`` seconds, and an aircraft already released, on its
+    downwind, that as things stand lands about then: too near for the emergency to land a gap ahead of it."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.controllers.rules import D_JOIN_FIXED_NM, Plan, RulesController
+
+    ap = egkk.load()
+    c = RulesController(ap, "26L", fixed_paths=True, speeds="slot", wind_aware=True, stretch=True, release="eager",
+                        descent="plan", height_by="time", eta="speeds", fill=True, downwind="fresh", absorb_s=20,
+                        priority=priority)  # (26L: its downwind can be 3 NM longer inside the RMA; 08R's cannot)
+    assert c.max_join(c.south) >= D_JOIN_FIXED_NM + 3.0
+    hold = _fd_view(ap, "26L", 0.0, 10.0 * c.south, 80.0, alt=7000.0)
+    urgent = Plan("URG", "A320", 500.0, c.south, stage="inbound", holding=True, hold_fix="WILLO", direct_sent=True)
+    soon = c._eta(hold, Plan(**{**vars(urgent), "stage": "downwind"}), D_JOIN_FIXED_NM)
+    gap = c._gap_s("A320", urgent, hold)
+    far = Plan("FAR", "A320", 0.0, c.south, stage="downwind", d_join=D_JOIN_FIXED_NM, level=5000)
+    for along in (x / 2.0 for x in range(-40, 10)):  # where on its downwind the released one lands about when it could
+        there = _fd_view(ap, "26L", along, 6.0 * c.south, 80.0, alt=5000.0)
+        if abs(c._eta(there, far, D_JOIN_FIXED_NM) - soon) < 0.3 * gap:
+            break
+    else:
+        raise AssertionError("no such place on the downwind")
+    far.landing_t = far.slot_t = c._eta(there, far, D_JOIN_FIXED_NM)
+    view = lambda v, cs, **more: SimpleNamespace(**{**vars(v), "cs": cs, "cleared": None, **more})  # noqa: E731
+    views = [view(there, "FAR", phase="vectoring"), view(hold, "URG", phase="holding", emergency=True)]
+    c.plans = {"FAR": far, "URG": urgent}
+    c.last_plan_t = 0.0
+    return c, views, soon, gap
+
+
+def test_room_is_made_for_an_emergency_among_the_aircraft_already_released():
+    """priority="room": an aircraft on its downwind that would not land its gap ahead of the emergency moves back
+    behind it on a longer downwind, and the emergency leaves its stack for the place kept for it; with
+    priority=True (first among those not yet released, nothing released moved back) it lands behind that one."""
+    from approach.controllers.rules import D_JOIN_FIXED_NM
+
+    c, views, soon, gap = _room_scene(True)
+    c.decide(10.0, views)
+    far, urgent = c.plans["FAR"], c.plans["URG"]
+    assert urgent.urgent and max(urgent.slot_t, urgent.landing_t) > max(far.slot_t, far.landing_t)  # behind it
+
+    c, views, soon, gap = _room_scene("room")
+    c.decide(10.0, views)
+    far, urgent = c.plans["FAR"], c.plans["URG"]
+    assert urgent.stage == "downwind" and urgent.key < far.key  # released, and ahead of it in the order
+    assert far.slot_t >= urgent.slot_t + 0.9 * gap and far.d_join > D_JOIN_FIXED_NM + 0.5  # a longer downwind for it
+    assert urgent.slot_t < 10.0 + soon + 0.5 * gap  # the emergency lands about as soon as it can fly there
+
+
+def test_an_aircraft_that_cannot_take_the_delay_is_not_moved_back_for_an_emergency():
+    """room: an aircraft on base cannot wait, nor one whose longest downwind and slowest speeds do not reach the
+    time asked; and nobody is moved back when one of those behind could not follow (the first fuller form of the
+    priority moved such aircraft back, and they turned in on time all the same)."""
+    from approach.controllers.rules import URGENT_SPARE_S, Plan
+
+    c, views, soon, gap = _room_scene("room")
+    v = {x.cs: x for x in views}
+    far = c.plans["FAR"]
+    hi = max(far.d_join, c.max_join(far.side))
+    latest = c._eta(v["FAR"], far, hi) + max(c.absorb_s, 0.5 * (c._eta_speeds(v["FAR"], far, hi, slowest=True)
+                                                                   - c._eta_speeds(v["FAR"], far, hi)))
+    assert c._can_wait(0.0, far, v["FAR"], latest - URGENT_SPARE_S - 1.0)
+    assert not c._can_wait(0.0, far, v["FAR"], latest - URGENT_SPARE_S + 1.0)
+    assert not c._can_wait(0.0, Plan(**{**vars(far), "stage": "base"}), v["FAR"], 0.0)
+    now = far.landing_t
+    assert c._moves_back(0.0, now - gap, "A320", [(now, far)], v)  # it lands its gap behind anyway
+    assert c._moves_back(0.0, now, "A320", [(now, far)], v)  # a gap later: it can wait that long
+    stuck = Plan(**{**vars(far), "cs": "FAR", "stage": "base"})
+    assert not c._moves_back(0.0, now, "A320", [(now, far), (now + gap, stuck)], v)  # the one behind it could not
+    assert c._moves_back(0.0, now, "A320", [(now, far), (now + 3 * gap, stuck)], v)  # ... unless it is not delayed
+
+
+def test_with_room_the_aircraft_holding_below_an_emergency_in_its_stack_leave_first():
+    """room: an emergency holding above another aircraft in its stack cannot leave before it; that aircraft is dealt
+    with first among those not yet released, ahead of one that has waited longer in the other stack."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.controllers.rules import Plan, RulesController
+
+    ap = egkk.load()
+    c = RulesController(ap, "08R", fixed_paths=True, speeds="slot", wind_aware=True, stretch=True, release="eager",
+                        descent="plan", height_by="time", eta="speeds", fill=True, priority="room")
+    here = _fd_view(ap, "08R", 0.0, 10.0 * c.south, 270.0, alt=7000.0)
+    view = lambda cs, alt, **more: SimpleNamespace(**{**vars(here), "cs": cs, "alt_ft": alt, "target_alt": alt,  # noqa: E731
+                                                      "phase": "holding", "cleared": None, **more})
+    views = [view("OLD", 7000.0), view("LOW", 7000.0), view("URG", 8000.0, emergency=True)]
+    c.plans = {"OLD": Plan("OLD", "A320", 0.0, c.south, stage="inbound", holding=True, hold_fix="TIMBA", direct_sent=True),
+               "LOW": Plan("LOW", "A320", 300.0, c.south, stage="inbound", holding=True, hold_fix="WILLO", direct_sent=True),
+               "URG": Plan("URG", "A320", 500.0, c.south, stage="inbound", holding=True, hold_fix="WILLO", direct_sent=True)}
+    c.last_plan_t = 0.0
+    c.decide(10.0, views)
+    low, old, urgent = c.plans["LOW"], c.plans["OLD"], c.plans["URG"]
+    assert urgent.urgent and urgent.stage == "inbound"  # it cannot leave through the one below it
+    assert low.stage == "downwind" and old.stage == "inbound"  # the one below it goes first, ahead of the longest waiting
