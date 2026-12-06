@@ -204,3 +204,21 @@ def test_an_emergency_is_declared_when_due_and_how_it_was_handled_is_kept():
     assert em["landed_s"] == 2100.0 and em["minutes"] == 15.0 and em["overtaken"] == 1
     # BBB2 (4 NM out, 9 beside the line) had less to fly than DDD4 (in a hold 30 NM beside it): no aircraft passed it
     assert em["nearer"] == ["AAA1", "BBB2", "CCC3", "EEE5"] and em["passed_by"] == 0
+
+
+@needs_gym
+def test_a_closed_runways_go_arounds_are_counted_apart():
+    from types import SimpleNamespace
+
+    from approach.ai.env import SpeedEnv
+
+    env = object.__new__(SpeedEnv)
+    env.counts = {"landed": 0, "go_arounds": 0}
+    env.reward_w = {"landing": 0.0, "go_around": 0.0, "per_aircraft_minute": 0.0}
+    ticks = iter([[{"kind": "go_around", "cs": "AAA1", "reason": "runway closed"}],
+                  [{"kind": "go_around", "cs": "BBB2", "reason": "unstable at 1,000 ft"}]])
+    env.session = SimpleNamespace(done=False, t=1.0, views=[], world=SimpleNamespace(pilots={}),
+                                  tick=lambda: next(ticks))
+    env.rate = []
+    env._advance(2)
+    assert env.counts["go_arounds"] == 2 and env.counts["closed_go_arounds"] == 1

@@ -1319,6 +1319,8 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
         env.emergency_plan = []
     if getattr(env, "rate", None):
         env.rate = [r for r in env.rate if r["told_s"] <= env.session.t]
+    if getattr(world, "closed", None):  # (nor is the runway closed for a spell the controllers have not been told of)
+        world.closed = [c for c in world.closed if c.get("told_s", c["from_s"]) <= env.session.t]
     flight.explore = 0.0
     log = {"losses": [], "go_arounds": [], "gaps": []}
     _instrument(env, log)
@@ -2595,7 +2597,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
-        emergency: list[dict] | None = None, trying_priority: bool = False) -> tuple[list[dict], dict]:
+        emergency: list[dict] | None = None, trying_priority: bool = False,
+        closed: list[dict] | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2631,7 +2634,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True,
                            **({"extra": s["extra"]} if "extra" in s else {}),
                            **({"rate": s.get("rate") or rate} if s.get("rate") or rate else {}),
-                           **({"emergency": s.get("emergency") or emergency} if s.get("emergency") or emergency else {})})
+                           **({"emergency": s.get("emergency") or emergency} if s.get("emergency") or emergency else {}),
+                           **({"closed": s.get("closed") or closed} if s.get("closed") or closed else {})})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
@@ -2654,6 +2658,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "approaches_broken_off": broken.total(),
+                     **({"runway_closed_min": round(sum(c["to_s"] - c["from_s"] for c in env.closed) / 60.0, 1),
+                         "closed_go_arounds": info["counts"].get("closed_go_arounds", 0)}
+                        if s.get("closed") or closed else {}),
                      **({"emergency": urgent["cs"], "emergency_nm_out": urgent["nm_out"],
                          "emergency_minutes": "" if urgent["minutes"] is None else urgent["minutes"],
                          "emergency_least_min": urgent["least_min"], "emergency_overtaken": urgent["overtaken"],
@@ -3193,6 +3200,12 @@ def main() -> None:
                    help="an aircraft declares an emergency (squawks 7700) AT_MIN minutes into every session flown: "
                         "the one PICK (0 to 1) of the way down the list of those at least 12 NM out and not yet on "
                         "the final approach, least to fly first (1: the last of them). May be given more than once")
+    a.add_argument("--closed", type=float, nargs=2, action="append", metavar=("FROM_MIN", "TO_MIN"),
+                   help="the runway is closed from FROM_MIN to TO_MIN minutes into every session flown (an inspection, "
+                        "something on the runway): no aircraft lands, and one within 2 NM goes around. May be given "
+                        "more than once")
+    a.add_argument("--closed-told", type=float, default=5.0, metavar="MIN",
+                   help="with --closed: how many minutes before it closes the controller is told (0: as it closes)")
     a.add_argument("--priority", action="store_true",
                    help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
                         "once, told to expedite, a way straight in looked for with room made, and its minutes in the "
@@ -3318,7 +3331,9 @@ def main() -> None:
                             rate=[{"from_s": a * 60.0, "to_s": b * 60.0, "nm": nm,
                                    "told_s": a * 60.0 - args.rate_told * 60.0} for a, b, nm in args.rate or []],
                             emergency=[{"at_s": at * 60.0, "pick": pick} for at, pick in args.emergency or []],
-                            trying_priority=args.priority)
+                            trying_priority=args.priority,
+                            closed=[{"from_s": a * 60.0, "to_s": b * 60.0, "told_s": a * 60.0 - args.closed_told * 60.0}
+                                    for a, b in args.closed or []])
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:
