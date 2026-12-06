@@ -1,0 +1,11 @@
+# The second teaching round: every surprise together (begun 6 December 2026)
+
+How the round is made, kept so that it can be made again. The recordings and the fitted network are not in the repository; the scripts write to a scratch folder (`SC`), which is the only thing to change in them. [`../teaching_round_1`](../teaching_round_1/) has the first round's.
+
+Why a second round. The first fit learnt its closures from a teacher that sent aircraft back to wait at whatever level they had; a network half taught from those hours parked eight at one level and never took them out ([`../teacher_closures`](../teacher_closures/)). The teacher now gives each a level of its own, and it plans round storm cells ([`../teacher_weather`](../teacher_weather/)); the network has eight more inputs that show it the weather.
+
+1. `record3.sh` (from `wip/weather-seen`): hours with one to three storm cells in nine sessions of ten, crews going round them, the teacher planning round them: the teacher alone (120), the network kept aboard (100), hard hours with it aboard (60).
+2. `record4.sh` (from `wip/runway-change`): the first round's closure hours recorded again, on the same seeds, with the teacher that gives a waiting level: the teacher alone (100), the network aboard (80), hard hours (60).
+3. `fit2.sh <name> <passes>` (from `wip/runway-change`): the network kept taught on with six tenths of the sessions of nine sets (`subset.py` cuts them: what the machine's memory holds): the first round's emergencies and rates (teacher alone, network aboard, hard hours), its ordinary busy hours with the network aboard, the new closure hours (teacher alone, network aboard) and the weather hours (all three).
+4. `alone2.sh <network> <tag> <arm> <sessions>`: a network flown alone, with no trying (a minute a session), on busy practice sessions with nothing happening, an emergency, the runway closed, a landing rate, storm cells with crews going round them, or a change of runway: a quick look at what it has learnt before the long flights. `tally_alone.py` sets two networks side by side.
+5. `eval2.sh <network> <tag> <arm> <sessions>`: the same sessions with the network trying before it speaks: the flights that count.
