@@ -474,7 +474,7 @@ class SpeedEnv(gym.Env if gym else object):
         # the stacks' order (stack_order): who is holding where and since when, how many have left a stack, and those
         # that left while an aircraft that was in the same stack before them was still in it
         self.holders: dict[str, tuple[str, float]] = {}
-        self.stacks = {"exits": 0, "out_of_turn": 0, "who": []}
+        self.stacks = {"exits": 0, "out_of_turn": 0, "from_above": 0, "who": []}
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0, "decisions": 0, "base_turns": 0,
                        "turns_held": 0}
@@ -639,9 +639,11 @@ class SpeedEnv(gym.Env if gym else object):
     def stack_order(self, views: dict) -> None:
         """Whether the stacks are emptied in order (stage 4's gate): an aircraft is in a stack from when it begins to
         hold at a fix until it is no longer holding there; one that leaves while an aircraft that was in the same
-        stack before it is still in it has left out of turn, unless it has declared an emergency (priority). Kept in
-        ``stacks``: how many have left a stack, how many of them out of turn, and which (callsign, fix, the session's
-        second)."""
+        stack before it is still in it has left out of turn, unless it has declared an emergency (priority); one
+        that leaves while an aircraft is still holding more than 300 ft below it in the same stack has left from
+        above (a stack is emptied from the bottom), emergency or not. Kept in ``stacks``: how many have left a
+        stack, how many of them out of turn and how many from above, and which left out of turn (callsign, fix, the
+        session's second)."""
         holders = getattr(self, "holders", None)
         if holders is None:
             return
@@ -650,6 +652,9 @@ class SpeedEnv(gym.Env if gym else object):
             fix, since = holders.pop(cs)
             self.stacks["exits"] += 1
             v = views.get(cs)
+            if v is not None and any(f == fix and c in now and c in views and views[c].alt_ft < v.alt_ft - 300.0
+                                     for c, (f, _) in holders.items()):
+                self.stacks["from_above"] = self.stacks.get("from_above", 0) + 1
             if (any(f == fix and t < since for f, t in holders.values())
                     and not (v is not None and getattr(v, "emergency", False))):
                 self.stacks["out_of_turn"] += 1

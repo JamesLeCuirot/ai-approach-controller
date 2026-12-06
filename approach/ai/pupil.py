@@ -2965,7 +2965,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                          "in_the_air_at_the_takeover": first["carried"] if first and first.get("takeover") else ""}
                         if takeover else {}),
                      **({"stack_exits": (info.get("stacks") or {}).get("exits", ""),
-                         "stack_exits_out_of_turn": (info.get("stacks") or {}).get("out_of_turn", "")}
+                         "stack_exits_out_of_turn": (info.get("stacks") or {}).get("out_of_turn", ""),
+                         "stack_exits_from_above": (info.get("stacks") or {}).get("from_above", "")}
                         if stack_order else {}),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
@@ -3063,7 +3064,8 @@ def joined(before: dict, after: dict, carried: int) -> dict:
             counts[k] = counts.get(k, 0) + v
     stacks = None
     if before.get("stacks") and after.get("stacks"):
-        stacks = {k: before["stacks"][k] + after["stacks"][k] for k in ("exits", "out_of_turn", "who")}
+        stacks = {k: before["stacks"].get(k, 0) + after["stacks"].get(k, 0) for k in ("exits", "out_of_turn", "from_above")}
+        stacks["who"] = list(before["stacks"]["who"]) + list(after["stacks"]["who"])
     return {**after, "counts": counts, "gaps": list(before.get("gaps", [])) + list(after.get("gaps", [])),
             "stacks": stacks,
             "scores": {**b, "arrivals": n_a + n_b - carried, "minutes_per_arrival_all": round(minutes / n, 1)},
@@ -3655,8 +3657,9 @@ def main() -> None:
                    help="with --storms: the simulated crews turn away from a storm cell by themselves, as real ones "
                         "do, and turn back onto their way once it is clear; each time one does is counted")
     a.add_argument("--stack-order", action="store_true",
-                   help="two more columns in the scores: how many aircraft left a stack, and how many of them left "
-                        "while one that was in the same stack before them was still in it (out of turn)")
+                   help="three more columns in the scores: how many aircraft left a stack, how many of them left "
+                        "while one that was in the same stack before them was still in it (out of turn), and how "
+                        "many left while one was still holding below them in it (from above)")
     a.add_argument("--priority", action="store_true",
                    help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
                         "once, told to expedite, a way straight in looked for with room made, and its minutes in the "

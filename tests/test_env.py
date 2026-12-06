@@ -236,22 +236,26 @@ def test_an_aircraft_that_leaves_a_stack_before_one_that_was_in_it_first_is_coun
     from approach.ai.env import SpeedEnv
 
     env = object.__new__(SpeedEnv)
-    env.holders, env.stacks, env.session = {}, {"exits": 0, "out_of_turn": 0, "who": []}, SimpleNamespace(t=0)
+    env.holders, env.session = {}, SimpleNamespace(t=0)
+    env.stacks = {"exits": 0, "out_of_turn": 0, "from_above": 0, "who": []}
+    levels = {"A": 7000.0, "B": 8000.0, "C": 9000.0, "D": 8000.0, "E": 9000.0, "T": 7000.0}
 
     def at(t, **phases):  # callsign -> (phase, fix[, emergency])
         env.session.t = t
-        env.stack_order({cs: SimpleNamespace(cs=cs, phase=p[0], fix=p[1], emergency=len(p) > 2 and p[2])
-                         for cs, p in phases.items()})
+        env.stack_order({cs: SimpleNamespace(cs=cs, phase=p[0], fix=p[1], emergency=len(p) > 2 and p[2],
+                                             alt_ft=levels[cs]) for cs, p in phases.items()})
 
     hold = lambda fix, *more: ("holding", fix, *more)  # noqa: E731
     at(10, A=hold("WILLO"), B=("vectoring", "WILLO"), T=hold("TIMBA"))
     at(20, A=hold("WILLO"), B=hold("WILLO"), T=hold("TIMBA"))
     at(30, A=hold("WILLO"), B=hold("WILLO"), C=hold("WILLO"), T=hold("TIMBA"))
     at(40, A=hold("WILLO"), B=("vectoring", None), C=hold("WILLO"), T=hold("TIMBA"))  # B before A: out of turn
-    assert env.stacks == {"exits": 1, "out_of_turn": 1, "who": [("B", "WILLO", 40)]}
+    assert env.stacks == {"exits": 1, "out_of_turn": 1, "from_above": 1, "who": [("B", "WILLO", 40)]}  # and from above A
     at(50, A=("vectoring", None), C=hold("WILLO"), T=("vectoring", None))  # A (first in) and T (alone): in turn
     assert (env.stacks["exits"], env.stacks["out_of_turn"]) == (3, 1)
     at(60, C=hold("WILLO"), D=hold("WILLO"), E=hold("WILLO", True))
     at(70, C=hold("WILLO"), D=hold("WILLO"), E=("vectoring", None, True))  # the emergency: priority, in turn
+    assert env.stacks["from_above"] == 2  # ... though it left from above D, and that is counted
     at(80, C=hold("WILLO"))  # D has landed or gone: it left before C, out of turn
     assert (env.stacks["exits"], env.stacks["out_of_turn"]) == (5, 2) and env.stacks["who"][-1][0] == "D"
+    assert env.stacks["from_above"] == 2  # (D was the lowest left in the stack: not from above)
