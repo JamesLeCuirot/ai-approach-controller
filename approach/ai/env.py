@@ -455,6 +455,9 @@ class SpeedEnv(gym.Env if gym else object):
             cells = storm_cells.draw(seed_pilots ^ 0x5707, cells, self.airport, scenario.runway)
         self.storms = [dict(c) for c in cells]
         self.session.world.storms = self.storms
+        # crews_avoid: the simulated crews turn away from a cell by themselves (World.avoid_weather), as real ones
+        # do; each time one turns off its way is counted (counts["weather_deviations"], at the session's end)
+        self.session.world.avoid_weather = bool(options.get("crews_avoid"))
         if getattr(self.session, "safety", None) is not None:
             self.session.safety.storms = self.storms
         self.in_cells: set[str] = set()
@@ -517,6 +520,8 @@ class SpeedEnv(gym.Env if gym else object):
             info = {}
             if terminated:
                 log = self.session.finish()
+                if getattr(self.session.world, "avoid_weather", False):
+                    self.counts["weather_deviations"] = self.session.world.deviations
                 info = {"scores": log.scores, "counts": dict(self.counts), "gaps": list(self.gaps),
                         "scenario": log.meta["scenario"], "wind": self.wind_hour,
                         **({"emergencies": [dict(e) for e in self.emergencies.values()]}
