@@ -1232,3 +1232,18 @@ def test_the_look_for_a_shorter_final_turns_an_aircraft_off_the_downwind_only_wh
     quiet["told_mode"] = {"AAA1": 1}
     tries, forced, jobs = flown(lambda k, change: dict(quiet), view(), looks=4)
     assert not forced and tries.stats["looks_for_a_shorter_final"] == 2  # nothing gained: tried twice, and no more
+
+
+def test_an_aircraft_on_the_localiser_can_be_left_at_its_level():
+    """As it stands a level above the one an aircraft has is among the changes tried for it wherever it is. With
+    final_levels off it is not tried for an aircraft on the localiser: a climb there is a go-around by another
+    name. Off the localiser nothing changes."""
+    tries, _ = _trying({"AAA1": [6, 10, 2, 2], "BBB2": [1, 20, 2, 6]}, {}, None)
+    on_final = lambda loc: SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=2400.0, loc=loc)])  # noqa: E731
+    tries.env.session.world = on_final(True)
+    assert ("AAA1", 2, 3) in tries.alternatives("AAA1", going_around=True)  # as it stands: 4,000 ft where it has 3,000
+    tries.final_levels = False
+    assert [c for c in tries.alternatives("AAA1", going_around=True) if c[1] == 2] == []
+    assert [c for c in tries.alternatives("AAA1", going_around=True) if c[1] == 3]  # its speed may still be changed
+    tries.env.session.world = on_final(False)
+    assert ("AAA1", 2, 3) in tries.alternatives("AAA1", going_around=True)  # not yet on the localiser: as ever

@@ -42,6 +42,7 @@ V_SEP_FT = 1000.0
 # With lookahead="model": two aircraft holding this close to each other are in the same stack. The hold takes each
 # anywhere around the racetrack, so only height keeps them apart, and the check counts them as one above the other.
 SAME_STACK_NM = 10.0  # WILLO and TIMBA are 17 NM apart; a hold reaches up to about 8 NM from its fix
+SEEN_FPM = 200.0  # stack_seen: an aircraft changing height at this rate or more is taken to go on at the rate seen
 TURN_RATE_DEG_S = 2.0
 CLIMB_FT_S = 25.0
 AREA_RADIUS_NM = 40.0
@@ -70,7 +71,8 @@ class Track:
 
 class SafetyCheck:
     def __init__(self, airport: Airport, runway: str, lookahead: str = "old", descents: str = "by_height",
-                 speed_check: bool = False, level_margin_ft: float | None = None):
+                 speed_check: bool = False, level_margin_ft: float | None = None,
+                 stack_seen: bool | None = None):
         """``level_margin_ft`` (0: off; with the model's look-ahead; None: from the environment variable
         APPROACH_LEVEL_MARGIN_FT): a level (or an expedite) is also blocked where it would leave the aircraft less
         than the vertical minimum plus this margin from another that is still changing height, within the lateral
@@ -88,7 +90,19 @@ class SafetyCheck:
         slowly, and one coming down behind it at its own speed can close on it from above; while rates went by
         height alone a speed could not do that, and speeds were not tested. On the 120 test sessions in the standard
         world (2 December 2026) two of the look-ahead's losses of separation were an aircraft told 250 kt and then
-        180 kt half a minute later, with another descending onto it 800 ft above."""
+        180 kt half a minute later, with another descending onto it 800 ft above.
+
+        ``stack_seen`` (off; with the margin; None: on where the environment variable APPROACH_STACK_SEEN is set to
+        1): by a stack, a level is judged on what is seen, not on what is predicted. Two things. An aircraft counts
+        as at a stack from when it could be there, not from where its predicted track puts it: one holding at a fix
+        throughout, and one bound for the fix from the moment of the look-ahead by which, flying straight at it at
+        its speed over the ground, it could be within SAME_STACK_NM of it; two aircraft at one stack are separated
+        by height or not at all. And an aircraft that is already changing height is taken to go on no faster than
+        it is seen to be going (_seen), where the model has a typical crew's rate. Of the losses of separation left
+        with the margin on twenty-four hard hours (6 December 2026), two were these: a holder at 12,000 ft cleared
+        down through the level of an arrival 16 NM away and bound for its stack, which the predicted tracks kept
+        more than ten miles off for the whole look-ahead (they met 595 ft apart); and a holder given the level an
+        arrival was coming down through at 750 ft/min, where the model had it clear in a minute (822 ft apart)."""
         if lookahead not in ("old", "model"):
             raise ValueError("lookahead must be 'old' or 'model'")
         self.airport = airport
@@ -99,6 +113,9 @@ class SafetyCheck:
         if level_margin_ft is None:
             level_margin_ft = float(os.environ.get("APPROACH_LEVEL_MARGIN_FT", "0") or 0)
         self.level_margin_ft = float(level_margin_ft) if lookahead == "model" else 0.0
+        if stack_seen is None:
+            stack_seen = os.environ.get("APPROACH_STACK_SEEN", "") == "1"
+        self.stack_seen = bool(stack_seen) and self.level_margin_ft > 0
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
@@ -287,18 +304,32 @@ class SafetyCheck:
             return {cs for cs, t in tracks.items() if on and fix and cs != instr.callsign and t.fix == fix}
 
         mates = mates_of(tracks[instr.callsign].fix if instr.callsign in tracks else None)
+        there = self._there(tracks) if self.stack_seen else {}  # stack_seen: from which step each could be at its stack
 
-        def conflicts(pred, mates: set[str] = mates) -> tuple[int, str, float, float] | None:
-            """The first loss of separation in a prediction."""
+        def at_one_stack(other: str, k: int, fix) -> bool:
+            """stack_seen: whether this aircraft, at or bound for ``fix``, and ``other`` could both be at that
+            stack by step k of the look-ahead."""
+            a, b = there.get(instr.callsign), there.get(other)
+            if fix is None or b is None or b[0] != fix:
+                return False
+            mine = a[1] if a is not None and a[0] == fix else self._from_step(tracks[instr.callsign], fix)
+            return k >= mine and k >= b[1]
+
+        def conflicts(pred, mates: set[str] = mates, heights=None, fix=None) -> tuple[int, str, float, float] | None:
+            """The first loss of separation in a prediction. ``heights`` (stack_seen): each aircraft's height at
+            each step with the rate it is seen changing height at (_seen), used for pairs at one stack."""
             me = pred[i]
+            fix = fix if fix is not None else (tracks[instr.callsign].fix if instr.callsign in tracks else None)
             for k in range(pred.shape[1]):
                 for j, other in enumerate(names):
                     if j == i:
                         continue
                     h = math.hypot(pred[j, k, 0] - me[k, 0], pred[j, k, 1] - me[k, 1])
+                    v = abs(pred[j, k, 2] - me[k, 2])
                     if other in stack or (other in mates and h < SAME_STACK_NM):
                         h = 0.0
-                    v = abs(pred[j, k, 2] - me[k, 2])
+                    if heights is not None and (h == 0.0 or at_one_stack(other, k, fix)):
+                        h, v = 0.0, min(v, abs(heights[j, k] - heights[i, k]))
                     if h < H_SEP_NM and v < V_SEP_FT:
                         return k, other, h, v
             return None
@@ -309,7 +340,8 @@ class SafetyCheck:
             return new is not None and (base is None or new[0] < base[0])
 
         without = self._model.predict(state, self._pilot)[0]
-        base = conflicts(without)
+        seen_without = self._seen(without, views) if self.stack_seen else None
+        base = conflicts(without, heights=seen_without)
         if instr.kind in ("direct", "hold"):
             # Told to go to a fix or to hold at it, the aircraft joins the others at or bound for that fix: flown
             # towards it, is it then nearer a loss of separation with one of them than it was on its own way?
@@ -317,7 +349,8 @@ class SafetyCheck:
             me = tracks[instr.callsign]
             bearing = math.degrees(math.atan2(fx - me.x, fy - me.y)) % 360.0
             towards = self._model.predict(state, self._pilot, (i, "heading", bearing))[0]
-            new = conflicts(towards, mates_of(str(instr.value)))
+            new = conflicts(towards, mates_of(str(instr.value)), self._seen(towards, views) if self.stack_seen else None,
+                            str(instr.value))
             if worse(new, base):
                 k, other, h, v = new
                 return False, (f"would bring it by {instr.value} within {v:,.0f} ft of {other}, bound for it too, "
@@ -325,21 +358,78 @@ class SafetyCheck:
             return True, ""
         value = 0.0 if instr.kind == "expedite" else float(instr.value)
         with_it = self._model.predict(state, self._pilot, (i, instr.kind, value))[0]
-        new = conflicts(with_it)
+        seen_with = None
+        if self.stack_seen:
+            seen_with = self._seen(with_it, views, i, value if instr.kind == "altitude" else None)
+        new = conflicts(with_it, heights=seen_with)
         if worse(new, base):
             k, other, h, v = new
             return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
         if self.level_margin_ft > 0 and instr.kind in ("altitude", "expedite"):
+            if self.stack_seen:  # (the heights at the rates seen, and the pairs that could be at one stack)
+                fix = tracks[instr.callsign].fix if instr.callsign in tracks else None
+                one = {(other, k) for other in names for k in range(with_it.shape[1]) if at_one_stack(other, k, fix)}
+                without, with_it = without.copy(), with_it.copy()
+                without[:, :, 2], with_it[:, :, 2] = seen_without, seen_with
+            else:
+                one = frozenset()
             closer = self._closer(without, with_it, i, names, stack, {cs for cs, t in tracks.items() if t.holding},
-                                  mates)
+                                  mates, one)
             if closer is not None:
                 k, other, h, v = closer
                 return False, (f"would leave it {v:,.0f} ft from {other}, {h:.1f} NM away, in about {(k + 1) * STEP_S} s, "
                                f"closer than it would be")
         return True, ""
 
+    def _from_step(self, t: Track, fix: str) -> int:
+        """stack_seen: the step of the look-ahead from which an aircraft at or bound for ``fix`` could be at that
+        stack: 0 for one holding; for another, the first by which, flying straight at the fix at its speed over the
+        ground, it would be within SAME_STACK_NM of it (a step beyond the look-ahead where it could not be)."""
+        if t.holding:
+            return 0
+        fx, fy = self.airport.xy(self._fix(fix))
+        miles = math.hypot(fx - t.x, fy - t.y) - SAME_STACK_NM
+        if miles <= 0.0:
+            return 0
+        return int(math.ceil(miles / max(t.gs_kt, 120.0) * 3600.0 / STEP_S)) - 1
+
+    def _there(self, tracks: dict[str, Track]) -> dict[str, tuple[str, int]]:
+        """stack_seen: for each aircraft at or bound for a fix, the fix and the step from which it could be at
+        that stack (_from_step)."""
+        out = {}
+        for cs, t in tracks.items():
+            if t.fix:
+                try:
+                    out[cs] = (t.fix, self._from_step(t, t.fix))
+                except KeyError:  # (a fix the airport does not know)
+                    continue
+        return out
+
+    @staticmethod
+    def _seen(pred, views, i: int | None = None, new_level: float | None = None):
+        """stack_seen: each aircraft's height at each step of a prediction, with an aircraft that is changing
+        height now (SEEN_FPM or more) going on no faster than it is seen to be going: the model flies a typical
+        crew, and the crew in front of the controller may be half as fast. Towards the level it has (aircraft ``i``:
+        ``new_level``, the one it is being given, where that is in the same direction), and no further."""
+        import numpy as np
+
+        heights = np.array(pred[:, :, 2], dtype=float)
+        t = (np.arange(heights.shape[1]) + 1.0) * STEP_S / 60.0  # minutes from now
+        for j, v in enumerate(views):
+            rate = float(getattr(v, "vs_fpm", 0.0))
+            if abs(rate) < SEEN_FPM:
+                continue
+            target = float(new_level) if j == i and new_level is not None else float(v.target_alt)
+            if (target - v.alt_ft) * rate <= 0.0:
+                continue  # (not on its way to that level at the rate seen: the model's prediction stands)
+            if rate < 0.0:
+                heights[j] = np.maximum(heights[j], np.maximum(v.alt_ft + rate * t, target))
+            else:
+                heights[j] = np.minimum(heights[j], np.minimum(v.alt_ft + rate * t, target))
+        return heights
+
     def _closer(self, without, with_it, i: int, names: list[str], near: set[str], holders: set[str] = frozenset(),
-                mates: set[str] = frozenset()) -> tuple[int, str, float, float] | None:
+                mates: set[str] = frozenset(), one: frozenset = frozenset()) -> tuple[int, str, float, float] | None:
         """level_margin_ft: the first time in the look-ahead at which the instruction leaves the aircraft less than
         the vertical minimum plus the margin from another that is still changing height, within the lateral minimum
         of it, closer than without the instruction. Whether the aircraft itself is still changing height then makes
@@ -374,7 +464,8 @@ class SafetyCheck:
                     continue
                 level = abs(with_it[j, k, 2] - with_it[j, k - 1, 2]) < 1.0
                 h = math.hypot(with_it[j, k, 0] - me[k, 0], with_it[j, k, 1] - me[k, 1])
-                if other in near or ((holding or other in holders or other in mates) and h < SAME_STACK_NM):
+                if (other in near or ((holding or other in holders or other in mates) and h < SAME_STACK_NM)
+                        or (other, k) in one):  # (``one``, stack_seen: the two could be at one stack by then)
                     h = 0.0
                 v = abs(with_it[j, k, 2] - me[k, 2])
                 if (h < H_SEP_NM and v < V_SEP_FT + (0.0 if level else self.level_margin_ft)

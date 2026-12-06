@@ -1495,7 +1495,7 @@ class Trying:
                  horizon_s: float = TRY_HORIZON_S, hold_s: float = TRY_HOLD_S, min_gain: float = TRY_MIN_GAIN,
                  time_weight: float = 0.1, gaps: bool = True, keep_looks: bool = False, idle: bool = True,
                  idle_room: int = IDLE_ROOM, turn_ins: bool = True, to_go: bool = True, margin_nm: float = 0.0,
-                 catch_ft: float = 0.0,
+                 catch_ft: float = 0.0, final_levels: bool = True,
                  level_holds: bool = True, second: bool = False, record: bool = False,
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
                  way_in: bool = False, shorter: bool = False):
@@ -1507,6 +1507,7 @@ class Trying:
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
         self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
         self.catch_ft = catch_ft
+        self.final_levels = final_levels
         self.sift, self.quicker, self.quick_last = sift, quicker, {}
         self.way_in, self.way_tried = way_in, {}  # (way_tried: cs -> [how often, when last])
         self.ways: list[dict] = []  # every way straight in tried, and how it came out (for diagnosis)
@@ -1554,7 +1555,11 @@ class Trying:
             out += [(cs, 3, c, self.horizon_s) for c in (spd - 1, spd - 2) if 1 <= c < N_SPD]
         elif spd:
             out += [(cs, 3, c) for c in (spd - 1, spd - 2, spd + 1) if 1 <= c < N_SPD]
-        if alt and alt + 1 < N_ALT:
+        if alt and alt + 1 < N_ALT and not (on_final and not getattr(self, "final_levels", True)):
+            # (final_levels off: an aircraft on the localiser is left at its level. A level above the one it has,
+            # tried for one coming down the glide path, is a climb off the approach: a go-around by another name,
+            # which a copy does not count as one. On a hard hour, 6 December 2026, an aircraft a copy showed going
+            # around was told to climb to 4,000 ft under four miles from the runway, and went around.)
             out.append((cs, 2, alt + 1))
         if (self.level_holds and losing and (alt or getattr(self, "catch_ft", 0.0)) and v is not None
                 and not on_final):
@@ -2224,7 +2229,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False,
-        level_margin_ft: float | None = None) -> tuple[list[dict], dict]:
+        level_margin_ft: float | None = None, stack_seen: bool | None = None,
+        trying_final_levels: bool = True) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2244,6 +2250,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
 
     env = LookAheadEnv(hours=[s["hour"] for s in sessions], planner=FIRST_TEACHER if planner is None else planner,
                        pilots="drifting_handover", go_arounds="no_descent", level_margin_ft=level_margin_ft,
+                       stack_seen=stack_seen,
                        **(STANDARD_WORLD if world is None else world))
     rows, samples, rng = [], [], random.Random(seed)
     for n, s in enumerate(sessions):
@@ -2255,7 +2262,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
-                        catch_ft=trying_catch_ft,
+                        catch_ft=trying_catch_ft, final_levels=trying_final_levels,
                         level_holds=trying_level_holds, second=trying_second, record=looks is not None,
                         judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                         quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter)
@@ -2790,6 +2797,13 @@ def main() -> None:
                         "two aircraft changing height less than 1,000 ft plus this apart, and aircraft at or bound "
                         "for one stack are kept apart by height (0: off; not given: the environment variable "
                         "APPROACH_LEVEL_MARGIN_FT, off if that is not set)")
+    a.add_argument("--stack-seen", action="store_true",
+                   help="with --level-margin: by a stack a level is judged on what is seen: an aircraft counts as at "
+                        "a stack from when it could be there, and one changing height goes on no faster than it is "
+                        "seen to be going")
+    a.add_argument("--final-levels", action=argparse.BooleanOptionalAction, default=True,
+                   help="with --trying: an aircraft on the localiser may be tried at another level "
+                        "(--no-final-levels: it is left at its level)")
     a.add_argument("--level-holds", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: for an aircraft a copy shows in a loss of separation, try stopping its "
                         "descent at the thousand below or above where it is, for two minutes")
@@ -2886,7 +2900,8 @@ def main() -> None:
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
-                            trying_shorter=args.shorter, level_margin_ft=args.level_margin)
+                            trying_shorter=args.shorter, level_margin_ft=args.level_margin,
+                            stack_seen=True if args.stack_seen else None, trying_final_levels=args.final_levels)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:
