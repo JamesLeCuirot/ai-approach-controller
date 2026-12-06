@@ -2730,7 +2730,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
         emergency: list[dict] | None = None, trying_priority: bool = False,
-        closed: list[dict] | None = None, storms: int | list | None = None) -> tuple[list[dict], dict]:
+        closed: list[dict] | None = None, storms: int | list | None = None,
+        crews_avoid: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2768,7 +2769,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                            **({"rate": s.get("rate") or rate} if s.get("rate") or rate else {}),
                            **({"emergency": s.get("emergency") or emergency} if s.get("emergency") or emergency else {}),
                            **({"closed": s.get("closed") or closed} if s.get("closed") or closed else {}),
-                           **({"storms": s.get("storms") or storms} if s.get("storms") or storms else {})})
+                           **({"storms": s.get("storms") or storms} if s.get("storms") or storms else {}),
+                           **({"crews_avoid": True} if crews_avoid else {})})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
@@ -2794,7 +2796,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **({"runway_closed_min": round(sum(c["to_s"] - c["from_s"] for c in env.closed) / 60.0, 1),
                          "closed_go_arounds": info["counts"].get("closed_go_arounds", 0)}
                         if s.get("closed") or closed else {}),
-                     **({"storm_cells": len(env.storms), "storm_entries": info["counts"].get("storm_entries", 0)}
+                     **({"storm_cells": len(env.storms), "storm_entries": info["counts"].get("storm_entries", 0),
+                         **({"weather_deviations": info["counts"].get("weather_deviations", 0)} if crews_avoid else {})}
                         if s.get("storms") or storms else {}),
                      **({"emergency": urgent["cs"], "emergency_nm_out": urgent["nm_out"],
                          "emergency_minutes": "" if urgent["minutes"] is None else urgent["minutes"],
@@ -3373,6 +3376,9 @@ def main() -> None:
                         "two, each at a drawn minute and place in the queue (with_surprises)")
     a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions flown has a spell of a lower landing rate (with_surprises)")
+    a.add_argument("--crews-avoid", action="store_true",
+                   help="with --storms: the simulated crews turn away from a storm cell by themselves, as real ones "
+                        "do, and turn back onto their way once it is clear; each time one does is counted")
     a.add_argument("--priority", action="store_true",
                    help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
                         "once, told to expedite, a way straight in looked for with room made, and its minutes in the "
@@ -3505,7 +3511,7 @@ def main() -> None:
                             trying_priority=args.priority,
                             closed=[{"from_s": a * 60.0, "to_s": b * 60.0, "told_s": a * 60.0 - args.closed_told * 60.0}
                                     for a, b in args.closed or []],
-                            storms=args.storms)
+                            storms=args.storms, crews_avoid=args.crews_avoid)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:

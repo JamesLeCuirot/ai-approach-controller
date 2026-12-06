@@ -506,3 +506,42 @@ def test_an_aircraft_reaching_a_closed_runway_goes_around(airport):
     assert done == [("go_around", "runway closed")] and world.runway_closed()
     done, _ = fly([{"from_s": 0.0, "to_s": landed_at - 300.0}])  # open again well before it gets there
     assert done == [("landed", None)]
+
+
+def test_a_crew_turns_away_from_a_storm_cell_and_back_onto_its_way(airport):
+    """With avoid_weather a crew flying a heading towards a storm cell turns the least that clears it, the view says
+    it is flying a heading of its own, it never goes in, and once past it is back on the heading it was given.
+    Without it, the same aircraft flies straight through."""
+    import math
+
+    from approach.geo import heading_difference
+    from approach.sim import storms
+    from approach.sim.world import AVOID_MARGIN_NM, World
+
+    def fly(avoid: bool):
+        world = World(airport, "26L", seed=4)
+        spawn_at_willo(world, airport)
+        world.step(2)
+        v = world.views()[0]
+        ahead = math.radians(v.hdg)
+        # a cell of 3 NM radius, standing still, 9 NM ahead on the heading it is flying
+        world.storms = [{"x": v.x + 9.0 * math.sin(ahead), "y": v.y + 9.0 * math.cos(ahead), "r": 3.0, "vx": 0.0, "vy": 0.0}]
+        world.avoid_weather = avoid
+        world.instruct(Instruction("TEST1", "heading", round(v.hdg)))
+        told, inside, nearest, around, said = round(v.hdg), False, 1e9, 0, []
+        for _ in range(60):
+            said += [e["text"] for e in world.step(5) if "weather" in e.get("text", "")]
+            v = world.views()[0]
+            inside = inside or v.in_cell
+            nearest = min(nearest, math.hypot(v.x - world.storms[0]["x"], v.y - world.storms[0]["y"]) - 3.0)
+            around += v.around
+        return world, v, told, inside, nearest, around, said
+
+    world, v, told, inside, nearest, around, said = fly(True)
+    assert not inside and nearest > AVOID_MARGIN_NM - 0.3  # round it, about the margin clear
+    assert around > 5 and world.deviations == 1 and len(said) == 1 and "round weather" in said[0]
+    assert not v.around and abs(heading_difference(v.hdg, told)) < 3.0  # past it: back on the heading it was given
+    assert v.target_hdg == told
+    world, v, told, inside, nearest, around, said = fly(False)
+    assert inside and around == 0 and world.deviations == 0 and not said  # as before: straight through
+    assert storms.inside(world.storms, world.storms[0]["x"], world.storms[0]["y"], world.t)

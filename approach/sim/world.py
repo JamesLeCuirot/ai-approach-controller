@@ -62,6 +62,13 @@ _BS_READY = False
 TURN_RATE_REF_DEG_S = 2.0  # BlueSky airliner turn rate at the reference speed below
 TURN_RATE_REF_TAS_KT = 247.0
 RUNWAY_OCCUPANCY_S = 50.0
+# Crews that go round weather by themselves (World.avoid_weather): a crew looks AVOID_AHEAD_S of flying or
+# AVOID_AHEAD_NM along its way, whichever is further, for a storm cell (or AVOID_MARGIN_NM from one), and turns
+# the least that clears it, in steps of AVOID_STEP_DEG up to AVOID_MOST_DEG, to the side that needs the smaller
+# turn; it looks again every AVOID_EVERY_S, and turns back onto its way once that is clear AVOID_BACK times as
+# far ahead. Real crews will not fly into a cell: they ask for a heading round it, or take one.
+AVOID_AHEAD_S, AVOID_AHEAD_NM, AVOID_MARGIN_NM = 150.0, 8.0, 1.0
+AVOID_STEP_DEG, AVOID_MOST_DEG, AVOID_EVERY_S, AVOID_BACK = 10.0, 120.0, 5, 1.5
 CLOSED_GO_AROUND_NM = 2.0  # an aircraft this near the runway while it is closed (World.closed) goes around
 # The longest a turn in a hold takes before the pilot carries on regardless: half a turn at the lowest measured bank
 # (15 degrees) and holding speed high up takes about 3 minutes; the turn back towards the inbound leg is a quarter turn.
@@ -432,6 +439,7 @@ class AircraftView:
     left: str | None = None  # the fix whose hold it was taken out of within the last STACK_LEFT_S
     emergency: bool = False  # squawking 7700: it has declared an emergency (World.declare_emergency)
     in_cell: bool = False  # inside a storm cell now (World.storms; approach.sim.storms)
+    around: bool = False  # its crew is flying a heading of its own round weather (World.avoid_weather): target_hdg is that
 
 
 @dataclass
@@ -468,6 +476,8 @@ class Pilot:
     expedite: bool = False  # expediting its descent now
     expedite_told: bool = False  # told to expedite (controllers plan with it at once, as with a new level)
     emergency_t: float | None = None  # when it declared an emergency (squawk 7700), if it has
+    around: float | None = None  # avoid_weather: the heading its crew is flying round weather (None: flying as told)
+    around_side: float = 0.0  # ... and to which side of its way (+1 right, -1 left)
     decel_kt_s: float = 0.0
     decel_desc_kt_s: float = 0.0
     accel_kt_s: float = 0.0
@@ -534,6 +544,13 @@ class World:
         self.pressed = pressed
         self.closed: list[dict] = []  # spells with the runway closed (runway_closed); none unless a session sets them
         self.storms: list[dict] = []  # storm cells drifting across the sector (approach.sim.storms); none unless a session sets them
+        # avoid_weather: crews turn away from a storm cell by themselves (see AVOID_AHEAD_S); off, they fly into one
+        # if they are told to, or if it drifts over their way (every result before 6 December 2026, evening)
+        self.avoid_weather = False
+        self.deviations = 0  # how many times a crew has turned off its way for weather
+        self._wanted: dict[str, float] = {}  # avoid_weather: the heading each crew would be flying but for weather
+        self._seen: dict[str, AircraftView] = {}  # ... and where each aircraft is, this second
+        self._weather_said: list[dict] = []
         self.cap_rng = random.Random(seed * 15485863 + 7)  # its own, so the other draws stay as they were
         self.bs = _bluesky(sim_dt or SIM_DT_S)
         from bluesky import stack
@@ -676,7 +693,8 @@ class World:
                 vs_fpm=float(traf.vs[i]) * FT_PER_M * 60.0,
                 phase="holding" if p.hold_fix and p.hold_state != "to_fix" else p.phase,
                 cleared=p.cleared, along=along, lateral=lateral, released_t=p.released_t,
-                target_hdg=p.target_hdg, target_alt=p.target_alt, target_spd=p.target_spd, loc=p.loc, gs=p.gs,
+                target_hdg=p.target_hdg if p.around is None else p.around, target_alt=p.target_alt,
+                target_spd=p.target_spd, loc=p.loc, gs=p.gs, around=p.around is not None,
                 expedite=p.expedite_told, fix=p.hold_fix or p.direct_fix,
                 left=p.left_fix if self.t - p.left_t < STACK_LEFT_S else None,
                 emergency=p.emergency_t is not None,
@@ -712,12 +730,79 @@ class World:
         return events
 
     def _hdg(self, cs: str, hdg: float, force: bool = False) -> None:
-        """Set an autopilot heading, skipping repeats: BlueSky does a wind calculation for every heading command."""
+        """Set an autopilot heading, skipping repeats: BlueSky does a wind calculation for every heading command.
+        With avoid_weather the heading set is the one the crew flies: this one, or one round a storm cell that
+        lies on it (_round_weather); not for an aircraft on the localiser or going around."""
         hdg %= 360.0
+        if self.avoid_weather and self.storms:
+            p, v = self.pilots.get(cs), self._seen.get(cs)
+            if p is not None and v is not None and not (p.loc or p.gs or p.phase == "go_around"):
+                self._wanted[cs] = hdg
+                hdg = self._round_weather(p, v, hdg)
+            elif p is not None:
+                p.around, p.around_side = None, 0.0
+                self._wanted.pop(cs, None)
         last = self._last_hdg.get(cs)
         if force or last is None or abs(heading_difference(hdg, last)) >= 0.5:
             self.stack(f"HDG {cs} {hdg:.1f}")
             self._last_hdg[cs] = hdg
+
+    def _weather_on(self, v: AircraftView, hdg: float, ahead_nm: float) -> bool:
+        """Whether flying this heading from where the aircraft is, in the wind it has, takes it into a storm cell
+        (or within AVOID_MARGIN_NM of one) in the next ``ahead_nm``, the cells drifting as it flies."""
+        h = math.radians(hdg)
+        tas = max(v.tas_kt, 120.0)
+        ve, vn = tas * math.sin(h) + v.wind_e_kt, tas * math.cos(h) + v.wind_n_kt
+        gs = max(math.hypot(ve, vn), 60.0)
+        d = 0.5
+        while d <= ahead_nm + 1e-9:
+            if storm_cells.inside(self.storms, v.x + ve / gs * d, v.y + vn / gs * d, self.t + d / gs * 3600.0,
+                                  AVOID_MARGIN_NM):
+                return True
+            d += 0.5
+        return False
+
+    def _round_weather(self, p: Pilot, v: AircraftView, want: float) -> float:
+        """avoid_weather: the heading the crew flies when it would be flying ``want``: that one while its way is
+        clear of weather; else the nearest heading to it that is clear, to the side that needs the smaller turn
+        from the heading it has (kept to that side until it is back on its way); inside a cell or its margin, or
+        with no heading clear, straight away from the nearest cell."""
+        ahead = max(AVOID_AHEAD_NM, v.gs_kt * AVOID_AHEAD_S / 3600.0)
+        if p.around is None:
+            if not self._weather_on(v, want, ahead):
+                return want
+        elif not self._weather_on(v, want, ahead * AVOID_BACK):
+            p.around, p.around_side = None, 0.0
+            return want  # clear again: back onto its way
+        fresh = p.around is None
+        got = None
+        if not storm_cells.inside(self.storms, v.x, v.y, self.t, AVOID_MARGIN_NM):
+            sides = (p.around_side,) if p.around_side else (1.0, -1.0)
+            off = AVOID_STEP_DEG
+            while got is None and off <= AVOID_MOST_DEG + 1e-9:
+                clear = [(abs(heading_difference((want + side * off) % 360.0, v.hdg)), side) for side in sides
+                         if not self._weather_on(v, (want + side * off) % 360.0, ahead)]
+                if clear:
+                    side = min(clear)[1]
+                    got, p.around_side = (want + side * off) % 360.0, side
+                off += AVOID_STEP_DEG
+        if got is None:  # in it, or hemmed in: straight away from the nearest cell
+            def edge(cell):
+                at = storm_cells.cell_at(cell, self.t)
+                return 1e9 if at is None else math.hypot(v.x - at[0], v.y - at[1]) - at[2]
+
+            at = storm_cells.cell_at(min(self.storms, key=edge), self.t)
+            got = bearing_xy(at[0], at[1], v.x, v.y) if at is not None else want
+            if not p.around_side:
+                p.around_side = 1.0 if heading_difference(got, want) >= 0 else -1.0
+        p.around = got
+        if fresh:
+            self.deviations += 1
+            turn = heading_difference(got, want)
+            self._weather_said.append({"kind": "pilot", "cs": p.cs,
+                                       "text": f"{p.cs} turning {'right' if turn >= 0 else 'left'} "
+                                               f"{abs(turn):.0f} degrees round weather"})
+        return got
 
     def _apply(self, p: Pilot, instr: Instruction) -> None:
         cs = p.cs
@@ -751,6 +836,9 @@ class World:
     def _pilots_tick(self) -> list[dict]:
         events: list[dict] = []
         views = {v.cs: v for v in self.views()}
+        watch = self.avoid_weather and bool(self.storms)
+        if watch:
+            self._seen = views
         for cs, p in list(self.pilots.items()):
             v = views.get(cs)
             if v is None:
@@ -774,7 +862,12 @@ class World:
                 events += self._go_around_tick(p, v)
             elif p.cleared:
                 events += self._approach_tick(p, v)
+            if watch and cs in self._wanted and int(self.t) % AVOID_EVERY_S == 0:
+                self._hdg(cs, self._wanted[cs])  # the crew looks again: round the weather, or back onto its way
 
+        if self._weather_said:
+            events += self._weather_said
+            self._weather_said = []
         # Tower: send a follower around if it closes within 2 NM of the aircraft ahead on final.
         finals = sorted((v for v in self.views() if self.pilots[v.cs].gs), key=lambda v: v.along)
         for lead, follow in zip(finals, finals[1:]):
