@@ -27,6 +27,6 @@ for a in "$@"; do
   say "$name: $(grep TOTAL $O/$name.log | cut -c7-200) | $(tail -1 $O/$name.csv | awk -F, '{print $(NF-0)}' > /dev/null; .venv/bin/python -c "
 import csv
 r = list(csv.DictReader(open('$O/$name.csv')))[0]
-print('emergency', r.get('emergency'), r.get('emergency_nm_out'), 'NM out:', r.get('emergency_minutes'), 'min (least', r.get('emergency_least_min') + '), overtaken by', r.get('emergency_overtaken'))")"
+print('emergency', r.get('emergency'), r.get('emergency_nm_out'), 'NM out' + (' holding' if r.get('emergency_holding') == '1' else '') + ':', r.get('emergency_minutes'), 'min (least', r.get('emergency_least_min') + '), landed ahead of it', r.get('emergency_overtaken'), 'of them from further out', r.get('emergency_passed_by'))")"
 done
 say "done $arm pick $pick"
