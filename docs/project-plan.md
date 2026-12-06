@@ -2729,7 +2729,7 @@ Tracing a loss had meant flying its hour again with everything kept. A flight al
 | The three options and the safeguards | 24 | 2 | | 1 | 1 | |
 | The safeguards, second round | 24 | 2 | | 1 | 1 | |
 
-With the safeguards the catch-ups from above are gone. What is left is stack levels (two aircraft of one stack stepped down together, or one level given twice) and climbs. (The scoring counts three losses in the third set; one of them lasts less than the ten seconds between steps.)
+With the safeguards the catch-ups from above are gone. What is left is stack levels (two aircraft of one stack stepped down together, or one level given twice) and climbs. (The scoring counts three losses in the third set. The third, in hour 3 on the other draws, is not seen by this reading, which looks every ten seconds and allows a tenth of a mile and a hundred feet.)
 
 **The teacher alone.** The planner the network learnt from was flown alone on the twelve hard hours of the first draws: 397 of 402 landed, 55 losses of separation, 12 go-arounds, 30 gaps inside the minimum, 22.3 minutes per arrival. The network trying before it speaks, on the same hours: 402, 1, 3, 10 and 20.25. The network with its look-ahead is far safer than the teacher it learnt from, so what is left at the stacks is a matter of what the look-ahead foresees, not of the teacher.
 
@@ -2753,7 +2753,7 @@ A real controller all but never climbs an arrival: 12 times in 16,000. The train
 
 Not a gain, and the set was stopped there. Read from their steps, its three losses were a catch-up from above, two aircraft of one stack stepped down together, and one that the option itself let through: an arrival handed over at 13,000 ft and sent to hold at TIMBA, where an aircraft was holding at 13,000 ft. As it stands the network or trying sends such an arrival back up a thousand feet. With no climbs there is no such way out, and the mistake that needs it is still made. Flown with the first round's safeguards as well, the same happened low down: two aircraft at 3,000 ft, one taken out of a hold on a heading and one going direct to TIMBA, met head-on. Real controllers do not climb arrivals because they do not get into these places; the network does, and a climb is its way out of them. The option stays off.
 
-**What the hard hours can and cannot say.** Whatever single option is on, about one hard hour in six has a loss of separation, from a cast that changes: a catch-up from above, two aircraft stepped down together, one level given twice, a climb, a large turn. Twenty-four hours cannot tell one loss from four. A sharper test would replay the minutes before each traced loss many times with other crews, which costs hours of machine time for each. On real traffic (the 48 practice sessions and the live hours, some 970 arrivals) the network as it stands has no loss of separation at all.
+**What the hard hours can and cannot say.** Whatever single option is on, about one hard hour in six has a loss of separation, from a cast that changes: a catch-up from above, two aircraft stepped down together, one level given twice, a climb, a large turn. Twenty-four hours cannot tell one loss from four. A sharper test would replay the minutes before each traced loss many times with other crews, which costs hours of machine time for each. On real traffic (the 48 practice sessions and the fourteen live hours, some 980 arrivals) the network as it stands has no loss of separation at all.
 
 ### A fourteenth live hour, and the options on an hour they were not shaped on (6 December)
 
