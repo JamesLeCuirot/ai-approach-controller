@@ -257,6 +257,13 @@ Eight stages take the project from two aircraft to the full demo, then to a seco
 
 **Moving to another airport.** Only the skill should carry over, not local knowledge. Runway directions, stack levels, minimum altitudes and holds are loaded as data for each airport, and the safety check enforces them. The skill (spacing, energy, sequencing) carries over if the AI's inputs are relative, which is why they are relative from the start. Expect a short top-up of practice at the new airport, like a controller's local validation but much shorter. A true generalist would practise on many airspaces from the start, even made-up ones, so it can't memorise Gatwick. For now the project trains at Gatwick only.
 
+**Scenarios for stages 4 to 6** (the user's direction, 6 December 2026). The surprises of those stages are put into sessions as the hard hours are: drawn by seed, harder and more often than real days have them, with sets kept aside for testing. Two are added to what the stages already name:
+
+- **An emergency put into the traffic.** An arrival starts squawking 7700 at a drawn moment and has priority to the runway. The AI is scored on how soon that aircraft lands, on what it costs the others, and on safety as ever.
+- **The landing rate changed during a session.** For a spell the runway takes fewer aircraft an hour: larger spacing on final, as in low visibility or a strong headwind, or the runway closed for some minutes. The AI has to hold and feed the traffic to the new rate, and pick the old rate up again afterwards.
+
+Both are measured against real days where the data has them: days with a low landing rate, the real go-arounds (127 on the 46 training days), and any real emergency inbound. A lower landing rate means holding, and the stacks are where the trained network is weakest today (the hard hours), so the stack work comes first.
+
 **Later comparisons and ideas,** once the single AI controller works:
 
 - **A team of agents** against the single controller. The natural first team is two, an Intermediate and a Final Director, as Gatwick splits the job today; one agent per aircraft is a further step. This could change how AI air traffic control is done, but is much harder to train stably.
@@ -265,6 +272,54 @@ Eight stages take the project from two aircraft to the full demo, then to a seco
 - **The benchmark with and without controller tools,** for both the AI and people.
 
 Stage 1 can start from BlueSky-Gym's MergeEnv and stage 6 from its StaticObstacleEnv, which shortens both. Stage 2's gate uses the European limit of joining final at an angle of 45° or less (EASA AMC2 ATS.TR.155). How long each stage takes depends on who joins the team, one of the open questions.
+
+## The live page (design; built after stage 6)
+
+Decided by the user on 6 December 2026: the live page is designed now, built once stage 6 is done, and runs ten minutes behind the real traffic. Until then the work is the controller.
+
+**What it shows.** A radar screen and little else, as a controller's position has it:
+
+- **The radar.** The aircraft the AI is controlling, each with its data block and trail, on the Gatwick map the replay already draws.
+- **The weather.** The METAR, laid out with the runway in use as an ATIS is. The real ATIS if a source for its text is found (none was on 6 December).
+- **The tactical list.** The aircraft the AI has, in its landing order.
+- **The instruction feed.** Every instruction as the AI gives it.
+- **An aircraft, when clicked.** The AI's copy and the real aircraft together, each with the track it has flown, and the instructions that aircraft has had.
+- **Weather radar, as an overlay.** Rain over the map, to see how the real aircraft and the AI's fly relative to it. Vectoring round weather is stage 6.
+
+**Ten minutes behind, and what the delay is for.** A real controller cannot foresee a go-around, and the AI does not have to either: it has to deal with one. The delay is there so that its world can be given the real day's surprises at the right moment. On the thirteen live hours flown by 5 December the AI's copy landed before the real aircraft for 45 of 211 aircraft, more than five minutes before for one, and never more than eight. Ten minutes behind, how each real approach ended is known before the AI's copy reaches the runway. The delay also gives the spotter ten more minutes of each aircraft's real track before it has to say whether it is a Gatwick arrival, shows a change of runway before the AI's world needs it, and has the real track ready to draw beside the AI's.
+
+**What the AI's world takes from the real one.** Everything a controller does not decide is taken from the real day; everything a controller decides is the AI's own.
+
+| Taken from the real day | The AI's own |
+| --- | --- |
+| The arrivals: which, when, where and how high | Headings, levels and speeds |
+| The wind | Holds, and when aircraft leave them |
+| The runway in use, and a change of it | The landing order |
+| A runway closed, and the landing rate | The spacing on final, inside the rate |
+| Weather cells | The way round them |
+| An emergency (a 7700 squawk) | Who gives way, and how |
+| A crew's go-around | Where that aircraft goes back into the sequence |
+
+A real go-around is given to the AI's copy of that aircraft on its first approach, marked in the feed as the real crew's, and counted apart from the go-arounds the AI's own flying brings about. The feed does not say why a crew went around, and some go-arounds follow from the spacing of the real sequence, which the AI's copy did not have; they are fewer than one approach in a hundred (282 among the 37,086 arrivals of the 106 days), so the scores move little either way.
+
+**What is there, and what is to build.**
+
+| There already | To build |
+| --- | --- |
+| The recorder of the live feed, the spotter, and the runner that flies the hour in real time (thirteen live hours by 5 December, never more than about 25 seconds behind the clock) | A runner that goes on for days: through quiet nights, gaps in the feed and restarts |
+| The replay's radar, with the AI's tracks and the real ones | The page fed while the hour is flown, with the list, the feed and the clicked aircraft |
+| Every instruction, by aircraft, in the session's log | The ten-minute buffer, and the real day's surprises passed into the AI's world |
+| The METAR read for the pressure setting | A change of runway followed (shadow mode cannot yet) |
+| | Squawk codes kept by the recorder (it drops them today, so a 7700 would not be seen) |
+| | Departures' use of the runway: the simulator has none, so the AI has more of the runway than the real controllers |
+| | A machine that is always on to run it (a few cores), and the page on lecuirot.je reading from it: where it runs is not decided |
+| | An allowance from adsb.lol for a feed all day (its keyless allowance covers about an hour a day at the rate used here) |
+
+**Sources, as checked on 6 December 2026.** The METAR is published openly. No public feed of Gatwick's ATIS text was found. RainViewer's radar tiles are free for personal and educational use with a credit, and were restricted in January 2026: its terms are to be read again before anything is published. adsb.lol publishes no fixed limit and plans keys for those who feed it; its data is under the ODbL and is credited on the page. adsb.fi's feed is for personal, non-commercial use and is not relicensed, so it is not used for a public page.
+
+**What the page says of itself.** That it is a simulation beside the real traffic, ten minutes behind it; that nothing on it is an instruction to a real aircraft; and where the positions come from. It sets the AI's flying beside the real controllers' without saying or implying that they got anything wrong.
+
+**Order, when its time comes.** First the page with the controller as it then stands, behind by ten minutes. Then the runway changes, closures and landing rate taken from the real day. Then the weather overlay.
 
 ## How stage 0 was built
 
@@ -2757,7 +2812,7 @@ Each stage produces a result worth publishing, so the project can put out papers
 | Licence | MIT for the code. The real traffic data in `data/real/` stays under adsb.lol's ODbL. The VATSIM UK sector file (GPL-3) is fetched by script, not bundled |
 | Synthetic voice | Not now. A possible nice-to-have later |
 | Arrival traffic | Real Gatwick arrivals from adsb.lol's open ADS-B data (ODbL), every day since late December 2023. The AI takes over each aircraft the first time it is within 40 NM and at or below FL150, wherever it is: heading for a hold, on a direct or on a heading from the previous controller. OpenSky's full data is only for research institutions, and the EUROCONTROL PRC 2024 dataset covers only a few percent of Gatwick's flights |
-| Live demo | Possible with adsb.lol's free live feed: aircraft arrive live and change colour when the AI takes them over, with the real track continuing in faint grey behind. The radar replay already does this for past days. It needs a live data link and a simulator running in real time, so it can be built with the rules controller first and the AI swapped in later |
+| Live page | Built after stage 6, and run ten minutes behind the real traffic (decided by the user on 6 December 2026; the design is under [The live page](#the-live-page-design-built-after-stage-6)). A radar screen with the METAR, the tactical list, the instruction feed and, for a clicked aircraft, the AI's copy and the real aircraft with both tracks and its instructions, from adsb.lol's live feed. Shadow mode already flies the real arrivals in real time; until stage 6 is done the work is the controller, not the page |
 | The AI model | A small neural network trained locally with reinforcement learning. No paid APIs. Model-free (PPO) first; model-based learning is the long-term direction, starting with a learned prediction model in stage 2 |
 | One controller or many | One AI controller for all the traffic, as approach control works today. A team of agents is a later comparison |
 | Role of real data | Realistic traffic and the yardstick, not the main teacher. The AI learns mainly by practice in the simulator; copying real controllers is an optional head start |
