@@ -1551,3 +1551,24 @@ def test_an_aircraft_on_the_localiser_can_be_left_at_its_level():
     assert [c for c in tries.alternatives("AAA1", going_around=True) if c[1] == 3]  # its speed may still be changed
     tries.env.session.world = on_final(False)
     assert ("AAA1", 2, 3) in tries.alternatives("AAA1", going_around=True)  # not yet on the localiser: as ever
+
+
+def test_surprises_are_drawn_into_sessions_without_changing_the_sessions_or_one_another():
+    sessions = [{"id": k, "hour": ("2026-01-01", 10), "offset_s": 0.0, "pilot_seed": k} for k in range(200)]
+    assert P.with_surprises(sessions, 8101) == sessions  # none asked for
+    some = P.with_surprises(sessions, 8101, emergencies=0.8, rates=0.3)
+    more = P.with_surprises(sessions, 8101, emergencies=0.8, rates=0.3, closures=0.5)
+    assert some == P.with_surprises(sessions, 8101, emergencies=0.8, rates=0.3)  # drawn by the seed
+    assert [{k: v for k, v in s.items() if k != "closed"} for s in more] == some  # closures change no other draw
+    n = lambda key, of: sum(1 for s in of if s.get(key))  # noqa: E731
+    assert 140 <= n("emergency", some) <= 180 and 40 <= n("rate", some) <= 80 and 75 <= n("closed", more) <= 125
+    for s in more:
+        assert {k: s[k] for k in ("id", "hour", "offset_s", "pilot_seed")} in sessions
+        for e in s.get("emergency", []):
+            assert 480.0 <= e["at_s"] <= 3000.0 and 0.0 <= e["pick"] < 1.0
+        if len(s.get("emergency", [])) == 2:
+            assert s["emergency"][1]["at_s"] >= s["emergency"][0]["at_s"] + 900.0
+        for r in s.get("rate", []):
+            assert r["nm"] in P.RATES_NM and 900.0 <= r["to_s"] - r["from_s"] <= 1800.0 and r["told_s"] == r["from_s"] - 600.0
+        for c in s.get("closed", []):
+            assert 300.0 <= c["to_s"] - c["from_s"] <= 900.0 and c["from_s"] - c["told_s"] in (0.0, 300.0)

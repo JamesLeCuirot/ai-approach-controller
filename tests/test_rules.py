@@ -600,3 +600,43 @@ def test_priority_releases_an_aircraft_in_an_emergency_ahead_of_those_waiting_be
             assert not urgent.urgent and old.stage == urgent.stage == "inbound"  # nothing planned again yet
             c._replan(40.0, {v.cs: v for v in views})
             assert old.stage == "downwind" and urgent.stage == "inbound" and urgent.slot_t > old.slot_t
+
+
+def test_closures_keep_landings_out_of_a_closure_of_the_runway():
+    """With closures=True a landing time that falls in a closure the planner has been told of is moved to when the
+    runway opens again, and an aircraft holding that could only land while it is closed is not released; before it
+    is told, and without the option, the planner plans as if the runway stayed open."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.controllers.rules import CLOSED_AFTER_S, CLOSED_BEFORE_S, Plan, RulesController
+
+    ap = egkk.load()
+    kw = dict(fixed_paths=True, speeds="slot", wind_aware=True, stretch=True, release="eager", descent="plan",
+              height_by="time", eta="speeds", fill=True)
+    closure = {"from_s": 600.0, "to_s": 3000.0, "told_s": 300.0}
+    opens = 3000.0 + CLOSED_AFTER_S
+    c = RulesController(ap, "08R", closures=True, **kw)
+    c.closed = [closure]
+    c.now = 100.0
+    assert c._open_at(700.0) == 700.0  # not told yet
+    c.now = 400.0
+    assert c._open_at(600.0 - CLOSED_BEFORE_S - 1.0) == 600.0 - CLOSED_BEFORE_S - 1.0  # lands before it closes
+    assert c._open_at(600.0 - CLOSED_BEFORE_S) == c._open_at(700.0) == c._open_at(3000.0) == opens
+    assert c._open_at(opens) == opens and c._open_at(opens + 1.0) == opens + 1.0
+    plain = RulesController(ap, "08R", **kw)
+    plain.closed, plain.now = [closure], 400.0
+    assert plain._open_at(700.0) == 700.0  # the option is off
+    for told, closures in ((True, True), (False, True), (True, False)):
+        c = RulesController(ap, "08R", closures=closures, **kw)
+        c.closed = [closure if told else {**closure, "told_s": 5000.0}]
+        here = _fd_view(ap, "08R", 0.0, 10.0 * c.south, 270.0, alt=7000.0)
+        view = SimpleNamespace(**{**vars(here), "cs": "HOLD", "phase": "holding", "cleared": None})
+        c.plans = {"HOLD": Plan("HOLD", "A320", 0.0, c.south, stage="inbound", holding=True, hold_fix="WILLO",
+                                direct_sent=True)}
+        c.decide(400.0, [view])  # it could land some ten minutes from now: while the runway is closed
+        p = c.plans["HOLD"]
+        if told and closures:
+            assert p.stage == "inbound" and p.landing_t == opens and p.wait_s > 1500.0  # it waits for the runway
+        else:
+            assert p.stage == "downwind"  # released: nothing known of a closure

@@ -102,6 +102,9 @@ FIXED_PATH_MARGIN_NM = 1.5
 # sequence="soonest": the share of the delay an aircraft has already taken on (against the landing time first
 # estimated for it) that counts in its favour when choosing who leaves the holds next, so none is passed for ever.
 SOONEST_FAIRNESS = 0.25
+# closures: no landing is planned from CLOSED_BEFORE_S before the runway closes until CLOSED_AFTER_S after it opens
+# again (an aircraft within 2 NM of a closed runway goes around: World.runway_closed)
+CLOSED_BEFORE_S, CLOSED_AFTER_S = 30.0, 60.0
 SPEED_DOWNWIND, SPEED_BASE, SPEED_FINAL = 220, 180, 160
 GS_DOWNWIND, GS_BASE = 235.0, 190.0  # rough ground speeds used for timing (no wind)
 REISSUE_DEG = 8.0
@@ -233,7 +236,7 @@ class RulesController(Controller):
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
                  release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
                  descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading",
-                 priority: bool = False):
+                 priority: bool = False, closures: bool = False):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -584,6 +587,15 @@ class RulesController(Controller):
         # once on its downwind, 16.0. Off, an emergency is planned as any arrival (every result before
         # 6 December 2026).
         self.priority = priority
+        # ``closures``: the planner keeps landings out of a closure of the runway it has been told of (``closed``:
+        # the session's closures, each {"from_s", "to_s", "told_s"}; the session sets it). A landing time that
+        # falls in one is moved to when the runway opens again (_open_at): an aircraft not yet released waits in
+        # its stack; one on its downwind that cannot take the wait there goes back to its stack; one on base or
+        # cleared for the approach that cannot land before the runway closes is taken off its approach and
+        # brought round. Off, the planner knows nothing of a closure, and aircraft fly to the closed runway and
+        # go around (every result before 6 December 2026).
+        self.closures = closures
+        self.closed: list[dict] = []
         self.sequence = sequence
         self.height_by = height_by
         self.inbound_speed = inbound_speed
@@ -1224,6 +1236,7 @@ class RulesController(Controller):
                 if last is not None:
                     gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(last.actype, p.actype)) + self._margin()
                     need = max(last.slot_t, last.landing_t) + gap_nm / self._final_gs(v) * 3600.0
+                need = self._open_at(need)
                 straight = self._straight_plan(t, v, p, need)
                 if straight is None:
                     continue
@@ -1256,8 +1269,11 @@ class RulesController(Controller):
             if e[2].stage != "downwind":
                 start = i + 1
         for i in range(start, len(line) + 1):
-            need = t if i == 0 else line[i - 1][0] + self._gap_s(line[i - 1][1], p, v)
+            need = self._open_at(t if i == 0 else line[i - 1][0] + self._gap_s(line[i - 1][1], p, v))
             plan = self._straight_plan(t, v, p, need)
+            if plan is not None and self.closures and self._open_at(max(t + self._eta(v, plan), need)) > max(
+                    t + self._eta(v, plan), need) + self._straight_absorb(v, plan):
+                plan = None  # it would land while the runway is closed, and cannot lose that much: on to its stack
             if plan is None:
                 return None  # it can't be, or its place is later than it could make it, and every later place more so
             if i < len(line):
@@ -1314,6 +1330,9 @@ class RulesController(Controller):
                 if prev_t is not None:
                     gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(prev_type, p.actype)) + self._margin()
                     need = prev_t + gap_nm / self._final_gs(v) * 3600.0
+                if self.closures:  # no landing while the runway is closed: the soonest it could land counts too
+                    need = self._open_at(max(need, t + self._eta(v, probe, D_JOIN_FIXED_NM if self.fixed_paths
+                                                                   else D_JOIN_MIN_NM)))
                 if self.fixed_paths:
                     probe.d_join = D_JOIN_FIXED_NM
                     reach = longest if (self.stretch and self.release == "eager") else D_JOIN_FIXED_NM
@@ -1396,6 +1415,11 @@ class RulesController(Controller):
                     gap_nm = max(TARGET_SPACING_NM, wake.spacing_nm(prev_type, p.actype)) + self._margin()
                     p.slot_t = max(p.landing_t, prev_t + gap_nm / self._final_gs(v) * 3600.0)
                     p.spare_s = p.landing_t - (prev_t + gap_nm / self._final_gs(v) * 3600.0)
+                if self.closures and self._open_at(p.slot_t) > p.slot_t:
+                    if self._closed_out(t, p, v, self._open_at(p.slot_t)):
+                        continue  # back to its stack: planned again as one not yet released, at the next look
+                    p.spare_s = min(p.spare_s, p.landing_t - self._open_at(p.slot_t))
+                    p.slot_t = self._open_at(p.slot_t)
                 prev_t, prev_type = p.slot_t, p.actype
                 continue
             if p.stage == "downwind" and prev_t is not None:
@@ -1424,6 +1448,9 @@ class RulesController(Controller):
                 p.d_join = self._join_for_height(v, p, p.d_join, max(p.d_join, self.max_join(p.side)))
             p.landing_t = t + self._eta(v, p)
             p.slot_t = p.landing_t
+            if (self.closures and p.stage == "cleared" and self._open_at(p.landing_t) > p.landing_t
+                    and self._closed_out(t, p, v, self._open_at(p.landing_t))):
+                continue  # taken off its approach: it cannot land before the runway closes
             prev_t, prev_type = p.landing_t, p.actype
 
     # ---- stage 1b: the AI's base turns ------------------------------------------
@@ -1511,6 +1538,16 @@ class RulesController(Controller):
         return ((max(TARGET_SPACING_NM, wake.spacing_nm(lead_type, p.actype)) + self._margin())
                 / self._final_gs(v) * 3600.0)
 
+    def _open_at(self, when: float) -> float:
+        """closures: a landing time moved out of the closures of the runway told so far: a time from
+        CLOSED_BEFORE_S before one begins until CLOSED_AFTER_S after it ends becomes that moment after it; any
+        other time as it is."""
+        if self.closures:
+            for c in sorted(self.closed, key=lambda c: c["from_s"]):
+                if c.get("told_s", c["from_s"]) <= self.now and c["from_s"] - CLOSED_BEFORE_S <= when < c["to_s"] + CLOSED_AFTER_S:
+                    when = c["to_s"] + CLOSED_AFTER_S
+        return when
+
     def _line_place(self, line: list[list], t: float, views: dict, p: Plan) -> int:
         """fill=True: the place in the landing order laid out so far for an aircraft not yet released: the earliest
         where it can land the gap behind the one before it and the gap (and FILL_MARGIN_S) ahead of the one after,
@@ -1523,7 +1560,7 @@ class RulesController(Controller):
         aircraft ten minutes from landing while the runway stood empty for four (training session 17)."""
         v = views[p.cs]
         probe = Plan(**{**vars(p), "side": self._side(v), "stage": "downwind"})
-        soon = t + self._eta(v, probe, D_JOIN_FIXED_NM if self.fixed_paths else D_JOIN_MIN_NM)
+        soon = self._open_at(t + self._eta(v, probe, D_JOIN_FIXED_NM if self.fixed_paths else D_JOIN_MIN_NM))
         start = 0
         for i, (_, _, q, released, _) in enumerate(line):
             if (released and q.stage != "downwind") or (
@@ -1531,7 +1568,7 @@ class RulesController(Controller):
                 start = i + 1
         for i in range(start, len(line)):
             when, _, q, _, room = line[i]
-            lands = soon if i == 0 else max(line[i - 1][0] + self._gap_s(line[i - 1][1], p, v), soon)
+            lands = soon if i == 0 else self._open_at(max(line[i - 1][0] + self._gap_s(line[i - 1][1], p, v), soon))
             if lands + self._gap_s(p.actype, q, views[q.cs]) + FILL_MARGIN_S <= when + room:
                 return i
         return len(line)
@@ -1994,6 +2031,35 @@ class RulesController(Controller):
             speed = 180 if gap > want + 1.0 else SPEED_FINAL
             if follow.spd_cmd != speed:
                 self._say(follow, "speed", speed)
+
+    def _closed_out(self, t: float, p: Plan, v, opens: float) -> bool:
+        """closures: an aircraft already released whose landing would fall in a closure, and so cannot be before
+        ``opens``. On its downwind (or brought straight in) it stays if the wait is one it can take there (the
+        longest downwind inside the RMA and its speed); if not, it goes back on its way to its stack, to be
+        released again for when the runway opens. On base or cleared for the approach it is taken off the
+        approach and brought round (and goes back to its stack from its downwind at the next look), unless it is
+        on the localiser already: the simulated crews cannot be taken off that, and go around at the closed
+        runway. True if it was taken out of the landing order."""
+        if p.stage in ("base", "cleared"):
+            if getattr(v, "loc", False):
+                return False  # on the localiser: it cannot be taken off it (it goes around if the runway is closed)
+            self._resequence(t, p, "the runway is closing")
+            if getattr(v, "cleared", None):
+                self._say(p, "cancel_approach", self.rwy)
+            return True
+        if p.straight:
+            can = t + self._eta(v, p) + self._straight_absorb(v, p)
+        else:
+            can = t + self._eta(v, p, max(p.d_join, self.max_join(p.side))) + self.absorb_s
+        if can >= opens:
+            return False
+        p.stage, p.straight, p.side, p.holding = "inbound", False, self.south, False
+        p.direct_sent, p.alt_cmd, p.hdg_cmd, p.d_join = False, None, None, D_JOIN_MIN_NM
+        p.resequenced = False
+        p.below_stack = v.target_alt < STACK_BASE_FT  # cleared below the stack by now: kept out of it
+        self.last_plan_t = -1e9
+        self.notes.append(f"{p.cs} cannot land before the runway closes: back to {p.hold_fix}")
+        return True
 
     def _resequence(self, t: float, p: Plan, why: str) -> None:
         p.stage, p.key, p.hdg_cmd, p.alt_cmd = "downwind", t + 300.0, None, None

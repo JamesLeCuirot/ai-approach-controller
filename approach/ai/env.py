@@ -445,6 +445,7 @@ class SpeedEnv(gym.Env if gym else object):
         # controllers are told at told_s (CLOSED_TOLD_S before it begins, if not given)
         self.closed = [{**c, "told_s": c.get("told_s", c["from_s"] - CLOSED_TOLD_S)} for c in options.get("closed") or []]
         self.session.world.closed = self.closed
+        getattr(self.controller, "rules", self.controller).closed = self.closed  # (a planner with closures=True)
         # storms: storm cells for the session (approach.sim.storms): a list of cells, or how many to draw (by the
         # crews' seed, so that a session flown again has the same weather). The world says of each aircraft whether
         # it is inside one, the safety check keeps back a heading into one, and the aircraft that go into one

@@ -1,0 +1,9 @@
+session,runway,arrivals,landed,separation_losses,go_arounds,gaps_inside_minimum,minutes_per_arrival_all,runway_closed_min,closed_go_arounds
+6,26L,28,28,4,2,0,35.2,10.0,2
+7,26L,27,27,4,3,5,19.6,10.0,1
+10,26L,23,23,4,2,4,21.5,10.0,1
+17,08R,30,30,7,1,0,29.7,10.0,0
+20,26L,23,23,1,0,1,20.2,10.0,0
+24,08R,21,21,4,0,0,20.7,10.0,0
+28,26L,23,23,2,0,3,16.8,10.0,0
+35,26L,27,27,10,2,0,28.0,10.0,1

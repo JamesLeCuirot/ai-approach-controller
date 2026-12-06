@@ -1223,14 +1223,17 @@ def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3, test: bool
 RATES_NM = (4.0, 5.0, 6.0, 7.0)  # the spacings a drawn spell of a lower landing rate asks for
 
 
-def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, rates: float = 0.0) -> list[dict]:
+def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, rates: float = 0.0,
+                   closures: float = 0.0) -> list[dict]:
     """Sessions with surprises drawn into them by ``seed`` (for learning and practice: harder and more often than
     real days have them). ``emergencies``: the share of sessions with an aircraft that declares an emergency, half
     of them with a second one at least a quarter of an hour later: each at a drawn minute (8 to 50 into the
     session) and a drawn place in the queue (SpeedEnv.reset's "emergency": anywhere from the next to land to the
     last). ``rates``: the share with a spell of a lower landing rate: 15 to 30 minutes beginning 5 to 30 minutes
-    in, one of RATES_NM asked between every pair on the final approach, told ten minutes before ("rate"). The
-    sessions themselves (hour, start, crews) are as they were drawn."""
+    in, one of RATES_NM asked between every pair on the final approach, told ten minutes before ("rate").
+    ``closures``: the share with the runway closed for 5 to 15 minutes beginning 10 to 40 minutes in, told five
+    minutes before, or as it closes in one of four ("closed"). The sessions themselves (hour, start, crews)
+    are as they were drawn, and so are the emergencies and rates of a draw made without closures."""
     out = []
     for s in sessions:
         rng, s = random.Random(seed * 7919 + 104729 * s["id"] + 17), dict(s)
@@ -1243,6 +1246,11 @@ def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, ra
             start = rng.uniform(5.0, 30.0)
             s["rate"] = [{"from_s": 60.0 * start, "to_s": 60.0 * (start + rng.uniform(15.0, 30.0)),
                           "nm": rng.choice(RATES_NM), "told_s": 60.0 * start - 600.0}]
+        shut = random.Random(seed * 15485863 + 32452843 * s["id"] + 5)  # (its own draws: the others stay as they were)
+        if shut.random() < closures:
+            start = shut.uniform(10.0, 40.0)
+            s["closed"] = [{"from_s": 60.0 * start, "to_s": 60.0 * (start + shut.uniform(5.0, 15.0)),
+                            "told_s": 60.0 * start - (0.0 if shut.random() < 0.25 else 300.0)}]
         out.append(s)
     return out
 
@@ -1429,6 +1437,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
         env.rate = [r for r in env.rate if r["told_s"] <= env.session.t]
     if getattr(world, "closed", None):  # (nor is the runway closed for a spell the controllers have not been told of)
         world.closed = [c for c in world.closed if c.get("told_s", c["from_s"]) <= env.session.t]
+        getattr(env.controller, "rules", env.controller).closed = world.closed
     flight.explore = 0.0
     log = {"losses": [], "go_arounds": [], "gaps": []}
     _instrument(env, log)
@@ -2793,7 +2802,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      "approaches_broken_off": broken.total(),
                      **({"runway_closed_min": round(sum(c["to_s"] - c["from_s"] for c in env.closed) / 60.0, 1),
                          "closed_go_arounds": info["counts"].get("closed_go_arounds", 0)}
-                        if s.get("closed") or closed else {}),
+                        if closed or any(x.get("closed") for x in sessions) else {}),
                      **({"storm_cells": len(env.storms), "storm_entries": info["counts"].get("storm_entries", 0)}
                         if s.get("storms") or storms else {}),
                      **({"emergency": urgent["cs"], "emergency_nm_out": urgent["nm_out"],
@@ -3281,6 +3290,9 @@ def main() -> None:
                         "\"priority\": true")
     a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions has a spell of a lower landing rate (with_surprises)")
+    a.add_argument("--closures", type=float, default=0.0, metavar="SHARE",
+                   help="this share of the sessions has the runway closed for some minutes (with_surprises); give "
+                        "the teacher \"closures\": true (--planner) to see it handled")
     a.add_argument("--out", type=Path, required=True)
     _world_options(a)
     a = sub.add_parser("fit", help="teach the pupil the marks")
@@ -3373,6 +3385,8 @@ def main() -> None:
                         "two, each at a drawn minute and place in the queue (with_surprises)")
     a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions flown has a spell of a lower landing rate (with_surprises)")
+    a.add_argument("--closures", type=float, default=0.0, metavar="SHARE",
+                   help="this share of the sessions flown has the runway closed for some minutes (with_surprises)")
     a.add_argument("--priority", action="store_true",
                    help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
                         "once, told to expedite, a way straight in looked for with room made, and its minutes in the "
@@ -3447,7 +3461,7 @@ def main() -> None:
         rows, samples = fly(aboard, with_surprises(
             sessions_of(args.seed, args.sessions, args.first, args.busy,
                         hard=tuple(args.hard) if args.hard else None, splits=args.splits),
-            args.seed, args.emergencies, args.rates), 1.0,
+            args.seed, args.emergencies, args.rates, args.closures), 1.0,
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
                             world=_world(args))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
@@ -3483,7 +3497,7 @@ def main() -> None:
                             with_surprises(
                                 sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
                                             hard=tuple(args.hard) if args.hard else None, splits=args.splits),
-                                args.seed, args.emergencies, args.rates),
+                                args.seed, args.emergencies, args.rates, args.closures),
                             args.share, seed=args.seed * 7919 + args.first + 1000003 * args.attempt,
                             steady=args.steady, caution=args.caution, explore=args.explore, trying=args.trying,
                             trying_gaps=args.gaps, trying_idle=args.idle, turn_in=args.turn_in,
