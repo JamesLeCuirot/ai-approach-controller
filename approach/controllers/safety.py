@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from approach.airports.model import Airport
 from approach.geo import heading_difference
 from approach.instructions import Instruction
+from approach.sim import storms as storm_cells
 
 LOOKAHEAD_S = 120
 STEP_S = 5
@@ -113,6 +114,10 @@ class SafetyCheck:
         self.airport = airport
         self.runway = airport.runways[runway]
         self.blocks = 0
+        # Storm cells (approach.sim.storms) and the session's time, both set by the session: a heading that would
+        # take an aircraft into a cell within the look-ahead, sooner than the heading it has, is kept back (_rules).
+        self.storms: list[dict] = []
+        self.now = 0.0
         self.lookahead = lookahead
         self.speed_check = speed_check and lookahead == "model"
         if level_margin_ft is None:
@@ -261,6 +266,12 @@ class SafetyCheck:
                     towards = after == 0 or before - after >= 0.3 * flown or after + 0.5 < after_now
                     if not towards:
                         return False, "outside the RMA: it may only be turned towards it, or sent direct to a fix or held"
+            if self.storms and not me.loc and not storm_cells.inside(self.storms, me.x, me.y, self.now):
+                into = storm_cells.enters(self.storms, self._path(me, float(instr.value)), self.now, STEP_S)
+                if into is not None:  # (an aircraft inside a cell already may be turned any way: it has to come out)
+                    as_is = storm_cells.enters(self.storms, self._path(me, me.target_hdg), self.now, STEP_S)
+                    if as_is is None or into < as_is:
+                        return False, "would take it into the weather"
         return True, ""
 
     def _rma_path(self, me, hdg: float) -> list[tuple[float, float]]:

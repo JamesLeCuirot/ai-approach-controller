@@ -115,6 +115,8 @@ class LiveSession:
         # its last clearance: stopped part way down, it is told to descend to the new level, not climb.
         phrase = instr.phrase(v.hdg, v.alt_ft, self.airport.magnetic_variation_east,
                               self.airport.transition_altitude_ft)
+        if self.safety:
+            self.safety.now = self.t  # (for cells that move)
         ok, reason = self.safety.review(instr, self.views) if self.safety else (True, "")
         if ok:
             self.world.instruct(instr)

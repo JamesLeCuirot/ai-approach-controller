@@ -55,6 +55,7 @@ from approach.geo import FT_PER_M, KT_PER_MS, bearing_xy, heading_difference
 if TYPE_CHECKING:
     from approach.data.gfs import WindProfile
 from approach.instructions import Instruction
+from approach.sim import storms as storm_cells
 
 _BS_READY = False
 
@@ -430,6 +431,7 @@ class AircraftView:
     fix: str | None = None  # the fix it is holding at, has been told to hold at, or is going direct to
     left: str | None = None  # the fix whose hold it was taken out of within the last STACK_LEFT_S
     emergency: bool = False  # squawking 7700: it has declared an emergency (World.declare_emergency)
+    in_cell: bool = False  # inside a storm cell now (World.storms; approach.sim.storms)
 
 
 @dataclass
@@ -531,6 +533,7 @@ class World:
         self.slowing = slowing
         self.pressed = pressed
         self.closed: list[dict] = []  # spells with the runway closed (runway_closed); none unless a session sets them
+        self.storms: list[dict] = []  # storm cells drifting across the sector (approach.sim.storms); none unless a session sets them
         self.cap_rng = random.Random(seed * 15485863 + 7)  # its own, so the other draws stay as they were
         self.bs = _bluesky(sim_dt or SIM_DT_S)
         from bluesky import stack
@@ -677,6 +680,7 @@ class World:
                 expedite=p.expedite_told, fix=p.hold_fix or p.direct_fix,
                 left=p.left_fix if self.t - p.left_t < STACK_LEFT_S else None,
                 emergency=p.emergency_t is not None,
+                in_cell=bool(self.storms) and storm_cells.inside(self.storms, x, y, self.t),
             ))
         return out
 

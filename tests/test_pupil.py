@@ -483,6 +483,19 @@ def test_with_priority_an_emergency_is_taken_off_its_stack_told_to_expedite_and_
     assert len(asked) == 2
 
 
+def test_an_aircraft_a_copy_shows_going_into_a_storm_cell_is_trouble_and_is_tried_on_wider_turns():
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 0.0}
+    tries, _ = _trying({"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}, quiet, None)
+    wet = {**quiet, "cells": ["AAA1"]}
+    assert abs(tries.score(quiet) - tries.score(wet) - P.CELL_WEIGHT) < 1e-9  # each aircraft that goes in counts
+    assert P.Trying._trouble(wet) and P.Trying._in_trouble(wet, "AAA1") and not P.Trying._in_trouble(wet, "BBB2")
+    assert P.Trying._harm(wet) == P.CELL_WEIGHT and not P.Trying._trouble(quiet)
+    plain = tries.alternatives("AAA1")
+    wide = [c for c in tries.alternatives("AAA1", weather=True) if c not in plain]
+    # on heading class 10: thirty and twenty degrees either way, each held for as long as the copies fly
+    assert wide == [("AAA1", 1, 10 + d, tries.horizon_s) for d in P.CELL_TURNS]
+
+
 def test_with_catch_up_an_aircraft_told_no_level_yet_can_be_tried_at_the_thousand_below_or_above():
     """An arrival that every descent has been kept back for has been told no level. As it stands the changes tried
     for a level start from the level an aircraft has, so none is tried for it; with catch_up on, the thousand below
