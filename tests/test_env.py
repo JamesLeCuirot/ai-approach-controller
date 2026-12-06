@@ -163,3 +163,42 @@ def test_a_sessions_landing_rate_is_told_before_it_is_in_force_and_counts_at_a_l
     assert env.gaps == [(4.2, 3.0 + TARGET_BUFFER_NM), (4.2, 6.0 + TARGET_BUFFER_NM)]
     del env.rate  # a session that was never given one (shadow mode's)
     assert env.rate_told() == 0.0 and env.rate_in_force() == 0.0
+
+
+@needs_gym
+def test_an_emergency_is_declared_when_due_and_how_it_was_handled_is_kept():
+    """A session's emergency: declared by the aircraft picked from those far enough out and not yet on the final
+    approach; kept with it are its minutes to landing, the least it could have taken, and how many aircraft that
+    were not on the final approach when it declared landed ahead of it."""
+    from types import SimpleNamespace
+
+    from approach.ai.env import SpeedEnv
+
+    said = []
+    world = SimpleNamespace(declare_emergency=lambda cs: {"kind": "emergency", "cs": cs, "text": f"{cs} squawking 7700"})
+    log = SimpleNamespace(add_event=lambda t, kind, cs, text: said.append((t, kind, cs)))
+    env = object.__new__(SpeedEnv)
+    env.session = SimpleNamespace(t=1190.0, world=world, log=log)
+    env.emergency_plan, env.emergencies = [{"at_s": 1200.0, "pick": 0.5}], {}
+    ac = lambda cs, along, lateral, loc=False, phase="vectoring": SimpleNamespace(  # noqa: E731
+        cs=cs, along=along, lateral=lateral, loc=loc, phase=phase, alt_ft=9000.0)
+    views = {v.cs: v for v in (ac("AAA1", 6.0, 0.0, loc=True, phase="established"), ac("BBB2", 4.0, 9.0),
+                               ac("CCC3", 20.0, 10.0), ac("DDD4", 8.0, -30.0, phase="holding"), ac("EEE5", 25.0, 5.0))}
+    env._emergencies([], views)
+    assert not env.emergencies and not said  # not due yet
+    env.session.t = 1200.0
+    env._emergencies([], views)
+    # of CCC3, DDD4 and EEE5 (AAA1 is on the final approach, BBB2 inside 12 NM), half way down the list: DDD4
+    assert list(env.emergencies) == ["DDD4"] and said == [(1200.0, "emergency", "DDD4")] and not env.emergency_plan
+    em = env.emergencies["DDD4"]
+    assert em["holding"] and em["on_final"] == ["AAA1"] and em["nm_out"] == 31.0
+    assert abs(em["least_min"] - (30.0 / 220.0 * 60.0 + 8.0 / 150.0 * 60.0)) < 0.06  # 30 NM to an 8 NM final, and down it
+    env.session.t = 1300.0
+    env._emergencies([{"kind": "landed", "cs": "AAA1"}], views)  # it was on the final approach already: not counted
+    env.session.t = 1500.0
+    env._emergencies([{"kind": "landed", "cs": "BBB2"}], views)  # this one was not
+    env.session.t = 2100.0
+    env._emergencies([{"kind": "landed", "cs": "DDD4"}], views)
+    env.session.t = 2200.0
+    env._emergencies([{"kind": "landed", "cs": "CCC3"}], views)  # after it: not counted
+    assert em["landed_s"] == 2100.0 and em["minutes"] == 15.0 and em["overtaken"] == 1

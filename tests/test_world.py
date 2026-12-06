@@ -460,3 +460,19 @@ def test_the_same_wind_question_again_is_answered_from_the_last_answer_to_the_la
         assert len(asked) == 2 and not np.array_equal(moved[0], first[0])
     finally:
         field._ask_wind = raw
+
+
+def test_an_aircraft_that_declares_an_emergency_says_so_in_every_view(airport):
+    """Squawking 7700: the aircraft flies as before; its view carries the flag from then on, and the event for the
+    session's log is given once."""
+    from approach.sim.world import World
+
+    world = World(airport, "26L", seed=4)
+    spawn_at_willo(world, airport)
+    world.step(5)
+    assert not world.views()[0].emergency
+    event = world.declare_emergency("TEST1")
+    assert event["kind"] == "emergency" and event["cs"] == "TEST1" and "7700" in event["text"]
+    world.step(5)
+    assert world.views()[0].emergency and world.pilots["TEST1"].emergency_t is not None
+    assert world.declare_emergency("TEST1") is None and world.declare_emergency("NOBODY") is None

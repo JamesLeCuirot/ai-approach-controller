@@ -2477,7 +2477,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_way_in: bool = False, trying_shorter: bool = False,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
-        no_climbs: bool = False, rate: list[dict] | None = None) -> tuple[list[dict], dict]:
+        no_climbs: bool = False, rate: list[dict] | None = None,
+        emergency: list[dict] | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2492,7 +2493,10 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     None: the environment variable APPROACH_LEVEL_MARGIN_FT, off if that is not set). ``no_climbs``: no arrival is
     told to climb, by the pupil or by trying (Flight). ``rate``: spells of a lower landing rate flown in
     every session (approach.ai.env.SpeedEnv.reset: {"from_s", "to_s", "nm"[, "told_s"]}); a session's own
-    ("rate" among its entries) comes first."""
+    ("rate" among its entries) comes first. ``emergency``: aircraft that declare an emergency in every session
+    ({"at_s", "pick"}, as SpeedEnv.reset has them; a session's own first); each row then says how the first was
+    handled: its minutes from the call to landing, the least it could have taken, and how many aircraft that
+    were not yet on the final approach landed ahead of it."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import FIRST_TEACHER
@@ -2509,7 +2513,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         t0 = time.time()
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True,
                            **({"extra": s["extra"]} if "extra" in s else {}),
-                           **({"rate": s.get("rate") or rate} if s.get("rate") or rate else {})})
+                           **({"rate": s.get("rate") or rate} if s.get("rate") or rate else {}),
+                           **({"emergency": s.get("emergency") or emergency} if s.get("emergency") or emergency else {})})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
@@ -2526,10 +2531,17 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
             _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
             broken.step(env.session)
         row = episode_row(info)
+        urgent = (info.get("emergencies") or [None])[0]
         rows.append({"session": s["id"], "runway": ctl.geo["runway"],
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "approaches_broken_off": broken.total(),
+                     **({"emergency": urgent["cs"], "emergency_nm_out": urgent["nm_out"],
+                         "emergency_minutes": "" if urgent["minutes"] is None else urgent["minutes"],
+                         "emergency_least_min": urgent["least_min"], "emergency_overtaken": urgent["overtaken"]}
+                        if urgent else
+                        dict.fromkeys(("emergency", "emergency_nm_out", "emergency_minutes", "emergency_least_min",
+                                       "emergency_overtaken"), "") if s.get("emergency") or emergency else {}),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
@@ -3057,6 +3069,10 @@ def main() -> None:
                    help="a lower landing rate for a spell of every session flown: from FROM_MIN to TO_MIN minutes "
                         "into it every pair on final needs NM of spacing (low visibility, a strong wind, departures "
                         "to fit in). May be given more than once")
+    a.add_argument("--emergency", type=float, nargs=2, action="append", metavar=("AT_MIN", "PICK"),
+                   help="an aircraft declares an emergency (squawks 7700) AT_MIN minutes into every session flown: "
+                        "the one PICK (0 to 1) of the way down the list, by callsign, of those at least 12 NM out and "
+                        "not yet on the final approach. May be given more than once")
     a.add_argument("--rate-told", type=float, default=10.0, metavar="MIN",
                    help="with --rate: how many minutes before a spell begins the controller is told of it")
     a.add_argument("--level-margin", type=float, default=None, metavar="FT",
@@ -3176,7 +3192,8 @@ def main() -> None:
                             stack_seen=True if args.stack_seen else None, trying_final_levels=args.final_levels,
                             no_climbs=args.no_climbs,
                             rate=[{"from_s": a * 60.0, "to_s": b * 60.0, "nm": nm,
-                                   "told_s": a * 60.0 - args.rate_told * 60.0} for a, b, nm in args.rate or []])
+                                   "told_s": a * 60.0 - args.rate_told * 60.0} for a, b, nm in args.rate or []],
+                            emergency=[{"at_s": at * 60.0, "pick": pick} for at, pick in args.emergency or []])
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:
