@@ -376,14 +376,17 @@ def test_by_a_stack_a_level_is_judged_on_where_an_aircraft_could_be_and_how_fast
     assert seen.review(down, views)[0]
 
 
-def test_an_aircraft_just_taken_out_of_a_hold_still_counts_as_at_that_stack(airport):
+def test_an_aircraft_just_taken_out_of_a_hold_still_counts_as_at_that_stack(airport, monkeypatch):
     """stack_seen. Two aircraft holding at TIMBA at 5,000 ft and 7,000 ft are each given a heading, away from each
     other, and the upper one 6,000 ft. Neither is holding now, and by their tracks they part: with the margin alone
     the lower one may be climbed to 6,000 ft. With stack_seen both are said to have left that stack within the last
     two minutes and still count as at it: it may not. Two minutes on they are judged by their tracks again."""
     from approach.controllers.safety import SafetyCheck
-    from approach.sim.world import STACK_LEFT_S, World
+    from approach.sim import world as world_module
+    from approach.sim.world import World
 
+    monkeypatch.setattr(world_module, "STACK_LEFT_S", 120.0)  # (off as the code stands: on for this test)
+    STACK_LEFT_S = 120.0
     hold = airport.holds["TIMBA"]
     inbound = airport.magnetic_to_true(hold.inbound_course_mag)
     world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
