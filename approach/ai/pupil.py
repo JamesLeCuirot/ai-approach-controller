@@ -1214,6 +1214,8 @@ WAY_AGAIN_ALONG_NM, WAY_AGAIN_BEYOND_NM = 13.0, 18.0  # (having run on, it may b
 # stack and told to expedite for this long; a way straight in is looked for for it this often until one is made,
 # from this near (along the approach, and from the runway), on either side of the final approach line.
 URGENT_WEIGHT = 2.0
+CELL_WEIGHT = 4.0  # in a copy's score, each aircraft that goes into a storm cell (a go-around counts 3, a loss of separation 5)
+CELL_TURNS = (-6, -4, 4, 6)  # the wider turns (in 5 degree steps) tried for an aircraft a copy shows going into one
 URGENT_HELD_S = 1800.0
 URGENT_EVERY_S = 60.0
 URGENT_ALONG_NM, URGENT_BEYOND_NM = 12.0, 16.0
@@ -1326,6 +1328,8 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     t_end, minutes, done, told_spd, told_mode = env.session.t + horizon_s, 0.0, False, None, None
     urgent = 0.0  # the minutes aircraft in an emergency are in the air in this copy, and still have to fly at its end
+    out_of_cells = {v.cs for v in first if not getattr(v, "in_cell", False)}
+    cells: set[str] = set()  # the aircraft that go into a storm cell in this copy, having been outside
     while not done and env.session.t < t_end:
         t0 = env.session.t
         _, _, done, _, _ = env.step(keep)
@@ -1339,6 +1343,9 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             near |= _catching(views, catch_ft)
         minutes += len(views) * (env.session.t - t0) / 60.0
         urgent += sum(1 for v in views if getattr(v, "emergency", False)) * (env.session.t - t0) / 60.0
+        if getattr(world, "storms", None):
+            cells |= {v.cs for v in views if v.in_cell and v.cs in out_of_cells}
+            out_of_cells |= {v.cs for v in views if not v.in_cell}
         for v in views if rma is not None else ():
             if v.phase in ("established", "go_around"):
                 continue
@@ -1365,7 +1372,8 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             urgent += (max(v.along, 0.0) / URGENT_FINAL_KT * 60.0 if v.loc else
                        math.hypot(v.along - URGENT_FINAL_NM, v.lateral) / URGENT_KT * 60.0
                        + URGENT_FINAL_NM / URGENT_FINAL_KT * 60.0)
-    return {"aircraft_minutes": minutes, "urgent_minutes": urgent, "left_area": sorted(left), "late": unsettled,
+    return {"aircraft_minutes": minutes, "urgent_minutes": urgent, "cells": sorted(cells), "left_area": sorted(left),
+            "late": unsettled,
             "minutes_to_go": minutes_to_go(flight, world, env.session.t), "told_spd": told_spd or {},
             "told_mode": told_mode or {}, **log}
 
@@ -1686,14 +1694,18 @@ class Trying:
     def score(self, copy: dict) -> float:
         return -(5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ())))
                  + 3.0 * len(copy["gaps"]) + 3.0 * len(copy.get("left_area", ()))
+                 + CELL_WEIGHT * len(copy.get("cells", ()))
                  + (URGENT_WEIGHT * copy.get("urgent_minutes", 0.0) if getattr(self, "priority", False) else 0.0)
                  + self.time_weight * (copy["aircraft_minutes"]
                                        + (copy.get("minutes_to_go", 0.0) if self.to_go else 0.0)))
 
-    def alternatives(self, cs: str, going_around: bool = False, losing: bool = False) -> list[tuple]:
+    def alternatives(self, cs: str, going_around: bool = False, losing: bool = False,
+                     weather: bool = False) -> list[tuple]:
         """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer), and
         for one that is to be held longer than the rest, for how long. ``going_around``: the copy showed this
-        aircraft going around. ``losing``: it showed it in a loss of separation."""
+        aircraft going around. ``losing``: it showed it in a loss of separation. ``weather``: it showed it going
+        into a storm cell: on a heading, it is tried on wider turns too (CELL_TURNS), each held for as long as the
+        copies fly."""
         mode, hdg, alt, spd = self.flight.done.get(cs)
         v = next((v for v in self.env.session.world.views() if v.cs == cs), None)
         on_final = bool(getattr(v, "loc", False))
@@ -1727,6 +1739,8 @@ class Trying:
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1, self.horizon_s) for d in (-2, 2, -4, 4)]
         elif mode == 1 and hdg:
             out += [(cs, 1, (hdg - 1 + d) % 72 + 1) for d in (-2, 2)]
+            if weather:
+                out += [(cs, 1, (hdg - 1 + d) % 72 + 1, self.horizon_s) for d in CELL_TURNS]
         if mode:
             out.append((cs, 0, mode))  # whatever the pupil would have it do next, not yet
         if getattr(self.flight, "no_climbs", False) and v is not None and v.alt_ft >= CLIMB_FROM_FT:
@@ -1810,6 +1824,7 @@ class Trying:
             for pair in b["losses"] + (b["gaps"] if self.gaps else []):
                 involved.update(pair)
             involved.update(b["go_arounds"])
+            involved.update(b.get("cells", ()))
         involved &= here
         if not involved:
             if getattr(self, "way_in", False) and self._way_in(t, here, seeds, base):
@@ -1829,10 +1844,12 @@ class Trying:
                 for pair in b["losses"] + (b["gaps"] if self.gaps else []):
                     involved.update(pair)
                 involved.update(b["go_arounds"])
+                involved.update(b.get("cells", ()))
             involved &= here
         losing = {cs for b in base for pair in b["losses"] for cs in pair}
         going = {cs for b in base for cs in b["go_arounds"]}
-        cands = [c for cs in sorted(involved) for c in self.alternatives(cs, cs in going, cs in losing)]
+        wet = {cs for b in base for cs in b.get("cells", ())}
+        cands = [c for cs in sorted(involved) for c in self.alternatives(cs, cs in going, cs in losing, cs in wet)]
         if not cands:
             return
         n, kept = len(seeds), None
@@ -2328,16 +2345,18 @@ class Trying:
     def _harm(copy: dict) -> float:
         """What the trouble in a copy costs, as score counts it."""
         return (5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ()))
-                                                   + len(copy["gaps"]) + len(copy.get("left_area", ()))))
+                                                   + len(copy["gaps"]) + len(copy.get("left_area", ())))
+                + CELL_WEIGHT * len(copy.get("cells", ())))
 
     @staticmethod
     def _in_trouble(copy: dict, cs: str) -> bool:
         return (any(cs in pair for pair in copy["losses"] + copy["gaps"]) or cs in copy["go_arounds"]
-                or cs in copy.get("late", ()) or cs in copy.get("left_area", ()))
+                or cs in copy.get("late", ()) or cs in copy.get("left_area", ()) or cs in copy.get("cells", ()))
 
     @staticmethod
     def _trouble(copy: dict) -> bool:
-        return bool(copy["losses"] or copy["go_arounds"] or copy["gaps"] or copy.get("late") or copy.get("left_area"))
+        return bool(copy["losses"] or copy["go_arounds"] or copy["gaps"] or copy.get("late") or copy.get("left_area")
+                    or copy.get("cells"))
 
     def _quicker(self, t: float, here: set, seeds: list[int], base: list[dict]) -> None:
         """The look for time (see the class), at a look whose first copy showed no trouble: an aircraft far out
@@ -2541,7 +2560,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
-        emergency: list[dict] | None = None, trying_priority: bool = False) -> tuple[list[dict], dict]:
+        emergency: list[dict] | None = None, trying_priority: bool = False,
+        storms: int | list | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2577,7 +2597,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         env.reset(options={"hour": s["hour"], "offset_s": s["offset_s"], "pilot_seed": s["pilot_seed"], "teacher": True,
                            **({"extra": s["extra"]} if "extra" in s else {}),
                            **({"rate": s.get("rate") or rate} if s.get("rate") or rate else {}),
-                           **({"emergency": s.get("emergency") or emergency} if s.get("emergency") or emergency else {})})
+                           **({"emergency": s.get("emergency") or emergency} if s.get("emergency") or emergency else {}),
+                           **({"storms": s.get("storms") or storms} if s.get("storms") or storms else {})})
         ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
         tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n, gaps=trying_gaps, idle=trying_idle,
                         turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
@@ -2600,6 +2621,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "approaches_broken_off": broken.total(),
+                     **({"storm_cells": len(env.storms), "storm_entries": info["counts"].get("storm_entries", 0)}
+                        if s.get("storms") or storms else {}),
                      **({"emergency": urgent["cs"], "emergency_nm_out": urgent["nm_out"],
                          "emergency_minutes": "" if urgent["minutes"] is None else urgent["minutes"],
                          "emergency_least_min": urgent["least_min"], "emergency_overtaken": urgent["overtaken"]}
@@ -3137,6 +3160,9 @@ def main() -> None:
                    help="an aircraft declares an emergency (squawks 7700) AT_MIN minutes into every session flown: "
                         "the one PICK (0 to 1) of the way down the list, by callsign, of those at least 12 NM out and "
                         "not yet on the final approach. May be given more than once")
+    a.add_argument("--storms", type=int, default=None, metavar="N",
+                   help="N storm cells drift across every session flown (made up, drawn by the session's seed; never "
+                        "over the last 14 NM of the final approach): no aircraft should be taken into one")
     a.add_argument("--priority", action="store_true",
                    help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
                         "once, told to expedite, a way straight in looked for with room made, and its minutes in the "
@@ -3262,7 +3288,7 @@ def main() -> None:
                             rate=[{"from_s": a * 60.0, "to_s": b * 60.0, "nm": nm,
                                    "told_s": a * 60.0 - args.rate_told * 60.0} for a, b, nm in args.rate or []],
                             emergency=[{"at_s": at * 60.0, "pick": pick} for at, pick in args.emergency or []],
-                            trying_priority=args.priority)
+                            trying_priority=args.priority, storms=args.storms)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:

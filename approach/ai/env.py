@@ -46,6 +46,7 @@ from approach.data.arrivals import REAL_DIR, load_day
 from approach.geo import distance_xy
 from approach.instructions import Instruction
 from approach.session import SessionLog
+from approach.sim import storms as storm_cells
 from approach.sim.live import LiveSession
 
 N_MAX = 16  # aircraft in the sequence the AI can see and act on at once
@@ -437,6 +438,19 @@ class SpeedEnv(gym.Env if gym else object):
                                        slowing=self.slowing, speed_check=self.speed_check,
                                        level_margin_ft=self.level_margin_ft, pressed=self.pressed,
                                        stack_seen=self.stack_seen)
+        # storms: storm cells for the session (approach.sim.storms): a list of cells, or how many to draw (by the
+        # crews' seed, so that a session flown again has the same weather). The world says of each aircraft whether
+        # it is inside one, the safety check keeps back a heading into one, and the aircraft that go into one
+        # having been outside are counted (counts["storm_entries"])
+        cells = options.get("storms") or []
+        if isinstance(cells, int):
+            cells = storm_cells.draw(seed_pilots ^ 0x5707, cells, self.airport, scenario.runway)
+        self.storms = [dict(c) for c in cells]
+        self.session.world.storms = self.storms
+        if getattr(self.session, "safety", None) is not None:
+            self.session.safety.storms = self.storms
+        self.in_cells: set[str] = set()
+        self.been_out: set[str] = set()
         self.in_conflict: set[tuple[str, str]] = set()
         self.wake_flagged: set[tuple[str, str]] = set()
         self.gaps: list[tuple[float, float]] = []  # (gap, target) at each landing with a follower on final
@@ -627,6 +641,14 @@ class SpeedEnv(gym.Env if gym else object):
             self.counts["losses_out_of_reach"] += out
             r -= (self.reward_w["separation_loss"] * (len(new) - out)
                   + self.reward_w["separation_loss_out_of_reach"] * out)
+        if getattr(self, "storms", None):
+            now_in = {v.cs for v in views if getattr(v, "in_cell", False)}
+            new_in = (now_in - self.in_cells) & self.been_out  # (one handed over inside a cell has not gone into it)
+            if new_in:
+                self.counts["storm_entries"] = self.counts.get("storm_entries", 0) + len(new_in)
+                r -= self.reward_w.get("storm_entry", 0.0) * len(new_in)
+            self.in_cells = now_in
+            self.been_out |= {v.cs for v in views} - now_in
         finals = sorted((v for v in views if v.loc), key=lambda v: v.along)
         for lead, f in zip(finals, finals[1:]):
             need = wake.separation_nm(lead.actype, f.actype)
