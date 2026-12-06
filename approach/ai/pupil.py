@@ -1209,6 +1209,15 @@ WAY_RUN_ON_FT_PER_NM = 340.0  # way_in: a way in steeper than this that is turne
 WAY_RUN_ON_S = 180.0  # the aircraft is left at its speed and told to expedite for this long, to be lower at the next try,
 WAY_RUN_ON_TOLERANCE = 0.05  # where the copies show that as safe and no worse than this (half an aircraft-minute)
 WAY_AGAIN_ALONG_NM, WAY_AGAIN_BEYOND_NM = 13.0, 18.0  # (having run on, it may be this near when it is tried again)
+# priority: an aircraft in an emergency (squawking 7700). In a copy's score each minute it is still in the air counts
+# this much (an aircraft-minute of any other counts 0.1, a go-around 3, a loss of separation 5); it is kept off its
+# stack and told to expedite for this long; a way straight in is looked for for it this often until one is made,
+# from this near (along the approach, and from the runway), on either side of the final approach line.
+URGENT_WEIGHT = 2.0
+URGENT_HELD_S = 1800.0
+URGENT_EVERY_S = 60.0
+URGENT_ALONG_NM, URGENT_BEYOND_NM = 12.0, 16.0
+URGENT_FINAL_NM, URGENT_KT, URGENT_FINAL_KT = 8.0, 220.0, 150.0  # (what it still has to fly when a copy ends: as the score has it)
 SHORT_ALONG_NM = (9.3, 11.5)  # shorter: an aircraft on the downwind abreast of these miles out along the approach,
 SHORT_BESIDE_NM = (3.0, 9.0)  # this far beside the final approach line, on the side the pupil's teacher works from,
 SHORT_DOWNWIND_DEG = 60.0  # flying within this of the outbound course,
@@ -1316,6 +1325,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
              for i, a in enumerate(first) for b in first[i + 1:]} if margin_nm else {}
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     t_end, minutes, done, told_spd, told_mode = env.session.t + horizon_s, 0.0, False, None, None
+    urgent = 0.0  # the minutes aircraft in an emergency are in the air in this copy, and still have to fly at its end
     while not done and env.session.t < t_end:
         t0 = env.session.t
         _, _, done, _, _ = env.step(keep)
@@ -1328,6 +1338,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
         if catch_ft:
             near |= _catching(views, catch_ft)
         minutes += len(views) * (env.session.t - t0) / 60.0
+        urgent += sum(1 for v in views if getattr(v, "emergency", False)) * (env.session.t - t0) / 60.0
         for v in views if rma is not None else ():
             if v.phase in ("established", "go_around"):
                 continue
@@ -1349,7 +1360,12 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             if behind.along - lead.along < least:
                 log["gaps"].append([lead.cs, behind.cs])
     log["losses"] += [list(pair) for pair in sorted(near) if list(pair) not in log["losses"]]
-    return {"aircraft_minutes": minutes, "left_area": sorted(left), "late": unsettled,
+    for v in world.views():
+        if getattr(v, "emergency", False):  # what it still has to fly: straight to a final, and down it
+            urgent += (max(v.along, 0.0) / URGENT_FINAL_KT * 60.0 if v.loc else
+                       math.hypot(v.along - URGENT_FINAL_NM, v.lateral) / URGENT_KT * 60.0
+                       + URGENT_FINAL_NM / URGENT_FINAL_KT * 60.0)
+    return {"aircraft_minutes": minutes, "urgent_minutes": urgent, "left_area": sorted(left), "late": unsettled,
             "minutes_to_go": minutes_to_go(flight, world, env.session.t), "told_spd": told_spd or {},
             "told_mode": told_mode or {}, **log}
 
@@ -1624,7 +1640,7 @@ class Trying:
                  catch_ft: float = 0.0, way_slowed: bool = False, final_levels: bool = True,
                  level_holds: bool = True, second: bool = False, record: bool = False,
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
-                 way_in: bool = False, shorter: bool = False):
+                 way_in: bool = False, shorter: bool = False, priority: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1635,6 +1651,11 @@ class Trying:
         self.catch_ft = catch_ft
         self.way_slowed = way_slowed
         self.final_levels = final_levels
+        # priority: an aircraft in an emergency (its view says so) is given priority (_priority): off its stack at
+        # once, told to expedite, a way straight in looked for for it with room made, and in every copy's score its
+        # minutes in the air count URGENT_WEIGHT each, so that a change that lands it sooner is worth making and one
+        # that delays it is not.
+        self.priority, self.urgent_seen, self.urgent_last = priority, set(), {}
         self.sift, self.quicker, self.quick_last = sift, quicker, {}
         self.way_in, self.way_tried = way_in, {}  # (way_tried: cs -> [how often, when last])
         self.ways: list[dict] = []  # every way straight in tried, and how it came out (for diagnosis)
@@ -1665,6 +1686,7 @@ class Trying:
     def score(self, copy: dict) -> float:
         return -(5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ())))
                  + 3.0 * len(copy["gaps"]) + 3.0 * len(copy.get("left_area", ()))
+                 + (URGENT_WEIGHT * copy.get("urgent_minutes", 0.0) if getattr(self, "priority", False) else 0.0)
                  + self.time_weight * (copy["aircraft_minutes"]
                                        + (copy.get("minutes_to_go", 0.0) if self.to_go else 0.0)))
 
@@ -1769,6 +1791,8 @@ class Trying:
             return
         self.crews.know(world)
         seeds = [self.rng.randrange(1 << 30) for _ in range(self.draws)]
+        if getattr(self, "priority", False) and self._priority(t, here, seeds):
+            return
         if self.idle and self._release(t, here, seeds):
             return
         # The first copy: is there trouble ahead at all? (Marked by the judge: every set of crews, at once.)
@@ -1913,14 +1937,52 @@ class Trying:
         return (math.degrees(track - drift) % 360.0, math.hypot(dx, dy),
                 math.degrees(math.atan2(abs(v.lateral), v.along - join_nm)))
 
-    def _way_in(self, t: float, here: set, seeds: list[int], base: list[dict]) -> bool:
+    def _priority(self, t: float, here: set, seeds: list[int]) -> bool:
+        """priority: at every look, for each aircraft in an emergency that the pupil has and that is not yet on the
+        localiser. The first time it is seen it is taken off its stack for good and told to expedite (the safety
+        check still vets every instruction). Then, every URGENT_EVERY_S until one is made, a way straight in is
+        looked for for it as the look for a way straight in does it, slowed and with room made, from nearer in and
+        on either side of the line; with its minutes weighing as they do in the score, a way in that lands it
+        sooner is made where it is as safe as nothing changed. Whether a way in was made at this look."""
+        world, flight = self.env.session.world, self.flight
+        for v in sorted(world.views(), key=lambda v: v.cs):
+            if not getattr(v, "emergency", False) or v.cs not in here or v.loc:
+                continue
+            if v.cs not in self.urgent_seen:
+                self.urgent_seen.add(v.cs)
+                flight.force(v.cs, 4, 1, t + URGENT_HELD_S)
+                flight.force(v.cs, 5, 1, t + URGENT_HELD_S)
+                self.stats["emergencies"] += 1
+                self.changes.append({"t": round(t), "aircraft": v.cs, "kind": "priority", "answer": 1,
+                                     "held_s": round(URGENT_HELD_S)})
+            if v.cs in getattr(flight, "on_way", {}) and t < flight.on_way[v.cs]:
+                continue  # on a way in already
+            if t - self.urgent_last.get(v.cs, -1e9) < URGENT_EVERY_S:
+                continue
+            self.urgent_last[v.cs] = t
+            slowed, self.way_slowed = self.way_slowed, True
+            try:
+                if self._way_in(t, here, seeds, [{}], urgent=v.cs):
+                    return True
+            finally:
+                self.way_slowed = slowed
+        return False
+
+    def _way_in(self, t: float, here: set, seeds: list[int], base: list[dict], urgent: str | None = None) -> bool:
         """The look for a way straight in (see the class), at a look whose first copy showed no trouble: whether
-        an aircraft was brought straight towards the final approach."""
+        an aircraft was brought straight towards the final approach. ``urgent``: for this aircraft alone, one in an
+        emergency (_priority): whatever it has been told, from nearer in, on either side of the line, and however
+        often it has been tried."""
         world, flight = self.env.session.world, self.flight
         to_do = base[0].get("told_mode") or {}
         for v in sorted(world.views(), key=lambda v: -math.hypot(v.along, v.lateral)):
             often, last = self.way_tried.get(v.cs, (0, -1e9))
-            if (v.cs not in here or to_do.get(v.cs) not in (0, 2, 3) or v.loc or v.phase != "vectoring"
+            if urgent is not None:
+                if (v.cs != urgent or v.cs not in here or v.loc or v.phase != "vectoring"
+                        or getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
+                        or v.along < URGENT_ALONG_NM or math.hypot(v.along, v.lateral) < URGENT_BEYOND_NM):
+                    continue
+            elif (v.cs not in here or to_do.get(v.cs) not in (0, 2, 3) or v.loc or v.phase != "vectoring"
                     or v.lateral * self._south() < 0.0  # (on the far side of the line: not tried, see the class)
                     or getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
                     or v.along < (WAY_AGAIN_ALONG_NM if often else WAY_ALONG_NM)
@@ -1948,7 +2010,8 @@ class Trying:
                 slopes.append(slope)
                 slowed.append(False)
                 if getattr(self, "way_slowed", False):  # the same way, slowed towards the line and turned onto it
-                    close = hdg_class(flight.geo["course"] - SHORT_CLOSE_DEG * self._south(), flight.geo)
+                    side = self._south() if v.lateral * self._south() >= 0.0 else -self._south()  # (its own side)
+                    close = hdg_class(flight.geo["course"] - SHORT_CLOSE_DEG * side, flight.geo)
                     cands.append([(v.cs, 4, 1, hold + WAY_OFF_STACK_S),
                                   (v.cs, 1, hdg_class(heading, flight.geo), hold + WAY_TURN_S),
                                   (v.cs, 3, keep, QUICK_HOLD_S), (v.cs, 6, 1, hold + WAY_OFF_STACK_S),
@@ -2478,7 +2541,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
-        emergency: list[dict] | None = None) -> tuple[list[dict], dict]:
+        emergency: list[dict] | None = None, trying_priority: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2522,7 +2585,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         level_holds=trying_level_holds, second=trying_second, record=looks is not None,
                         judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                         quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
-                        way_slowed=trying_way_slowed, final_levels=trying_final_levels)
+                        way_slowed=trying_way_slowed, final_levels=trying_final_levels,
+                        priority=trying_priority)
                  if trying and model is not None else None)
         done, broken = False, BrokenOff()
         while not done:
@@ -3073,6 +3137,10 @@ def main() -> None:
                    help="an aircraft declares an emergency (squawks 7700) AT_MIN minutes into every session flown: "
                         "the one PICK (0 to 1) of the way down the list, by callsign, of those at least 12 NM out and "
                         "not yet on the final approach. May be given more than once")
+    a.add_argument("--priority", action="store_true",
+                   help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
+                        "once, told to expedite, a way straight in looked for with room made, and its minutes in the "
+                        "air weighed heavily in every copy's score")
     a.add_argument("--rate-told", type=float, default=10.0, metavar="MIN",
                    help="with --rate: how many minutes before a spell begins the controller is told of it")
     a.add_argument("--level-margin", type=float, default=None, metavar="FT",
@@ -3193,7 +3261,8 @@ def main() -> None:
                             no_climbs=args.no_climbs,
                             rate=[{"from_s": a * 60.0, "to_s": b * 60.0, "nm": nm,
                                    "told_s": a * 60.0 - args.rate_told * 60.0} for a, b, nm in args.rate or []],
-                            emergency=[{"at_s": at * 60.0, "pick": pick} for at, pick in args.emergency or []])
+                            emergency=[{"at_s": at * 60.0, "pick": pick} for at, pick in args.emergency or []],
+                            trying_priority=args.priority)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
             with open(f"{args.out}.looks.jsonl", "w") as f:

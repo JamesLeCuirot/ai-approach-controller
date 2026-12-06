@@ -448,6 +448,41 @@ def test_with_a_landing_rate_told_the_pupil_is_shown_each_gap_smaller_by_what_it
         wake.use_rate(0.0)
 
 
+def test_with_priority_an_emergency_is_taken_off_its_stack_told_to_expedite_and_a_way_in_is_looked_for():
+    """priority: the first time an aircraft in an emergency is seen it is kept off its stack and told to expedite;
+    a way straight in is looked for for it, slowed and with room made, once a minute until one is made; and in a
+    copy's score each of its minutes in the air counts twenty times any other aircraft's."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 0.0}
+    tries, forced = _trying({"AAA1": [4, 0, 6, 5], "BBB2": [1, 20, 4, 6]}, quiet, None)
+    assert tries.score({**quiet, "urgent_minutes": 3.0}) == tries.score(quiet)  # off: as it was
+    tries.priority, tries.urgent_seen, tries.urgent_last, tries.way_slowed = True, set(), {}, False
+    assert abs(tries.score(quiet) - tries.score({**quiet, "urgent_minutes": 3.0}) - 3.0 * P.URGENT_WEIGHT) < 1e-9
+    views = [SimpleNamespace(cs="AAA1", emergency=True, loc=False), SimpleNamespace(cs="BBB2", emergency=False, loc=False)]
+    tries.env.session.world = SimpleNamespace(views=lambda: views)
+    tries.flight.on_way = {}
+    asked = []
+
+    def way_in(t, here, seeds, base, urgent=None):
+        asked.append((t, urgent, tries.way_slowed))
+        return False
+
+    tries._way_in = way_in
+    assert not tries._priority(600.0, {"AAA1", "BBB2"}, [1, 2])
+    assert forced == [("AAA1", 4, 1, 600.0 + P.URGENT_HELD_S), ("AAA1", 5, 1, 600.0 + P.URGENT_HELD_S)]
+    assert asked == [(600.0, "AAA1", True)] and tries.way_slowed is False  # slowed for the look, and put back after
+    assert tries.changes[-1]["kind"] == "priority" and tries.stats["emergencies"] == 1
+    tries._priority(630.0, {"AAA1", "BBB2"}, [1, 2])
+    assert len(forced) == 2 and len(asked) == 1  # held once; a way in not looked for again within the minute
+    tries._priority(660.0, {"AAA1", "BBB2"}, [1, 2])
+    assert [a[0] for a in asked] == [600.0, 660.0]
+    tries.flight.on_way = {"AAA1": 2000.0}  # on a way in: no more looked for
+    tries._priority(720.0, {"AAA1", "BBB2"}, [1, 2])
+    views[0].loc = True  # on the localiser: nothing more
+    tries.flight.on_way = {}
+    tries._priority(780.0, {"AAA1", "BBB2"}, [1, 2])
+    assert len(asked) == 2
+
+
 def test_with_catch_up_an_aircraft_told_no_level_yet_can_be_tried_at_the_thousand_below_or_above():
     """An arrival that every descent has been kept back for has been told no level. As it stands the changes tried
     for a level start from the level an aircraft has, so none is tried for it; with catch_up on, the thousand below
