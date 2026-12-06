@@ -2789,7 +2789,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         emergency: list[dict] | None = None, trying_priority: bool = False,
         trying_urgent_weight: float = 0.0,
         closed: list[dict] | None = None, storms: int | list | None = None,
-        crews_avoid: bool = False, change: dict | None = None) -> tuple[list[dict], dict]:
+        crews_avoid: bool = False, change: dict | None = None,
+        stack_order: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2927,6 +2928,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         dict.fromkeys(("emergency", "emergency_nm_out", "emergency_minutes", "emergency_least_min",
                                        "emergency_overtaken", "emergency_passed_by", "emergency_holding"), "")
                         if emergency or any(x.get("emergency") for x in sessions) else {}),
+                     # stack_order: how many aircraft left a stack, and how many of them while one that was in the
+                     # same stack before them was still in it (SpeedEnv.stack_order; an emergency's leaving is in turn)
+                     **({"stack_exits": (info.get("stacks") or {}).get("exits", ""),
+                         "stack_exits_out_of_turn": (info.get("stacks") or {}).get("out_of_turn", "")}
+                        if stack_order else {}),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
@@ -3014,7 +3020,11 @@ def joined(before: dict, after: dict, carried: int) -> dict:
     for k, v in before["counts"].items():
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             counts[k] = counts.get(k, 0) + v
+    stacks = None
+    if before.get("stacks") and after.get("stacks"):
+        stacks = {k: before["stacks"][k] + after["stacks"][k] for k in ("exits", "out_of_turn", "who")}
     return {**after, "counts": counts, "gaps": list(before.get("gaps", [])) + list(after.get("gaps", [])),
+            "stacks": stacks,
             "scores": {**b, "arrivals": n_a + n_b - carried, "minutes_per_arrival_all": round(minutes / n, 1)},
             **({"emergencies": before["emergencies"]} if before.get("emergencies") else {})}
 
@@ -3599,6 +3609,9 @@ def main() -> None:
     a.add_argument("--crews-avoid", action="store_true",
                    help="with --storms: the simulated crews turn away from a storm cell by themselves, as real ones "
                         "do, and turn back onto their way once it is clear; each time one does is counted")
+    a.add_argument("--stack-order", action="store_true",
+                   help="two more columns in the scores: how many aircraft left a stack, and how many of them left "
+                        "while one that was in the same stack before them was still in it (out of turn)")
     a.add_argument("--priority", action="store_true",
                    help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
                         "once, told to expedite, a way straight in looked for with room made, and its minutes in the "
@@ -3733,7 +3746,7 @@ def main() -> None:
                             trying_priority=args.priority, trying_urgent_weight=args.weigh_emergency,
                             closed=[{"from_s": a * 60.0, "to_s": b * 60.0, "told_s": a * 60.0 - args.closed_told * 60.0}
                                     for a, b in args.closed or []],
-                            storms=args.storms, crews_avoid=args.crews_avoid,
+                            storms=args.storms, crews_avoid=args.crews_avoid, stack_order=args.stack_order,
                             change={"at_s": args.change * 60.0} if args.change is not None else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)

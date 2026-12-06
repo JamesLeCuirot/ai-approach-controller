@@ -225,3 +225,33 @@ def test_a_closed_runways_go_arounds_are_counted_apart():
     env.rate = []
     env._advance(2)
     assert env.counts["go_arounds"] == 2 and env.counts["closed_go_arounds"] == 1
+
+
+def test_an_aircraft_that_leaves_a_stack_before_one_that_was_in_it_first_is_counted_out_of_turn():
+    """Stage 4's gate asks for stacks emptied in order: the session counts every aircraft that stops holding at a
+    fix, and those that do while one that began to hold there before them is still holding; an aircraft in an
+    emergency leaves in turn whenever it leaves, and the other stack's order is its own."""
+    from types import SimpleNamespace
+
+    from approach.ai.env import SpeedEnv
+
+    env = object.__new__(SpeedEnv)
+    env.holders, env.stacks, env.session = {}, {"exits": 0, "out_of_turn": 0, "who": []}, SimpleNamespace(t=0)
+
+    def at(t, **phases):  # callsign -> (phase, fix[, emergency])
+        env.session.t = t
+        env.stack_order({cs: SimpleNamespace(cs=cs, phase=p[0], fix=p[1], emergency=len(p) > 2 and p[2])
+                         for cs, p in phases.items()})
+
+    hold = lambda fix, *more: ("holding", fix, *more)  # noqa: E731
+    at(10, A=hold("WILLO"), B=("vectoring", "WILLO"), T=hold("TIMBA"))
+    at(20, A=hold("WILLO"), B=hold("WILLO"), T=hold("TIMBA"))
+    at(30, A=hold("WILLO"), B=hold("WILLO"), C=hold("WILLO"), T=hold("TIMBA"))
+    at(40, A=hold("WILLO"), B=("vectoring", None), C=hold("WILLO"), T=hold("TIMBA"))  # B before A: out of turn
+    assert env.stacks == {"exits": 1, "out_of_turn": 1, "who": [("B", "WILLO", 40)]}
+    at(50, A=("vectoring", None), C=hold("WILLO"), T=("vectoring", None))  # A (first in) and T (alone): in turn
+    assert (env.stacks["exits"], env.stacks["out_of_turn"]) == (3, 1)
+    at(60, C=hold("WILLO"), D=hold("WILLO"), E=hold("WILLO", True))
+    at(70, C=hold("WILLO"), D=hold("WILLO"), E=("vectoring", None, True))  # the emergency: priority, in turn
+    at(80, C=hold("WILLO"))  # D has landed or gone: it left before C, out of turn
+    assert (env.stacks["exits"], env.stacks["out_of_turn"]) == (5, 2) and env.stacks["who"][-1][0] == "D"

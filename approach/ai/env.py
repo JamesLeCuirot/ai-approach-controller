@@ -471,6 +471,10 @@ class SpeedEnv(gym.Env if gym else object):
         self.in_conflict: set[tuple[str, str]] = set()
         self.wake_flagged: set[tuple[str, str]] = set()
         self.gaps: list[tuple[float, float]] = []  # (gap, target) at each landing with a follower on final
+        # the stacks' order (stack_order): who is holding where and since when, how many have left a stack, and those
+        # that left while an aircraft that was in the same stack before them was still in it
+        self.holders: dict[str, tuple[str, float]] = {}
+        self.stacks = {"exits": 0, "out_of_turn": 0, "who": []}
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0, "decisions": 0, "base_turns": 0,
                        "turns_held": 0}
@@ -563,6 +567,7 @@ class SpeedEnv(gym.Env if gym else object):
             before = {v.cs: v for v in s.views}  # where everyone was at the start of that second
             if getattr(self, "emergency_plan", None) or getattr(self, "emergencies", None):
                 self._emergencies(ticked, before)
+            self.stack_order(before)
             for e in ticked:
                 events.append(e)
                 if e["kind"] == "landed":
@@ -631,6 +636,27 @@ class SpeedEnv(gym.Env if gym else object):
                     em["overtaken"] += e["cs"] not in em["on_final"]
                     em["passed_by"] += e["cs"] not in em["nearer"]  # (it had further to fly, and landed first)
 
+    def stack_order(self, views: dict) -> None:
+        """Whether the stacks are emptied in order (stage 4's gate): an aircraft is in a stack from when it begins to
+        hold at a fix until it is no longer holding there; one that leaves while an aircraft that was in the same
+        stack before it is still in it has left out of turn, unless it has declared an emergency (priority). Kept in
+        ``stacks``: how many have left a stack, how many of them out of turn, and which (callsign, fix, the session's
+        second)."""
+        holders = getattr(self, "holders", None)
+        if holders is None:
+            return
+        now = {cs: v.fix for cs, v in views.items() if v.phase == "holding" and v.fix}
+        for cs in [c for c in holders if now.get(c) != holders[c][0]]:
+            fix, since = holders.pop(cs)
+            self.stacks["exits"] += 1
+            v = views.get(cs)
+            if (any(f == fix and t < since for f, t in holders.values())
+                    and not (v is not None and getattr(v, "emergency", False))):
+                self.stacks["out_of_turn"] += 1
+                self.stacks["who"].append((cs, fix, int(self.session.t)))
+        for cs, fix in now.items():
+            holders.setdefault(cs, (fix, float(self.session.t)))
+
     def results(self) -> dict:
         """The session's results as they stand: what step() gives at its end, or for a session stopped before its
         end to be carried on in another (a change of runway)."""
@@ -639,6 +665,7 @@ class SpeedEnv(gym.Env if gym else object):
             self.counts["weather_deviations"] = self.session.world.deviations
         return {"scores": log.scores, "counts": dict(self.counts), "gaps": list(self.gaps),
                 "scenario": log.meta["scenario"], "wind": self.wind_hour,
+                "stacks": {**self.stacks, "who": list(self.stacks["who"])} if hasattr(self, "stacks") else None,
                 **({"emergencies": [dict(e) for e in self.emergencies.values()]}
                    if getattr(self, "emergencies", None) else {})}
 
