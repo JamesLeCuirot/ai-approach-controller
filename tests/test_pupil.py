@@ -1133,7 +1133,7 @@ def test_an_aircraft_turned_for_a_shorter_final_is_cleared_on_its_closing_headin
     at = lambda lateral, cs="AAA1": SimpleNamespace(cs=cs, lateral=lateral)  # noqa: E731
     assert not flight._closing(at(2.0))  # nothing held
     flight.force("AAA1", 8, 11, 400.0)
-    assert flight.closing == {"AAA1": [11, 400.0, 0.0]} and not flight.forced and not flight.on_way
+    assert flight.closing == {"AAA1": [11, 400.0, 0.0, False]} and not flight.forced and not flight.on_way
     assert not flight._closing(at(5.0))  # still on its base leg
     assert flight._closing(at(2.9)) == 11 and flight._closing(at(0.4)) == 11
     assert flight._closing(at(-0.2)) == 11  # a little through the line: still its to close
@@ -1232,3 +1232,110 @@ def test_the_look_for_a_shorter_final_turns_an_aircraft_off_the_downwind_only_wh
     quiet["told_mode"] = {"AAA1": 1}
     tries, forced, jobs = flown(lambda k, change: dict(quiet), view(), looks=4)
     assert not forced and tries.stats["looks_for_a_shorter_final"] == 2  # nothing gained: tried twice, and no more
+
+
+def test_an_aircraft_on_a_slowed_way_in_is_told_no_more_than_220_then_180_kt_as_it_nears_the_line():
+    """Trying marks an aircraft as on a slowed way straight in (force, kind 9). Until the time given, and until it
+    is on the localiser, the fastest speed it may be told goes by how long it is from the final approach line at
+    the speed it is closing with it: none further out, 220 kt from four minutes before the line, 180 kt from two
+    and a half."""
+    geo = P.geometry("08R")
+    flight = object.__new__(P.Flight)
+    flight.session, flight.geo = SimpleNamespace(world=SimpleNamespace(t=100.0)), geo
+    flight.hurry, flight.forced, flight.off_stack, flight.on_way, flight.closing, flight.way_plan = {}, {}, {}, {}, {}, {}
+    # straight at the line from the south at 240 kt over the ground: 4 NM a minute
+    at = lambda lateral, off=90.0, loc=False, cs="AAA1": SimpleNamespace(  # noqa: E731
+        cs=cs, lateral=lateral, gs_kt=240.0, trk=(geo["course"] - off) % 360.0, loc=loc)
+    assert flight._way_speed(at(8.0)) == 0  # not on a slowed way in
+    flight.force("AAA1", 9, 1, 400.0)
+    assert flight.way_plan == {"AAA1": 400.0} and not flight.forced and not flight.on_way and not flight.closing
+    assert flight._way_speed(at(20.0)) == 0  # five minutes from the line: as fast as it likes
+    assert flight._way_speed(at(15.0)) == P.spd_class(220)  # 3 min 45 s
+    assert flight._way_speed(at(10.1)) == P.spd_class(220)
+    assert flight._way_speed(at(9.9)) == P.spd_class(180)  # just under two and a half minutes
+    assert flight._way_speed(at(1.0)) == P.spd_class(180)
+    assert flight._way_speed(at(-9.9)) == P.spd_class(180)  # from the other side of the line as well
+    assert flight._way_speed(at(6.0, off=30.0)) == P.spd_class(220)  # meeting the line at 30 degrees: 2 NM a minute
+    assert flight._way_speed(at(4.9, off=30.0)) == P.spd_class(180)
+    assert flight._way_speed(at(5.0, off=0.0)) == 0  # flying along the line, not towards it
+    assert flight._way_speed(at(1.0, loc=True)) == 0  # on the localiser: the pupil's own speeds down the approach
+    assert flight._way_speed(at(8.0, cs="BBB2")) == 0
+    flight.session.world.t = 400.0
+    assert flight._way_speed(at(8.0)) == 0  # the time is up
+
+
+def test_a_way_in_is_given_up_six_miles_from_the_line_where_the_aircraft_will_be_too_high_there():
+    """Trying holds a closing heading for an aircraft on a slowed way straight in with a question to it (force, kind
+    10). Six miles from the line it is asked, once, whether the aircraft will meet the line low enough to come onto
+    the glide path, coming down as it is now. Where it will, it is turned and cleared from three miles as for a
+    shorter final; where it will not, everything Trying held for it is let go."""
+    geo = P.geometry("08R")
+    runway = P.airport().runways["08R"]
+
+    def flight_with(cs="AAA1"):
+        flight = object.__new__(P.Flight)
+        flight.session, flight.geo = SimpleNamespace(world=SimpleNamespace(t=100.0, runway=runway)), geo
+        flight.hurry, flight.forced, flight.off_stack, flight.on_way = {cs: 500.0}, {cs: {1: (20, 300.0)}}, {cs: 500.0}, {cs: 500.0}
+        flight.closing, flight.way_plan = {}, {cs: 500.0}
+        flight.force(cs, 10, 11, 400.0)
+        assert flight.closing == {cs: [11, 400.0, 0.0, True]}
+        return flight
+
+    # 16 NM out along the approach, flying square at the line at 180 kt over the ground: 3 NM a minute
+    at = lambda beside, alt, vs=-1000.0, target=3000.0: SimpleNamespace(  # noqa: E731
+        cs="AAA1", lateral=beside, along=16.0, alt_ft=alt, vs_fpm=vs, target_alt=target, gs_kt=180.0,
+        trk=(geo["course"] - 90.0) % 360.0)
+    path = runway.glide_path_altitude_ft(16.0)
+    flight = flight_with()
+    assert not flight._closing(at(8.0, path + 5000.0)) and flight.closing["AAA1"][3]  # not asked yet, 8 NM away
+    # 6 NM away, two minutes from the line, coming down 1,000 ft a minute: 2,500 ft above the path now is 500 above there
+    assert not flight._closing(at(6.0, path + 2500.0)) and flight.closing["AAA1"][3] is False and flight.way_plan
+    assert flight._closing(at(2.9, path + 900.0)) == 11  # and it is turned and cleared from 3 NM
+    assert flight._closing(at(2.9, path + 9000.0)) == 11  # (asked once only)
+    flight = flight_with()
+    # 3,500 ft above the path now is 1,500 above it at the line, where 1,000 is allowed 16 NM out: given up
+    assert not flight._closing(at(6.0, path + 3500.0))
+    assert not (flight.closing or flight.way_plan or flight.hurry or flight.forced or flight.on_way or flight.off_stack)
+    assert flight.gave_up == ["AAA1"] and not flight._closing(at(2.9, path))
+    flight = flight_with()
+    # level at a height it has been cleared no lower than: it will be no lower at the line
+    assert not flight._closing(at(6.0, path + 1500.0, vs=0.0, target=path + 1500.0)) and not flight.closing
+    flight = flight_with()
+    assert not flight._closing(at(6.0, path + 900.0, vs=0.0, target=path + 900.0)) and flight.closing  # low enough
+
+
+def test_an_aircraft_making_room_stays_on_its_heading_until_the_one_brought_straight_in_is_on_the_localiser():
+    """Trying has an aircraft on its downwind wait for another that it is bringing straight in (force, kind 11): it
+    stays on the heading it has until the other is on the localiser, has landed, or the time is up; by where the
+    other is, not by the clock. Not an aircraft that is not on a heading."""
+    flight = object.__new__(P.Flight)
+    flight.session = SimpleNamespace(world=SimpleNamespace(t=100.0))
+    flight.hurry, flight.forced, flight.off_stack, flight.on_way, flight.closing, flight.way_plan = {}, {}, {}, {}, {}, {}
+    flight.waits = {}
+    me = SimpleNamespace(cs="WAITS")
+    other = lambda loc: {"IN": SimpleNamespace(cs="IN", loc=loc), "WAITS": me}  # noqa: E731
+    assert not flight._waits(me, other(False), [1, 20, 3, 5])  # nothing asked of it
+    flight.force("WAITS", 11, "IN", 400.0)
+    assert flight.waits == {"WAITS": ("IN", 400.0)} and not flight.forced and not flight.closing
+    assert flight._waits(me, other(False), [1, 20, 3, 5])  # the other is not on the localiser yet
+    assert not flight._waits(me, other(True), [1, 20, 3, 5])  # it is: turned in behind it as the pupil sees fit
+    assert not flight._waits(me, {"WAITS": me}, [1, 20, 3, 5])  # the other has landed
+    assert not flight._waits(me, other(False), [2, 0, 3, 5])  # on its way to a stack, not on a heading
+    assert not flight._waits(me, other(False), [1, 0, 3, 5])
+    flight.session.world.t = 400.0
+    assert not flight._waits(me, other(False), [1, 20, 3, 5])  # the time is up
+
+
+def test_an_aircraft_on_the_localiser_can_be_left_at_its_level():
+    """As it stands a level above the one an aircraft has is among the changes tried for it wherever it is. With
+    final_levels off it is not tried for an aircraft on the localiser: a climb there is a go-around by another
+    name. Off the localiser nothing changes."""
+    tries, _ = _trying({"AAA1": [6, 10, 2, 2], "BBB2": [1, 20, 2, 6]}, {}, None)
+    on_final = lambda loc: SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=2400.0, loc=loc)])  # noqa: E731
+    tries.env.session.world = on_final(True)
+    assert ("AAA1", 2, 3) in tries.alternatives("AAA1", going_around=True)  # as it stands: 4,000 ft where it has 3,000
+    tries.final_levels = False
+    assert [c for c in tries.alternatives("AAA1", going_around=True) if c[1] == 2] == []
+    assert [c for c in tries.alternatives("AAA1", going_around=True) if c[1] == 3]  # its speed may still be changed
+    tries.env.session.world = on_final(False)
+    assert ("AAA1", 2, 3) in tries.alternatives("AAA1", going_around=True)  # not yet on the localiser: as ever

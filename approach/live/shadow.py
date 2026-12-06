@@ -131,6 +131,7 @@ GO_AROUNDS = "no_descent"
 # planner plans for it and the trained network trying holds up in it). The hours before then were flown with
 # "by_height" and "drawn" (run --descents by_height --slowing drawn flies one as they were).
 DESCENTS = STANDARD_WORLD["descents"]
+PRESSED = "drawn"  # how the simulated crews come down when short of distance (approach.sim.world.PRESSED)
 SLOWING = STANDARD_WORLD["slowing"]
 
 
@@ -145,9 +146,11 @@ class ShadowSession(LiveSession):
 class ShadowEnv(LookAheadEnv):
     """The look-ahead's world with no recorded hour behind it: arrivals are added live."""
 
-    def __init__(self, planner: dict | None = None, level_margin_ft: float | None = None):
+    def __init__(self, planner: dict | None = None, level_margin_ft: float | None = None,
+                 stack_seen: bool | None = None):
         super().__init__(hours=[("2024-01-09", 12)], planner=planner, pilots=PILOTS,  # the hours are never drawn from
-                         go_arounds=GO_AROUNDS, descents=DESCENTS, slowing=SLOWING, level_margin_ft=level_margin_ft)
+                         go_arounds=GO_AROUNDS, descents=DESCENTS, slowing=SLOWING, level_margin_ft=level_margin_ft,
+                         pressed=PRESSED, stack_seen=stack_seen)
 
     def start(self, runway: str, wind, wind_label: str, day: str, duration_s: float, pilot_seed: int, title: str):
         self.scheme = wake.scheme_for(day)
@@ -162,7 +165,8 @@ class ShadowEnv(LookAheadEnv):
             self.session = ShadowSession(self.airport, scenario, in_session, log, seed=pilot_seed, wind=wind,
                                          frames=True, pilots=self.pilots, lookahead=self.lookahead,
                                          go_arounds=self.go_arounds, descents=self.descents,
-                                         slowing=self.slowing, level_margin_ft=self.level_margin_ft)
+                                         slowing=self.slowing, level_margin_ft=self.level_margin_ft,
+                                         pressed=self.pressed, stack_seen=self.stack_seen)
         self.in_conflict, self.wake_flagged, self.gaps = set(), set(), []
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0,
@@ -225,7 +229,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         trying: int = 0, idle: bool = True, turn_ins: bool = True, gaps: bool = True,
         to_go: bool = True, level_holds: bool = True, quicker: bool = False, way_in: bool = False,
         shorter: bool = False, sift: bool = False, catch_ft: float = 0.0,
-        level_margin_ft: float | None = None) -> dict:
+        level_margin_ft: float | None = None, way_slowed: bool = False, stack_seen: bool | None = None,
+        final_levels: bool = True) -> dict:
     """``planner``: the planner's settings: if not given, PLANNER for the planner with its look-ahead, and
     its own teacher under a trained network (teacher_of: the settings kept beside the network's file).
     ``pupil``: a trained network (approach.ai.pupil) to give every instruction itself, in place of the planner
@@ -271,7 +276,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     window_end = t0 + minutes * 60
     who = "the AI" if pupil is None else "the trained network"
     title = f"Shadow mode: {who} on live Gatwick arrivals, {now_utc:%Y-%m-%d %H:%M} UTC"
-    env = ShadowEnv(planner=planner, level_margin_ft=level_margin_ft)
+    env = ShadowEnv(planner=planner, level_margin_ft=level_margin_ft, stack_seen=stack_seen)
     obs = env.start(runway, wind, wind.source, day, (minutes + settle_min) * 60, seed, title)
     la, flight, tries = None, None, None
     if pupil is None:
@@ -285,7 +290,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         if trying:
             tries = pupil_module.Trying(env, flight, workers=trying, seed=seed, idle=idle, turn_ins=turn_ins,
                                         gaps=gaps, to_go=to_go, level_holds=level_holds, quicker=quicker,
-                                        way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft)
+                                        way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft,
+                                        way_slowed=way_slowed, final_levels=final_levels)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     log(f"{title}; runway {runway}; winds {wind.source}; planner {json.dumps(planner)}"
         + (f"; trained network {pupil}" + ("; trying before speaking" if tries is not None else "")
@@ -352,7 +358,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
                             "idle_runway_look": idle, "turn_in_headings": turn_ins,
                             "close_gaps_as_trouble": gaps, "minutes_to_go_counted": to_go,
                             "level_holds_tried": level_holds, "look_for_time": quicker,
-                            "look_for_a_way_straight_in": way_in, "look_for_a_shorter_final": shorter,
+                            "look_for_a_way_straight_in": way_in, "way_in_slowed_too": way_slowed,
+                  "look_for_a_shorter_final": shorter,
                             "changes_sifted": sift})
     (out / "judged.json").write_text(json.dumps(judged, indent=1))
     (out / "run.json").write_text(json.dumps(summary, indent=1, default=float))
@@ -399,7 +406,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
           save: Path | None = None, log=print, trying: int = 0, idle: bool = True,
           turn_ins: bool = True, gaps: bool = True, to_go: bool = True, level_holds: bool = True,
           quicker: bool = False, way_in: bool = False, shorter: bool = False, sift: bool = False,
-          catch_ft: float = 0.0, level_margin_ft: float | None = None) -> dict:
+          catch_ft: float = 0.0, level_margin_ft: float | None = None, way_slowed: bool = False,
+          stack_seen: bool | None = None, final_levels: bool = True) -> dict:
     """A shadow-mode hour flown again, offline and as fast as the computer goes, from the arrivals it handed over
     (``out``/run.json and judged.json, or the session it flew where it kept no judged file: handovers): each appears
     when it was handed over live, so nothing is known of an aircraft
@@ -422,7 +430,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     now_utc = datetime.fromtimestamp(t0, tz=timezone.utc)
     wind = fetch_for_airport(now_utc, airport, earlier_runs=3)
     who = "the planner alone" if pupil is None else "the trained network"
-    env = ShadowEnv(planner=planner, level_margin_ft=level_margin_ft)
+    env = ShadowEnv(planner=planner, level_margin_ft=level_margin_ft, stack_seen=stack_seen)
     env.start(info["runway"], wind, wind.source, now_utc.date().isoformat(), (info["minutes"] + SETTLE_MIN) * 60,
               seed, f"Shadow mode flown again: {who} on the Gatwick arrivals of {now_utc:%Y-%m-%d %H:%M} UTC")
     flight, tries = None, None
@@ -434,7 +442,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
         if trying:
             tries = pupil_module.Trying(env, flight, workers=trying, seed=seed, idle=idle, turn_ins=turn_ins,
                                         gaps=gaps, to_go=to_go, level_holds=level_holds, quicker=quicker,
-                                        way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft)
+                                        way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft,
+                                        way_slowed=way_slowed, final_levels=final_levels)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     todo, handed = list(judged), {r["sim_callsign"]: r["t"] - t0 for r in judged}
     while True:
@@ -452,7 +461,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     mins = {cs: round((landed[cs] - handed[cs]) / 60, 1) for cs in landed if cs in handed}
     result = {"hour": out.name, **({"handovers_rebuilt_from_the_session": True} if judged and judged[0].get("rebuilt") else {}),
               "flown_by": "planner" if pupil is None else Path(pupil).stem + ("_trying" if tries is not None else ""),
-              "crews": seed, "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING},
+              "crews": seed, "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING,
+                                                 **({"pressed": PRESSED} if PRESSED != "drawn" else {})},
               "runway": info["runway"], "handed_over": len(judged), "landed": len(landed),
               "separation_losses": env.counts["separation_losses"], "go_arounds": env.counts["go_arounds"],
               "wake_infringements": env.counts["wake_infringements"],
@@ -464,11 +474,14 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
               **({"looks": tries.stats["looks"], "changes_made_after_trying": tries.stats["changes"],
                   "idle_runway_look": idle, "turn_in_headings": turn_ins, "close_gaps_as_trouble": gaps,
                   "minutes_to_go_counted": to_go, "level_holds_tried": level_holds, "look_for_time": quicker,
-                  "look_for_a_way_straight_in": way_in, "look_for_a_shorter_final": shorter,
+                  "look_for_a_way_straight_in": way_in, "way_in_slowed_too": way_slowed,
+                  "look_for_a_shorter_final": shorter,
                   "catch_up_ft": catch_ft,
                   "level_margin_ft": env.session.safety.level_margin_ft,
+                  "stack_seen": env.session.safety.stack_seen, "levels_tried_on_the_final_approach": final_levels,
                   "changes_sifted": sift, "trying": dict(tries.stats),
-                  "changes": tries.changes, **({"shorter_finals": tries.shorts} if shorter else {})}
+                  "changes": tries.changes, **({"ways_in": tries.ways} if way_in else {}),
+                  **({"shorter_finals": tries.shorts} if shorter else {})}
                  if tries is not None else {}),
               "aircraft": mins}
     if save is not None:
@@ -552,7 +565,7 @@ def compare(feed: Path, out: Path, log=print) -> dict:
 
 
 def main() -> None:
-    global DESCENTS, SLOWING  # (the world the hour is flown in: set from the command line below)
+    global DESCENTS, SLOWING, PRESSED  # (the world the hour is flown in: set from the command line below)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("run", "compare", "refly"))
     ap.add_argument("--feed", default=None, help="the recorder's file (approach.live.feed); not needed for refly")
@@ -589,6 +602,9 @@ def main() -> None:
     ap.add_argument("--way-in", action="store_true",
                     help="with --trying: the look for a way straight in (an arrival on its way to a stack from the "
                          "approach side is tried straight towards the final approach)")
+    ap.add_argument("--way-slowed", action="store_true",
+                    help="with --way-in: each way straight in is also tried slowed towards the final approach line "
+                         "and turned onto it and cleared from 3 NM")
     ap.add_argument("--shorter", action="store_true",
                     help="with --trying: the look for a shorter final (an aircraft on the downwind abreast of 9.3 to "
                          "11.5 NM out is tried turned towards the final approach line)")
@@ -600,6 +616,13 @@ def main() -> None:
                          "two aircraft changing height less than 1,000 ft plus this apart, and aircraft at or bound "
                          "for one stack are kept apart by height (0: off; not given: the environment variable "
                          "APPROACH_LEVEL_MARGIN_FT, off if that is not set)")
+    ap.add_argument("--stack-seen", action="store_true",
+                    help="with --level-margin: by a stack a level is judged on what is seen: an aircraft counts as at "
+                         "a stack from when it could be there, and one changing height goes on no faster than it is "
+                         "seen to be going")
+    ap.add_argument("--final-levels", action=argparse.BooleanOptionalAction, default=True,
+                    help="with --trying: an aircraft on the localiser may be tried at another level "
+                         "(--no-final-levels: it is left at its level)")
     ap.add_argument("--sift", action="store_true",
                     help="with --trying: each change tried with the first set of crews alone, the others flown only "
                          "for the six that helped most")
@@ -609,15 +632,20 @@ def main() -> None:
     ap.add_argument("--slowing", default=SLOWING, choices=("drawn", "needed"),
                     help="how the simulated crews slow down on the glide path (drawn: as in the hours before "
                          "1 December 2026)")
+    ap.add_argument("--pressed", default=PRESSED, choices=("drawn", "needed"),
+                    help="how the simulated crews come down when short of distance (needed: a trial, 6 December "
+                         "2026: as fast as their distance asks once cleared for the approach or told to expedite)")
     ap.add_argument("--save", default=None, help="refly: keep the session here, for a replay")
     args = ap.parse_args()
-    DESCENTS, SLOWING = args.descents, args.slowing
+    DESCENTS, SLOWING, PRESSED = args.descents, args.slowing, args.pressed
     if args.what == "refly":
         refly(Path(args.out), args.seed, json.loads(args.planner) if args.planner else None,
               network(args.pupil), Path(args.save) if args.save else None,
               trying=args.trying, idle=args.idle, turn_ins=args.turn_ins, gaps=args.gaps, to_go=args.to_go,
               level_holds=args.level_holds, quicker=args.quicker, way_in=args.way_in, sift=args.sift,
-              shorter=args.shorter, catch_ft=args.catch_up, level_margin_ft=args.level_margin)
+              shorter=args.shorter, catch_ft=args.catch_up, level_margin_ft=args.level_margin,
+              way_slowed=args.way_slowed, stack_seen=True if args.stack_seen else None,
+              final_levels=args.final_levels)
         return
     if args.feed is None:
         ap.error("--feed is needed for run and compare")
@@ -627,7 +655,8 @@ def main() -> None:
             pupil=network(args.pupil), trying=args.trying, idle=args.idle,
             turn_ins=args.turn_ins, gaps=args.gaps, to_go=args.to_go, level_holds=args.level_holds,
             quicker=args.quicker, way_in=args.way_in, sift=args.sift, shorter=args.shorter,
-            catch_ft=args.catch_up, level_margin_ft=args.level_margin)
+            catch_ft=args.catch_up, level_margin_ft=args.level_margin, way_slowed=args.way_slowed,
+            stack_seen=True if args.stack_seen else None, final_levels=args.final_levels)
     else:
         compare(Path(args.feed), Path(args.out))
 

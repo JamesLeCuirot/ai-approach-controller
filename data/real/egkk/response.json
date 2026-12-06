@@ -534,6 +534,107 @@
      "p90": 2561.082
     }
    }
+  },
+  "pressed_by_height_ft": {
+   "note": "Rate from the top of a height band to its bottom (ft/min) of arrivals that came into it 350 ft or more above the airfield for every NM of track they went on to fly to touchdown, with 8 NM or more still to fly: how fast crews come down when they are short of distance. by_ft_per_nm: the median rate of all arrivals by how short of distance they were at the top of the band (a crew flies about the rate its distance asks)",
+   "days": 46,
+   "3500-7000": {
+    "flights": 244,
+    "cas_kt": 193.9,
+    "p10": 998.149,
+    "p25": 1107.056,
+    "p50": 1207.439,
+    "p75": 1366.647,
+    "p90": 1577.83,
+    "by_ft_per_nm": {
+     "0-200": {
+      "flights": 844,
+      "p50": 590.6,
+      "cas_kt": 204.3
+     },
+     "200-250": {
+      "flights": 5881,
+      "p50": 715.6,
+      "cas_kt": 203.4
+     },
+     "250-275": {
+      "flights": 3421,
+      "p50": 818.7,
+      "cas_kt": 202.7
+     },
+     "275-300": {
+      "flights": 2397,
+      "p50": 902.6,
+      "cas_kt": 202.8
+     },
+     "300-325": {
+      "flights": 1209,
+      "p50": 984.3,
+      "cas_kt": 201.0
+     },
+     "325-350": {
+      "flights": 521,
+      "p50": 1075.0,
+      "cas_kt": 198.4
+     },
+     "350-400": {
+      "flights": 225,
+      "p50": 1200.7,
+      "cas_kt": 195.0
+     },
+     "400-1000": {
+      "flights": 19,
+      "p50": 1429.3,
+      "cas_kt": 184.0
+     }
+    }
+   },
+   "7000-11000": {
+    "flights": 135,
+    "cas_kt": 242.2,
+    "p10": 1398.342,
+    "p25": 1596.758,
+    "p50": 1905.879,
+    "p75": 2241.994,
+    "p90": 2490.537,
+    "by_ft_per_nm": {
+     "0-200": {
+      "flights": 1016,
+      "p50": 757.0,
+      "cas_kt": 227.5
+     },
+     "200-250": {
+      "flights": 3243,
+      "p50": 977.0,
+      "cas_kt": 237.2
+     },
+     "250-275": {
+      "flights": 1734,
+      "p50": 1196.0,
+      "cas_kt": 245.3
+     },
+     "275-300": {
+      "flights": 1421,
+      "p50": 1337.3,
+      "cas_kt": 247.0
+     },
+     "300-325": {
+      "flights": 804,
+      "p50": 1463.7,
+      "cas_kt": 245.5
+     },
+     "325-350": {
+      "flights": 296,
+      "p50": 1666.4,
+      "cas_kt": 245.6
+     },
+     "350-400": {
+      "flights": 129,
+      "p50": 1905.9,
+      "cas_kt": 242.5
+     }
+    }
+   }
   }
  },
  "speed": {
