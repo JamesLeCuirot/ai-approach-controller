@@ -215,6 +215,7 @@ class Plan:
     min_join: float = 0.0  # downwind="fresh": the shortest final the look-ahead has asked for (extend_downwind)
     via: tuple | None = None  # release_turn: on its way in, the place on its way to its stack it can be turned in from
     straight_given_up: bool = False  # brought straight in once and sent on to its stack after all: not again
+    urgent: bool = False  # priority=True: in an emergency: first among the aircraft not yet released
 
 
 class RulesController(Controller):
@@ -231,7 +232,8 @@ class RulesController(Controller):
                  overshoot: str = "round", expedite_rate: str = "p50", downwind: str = "kept",
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
                  release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
-                 descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading"):
+                 descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading",
+                 priority: bool = False):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -567,6 +569,21 @@ class RulesController(Controller):
         if intercept not in ("heading", "track"):
             raise ValueError(f"unknown intercept: {intercept}")
         self.intercept = intercept
+        # ``priority``: an aircraft in an emergency (its view's ``emergency``) is first among the aircraft not yet
+        # released: the landing order is planned again the moment it declares, it is the first looked at to be
+        # brought straight in, and the first to leave for the runway, ahead of every aircraft holding or on its
+        # way to a stack, whenever they were first planned. Among the aircraft already released it takes the
+        # earliest place that delays none of them, as any arrival does (fill); none of them is moved back for it,
+        # and one that is already released when it declares keeps its place. On the 48 practice sessions with an
+        # emergency in each (the planner alone, 6 December 2026: runs/pupil/teacher_priority) the emergencies
+        # landed 14.8 minutes after declaring with no priority and 14.4 with this: sooner by up to four minutes
+        # where one was waiting its turn, unchanged where nothing was holding it up. Two fuller forms flown
+        # on the same sessions did worse: moving back every released aircraft that would not land a gap ahead
+        # of it, 14.6 (an aircraft moved back turned in on time all the same, and the emergency went around
+        # behind it: 25.7 minutes in session 4); that, with the emergency ordered among the aircraft on base
+        # once on its downwind, 16.0. Off, an emergency is planned as any arrival (every result before
+        # 6 December 2026).
+        self.priority = priority
         self.sequence = sequence
         self.height_by = height_by
         self.inbound_speed = inbound_speed
@@ -1194,7 +1211,7 @@ class RulesController(Controller):
                 self._line_add(line, views, q, len(line))
         for p in sorted((q for q in self.plans.values() if q.cs in views and q.stage == "inbound" and not q.holding
                          and not q.straight_given_up),
-                        key=lambda q: q.key):
+                        key=lambda q: (not (self.priority and q.urgent), q.key)):
             v = views[p.cs]
             place = None
             if line is not None:
@@ -1255,15 +1272,18 @@ class RulesController(Controller):
     def _replan(self, t: float, views: dict) -> None:
         if self.straight_in and self.fixed_paths:
             self._straight_pass(t, views)
+        # priority: of those not yet released, an aircraft in an emergency is dealt with first
+        first = lambda p: self.priority and p.urgent and p.stage == "inbound"  # noqa: E731
         if self.sequence in ("soonest", "skip"):
             rank = {p.cs: self._release_order(t, p, views) for p in self.plans.values()
                     if p.cs in views and p.stage == "inbound"}
             order = sorted((p for p in self.plans.values() if p.cs in views),
                            key=lambda p: ({"cleared": 0, "base": 1, "downwind": 2}.get(p.stage, 3),
-                                          rank.get(p.cs, (False, p.key))))
+                                          not first(p), rank.get(p.cs, (False, p.key))))
         else:
             order = sorted((p for p in self.plans.values() if p.cs in views),
-                           key=lambda p: ({"cleared": 0, "base": 1, "downwind": 2}.get(p.stage, 3), p.key))
+                           key=lambda p: ({"cleared": 0, "base": 1, "downwind": 2}.get(p.stage, 3),
+                                          not first(p), p.key))
         prev_t, prev_type = None, None
         stacks_seen: set[str] = set()
         waiting_ahead = 0  # aircraft on their way in or holding, not released in this replan, ahead of this one
@@ -1615,6 +1635,12 @@ class RulesController(Controller):
                 self.last_plan_t = -1e9  # replan now
         for cs in [cs for cs in self.plans if cs not in views]:
             del self.plans[cs]  # landed
+        if self.priority:
+            for p in self.plans.values():
+                if not p.urgent and getattr(views[p.cs], "emergency", False):
+                    p.urgent = True  # (and the landing order is planned again at once)
+                    self.last_plan_t = -1e9
+                    self.notes.append(f"{p.cs} emergency: priority")
         if t - self.last_plan_t >= 30:
             self._replan(t, views)
             self.last_plan_t = t

@@ -568,3 +568,35 @@ def test_release_turn_keeps_an_aircraft_on_its_way_in_until_it_need_not_reverse_
     south = _fd_view(ap, "08R", 4.0, 6.0 * c.south, 250.0, alt=7000.0)  # on the downwind's line, east of its end
     assert c._release_via(south, p) is None
     assert c._release_via(north, Plan(**{**vars(p), "holding": True})) is None
+
+
+def test_priority_releases_an_aircraft_in_an_emergency_ahead_of_those_waiting_before_it():
+    """With priority=True an aircraft whose view says it has declared an emergency is marked the moment it is seen,
+    the landing order is planned again at once, and it leaves for the runway ahead of an aircraft that was holding
+    before it; without it (as every result before 6 December 2026) the emergency waits its turn."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.controllers.rules import Plan, RulesController
+
+    ap = egkk.load()
+    kw = dict(fixed_paths=True, speeds="slot", wind_aware=True, stretch=True, release="eager", descent="plan",
+              height_by="time", eta="speeds", fill=True)
+    for priority in (False, True):
+        c = RulesController(ap, "08R", priority=priority, **kw)
+        here = _fd_view(ap, "08R", 0.0, 10.0 * c.south, 270.0, alt=7000.0)
+        view = lambda cs, **more: SimpleNamespace(**{**vars(here), "cs": cs, "phase": "holding", "cleared": None, **more})  # noqa: E731
+        views = [view("OLD"), view("URG", emergency=True)]
+        c.plans = {"OLD": Plan("OLD", "A320", 0.0, c.south, stage="inbound", holding=True, hold_fix="WILLO", direct_sent=True),
+                   "URG": Plan("URG", "A320", 500.0, c.south, stage="inbound", holding=True, hold_fix="TIMBA", direct_sent=True)}
+        c.last_plan_t = 0.0  # planned a moment ago: only an emergency has it planned again before 30 s are up
+        c.decide(10.0, views)
+        old, urgent = c.plans["OLD"], c.plans["URG"]
+        if priority:
+            assert urgent.urgent and urgent.stage == "downwind" and old.stage == "inbound"
+            assert old.slot_t > urgent.slot_t  # the one that was first now lands a gap behind it
+            assert "URG emergency: priority" in c.notes
+        else:
+            assert not urgent.urgent and old.stage == urgent.stage == "inbound"  # nothing planned again yet
+            c._replan(40.0, {v.cs: v for v in views})
+            assert old.stage == "downwind" and urgent.stage == "inbound" and urgent.slot_t > old.slot_t

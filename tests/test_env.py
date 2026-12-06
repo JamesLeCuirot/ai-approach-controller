@@ -1,6 +1,7 @@
 """Stage 1a's training world: it runs, and what the AI sees and does is well formed."""
 
 import importlib.util
+import math
 
 import numpy as np
 import pytest
@@ -192,7 +193,9 @@ def test_an_emergency_is_declared_when_due_and_how_it_was_handled_is_kept():
     assert list(env.emergencies) == ["DDD4"] and said == [(1200.0, "emergency", "DDD4")] and not env.emergency_plan
     em = env.emergencies["DDD4"]
     assert em["holding"] and em["on_final"] == ["AAA1"] and em["nm_out"] == 31.0
-    assert abs(em["least_min"] - (30.0 / 220.0 * 60.0 + 8.0 / 150.0 * 60.0)) < 0.06  # 30 NM to an 8 NM final, and down it
+    # abeam the final approach, nearer in than a base leg can be flown from: by way of a base leg 11 NM out,
+    # 4 NM off the final on its own side (26.2 NM to it, 5 NM along it), and down an 8 NM final
+    assert abs(em["least_min"] - ((math.hypot(3.0, 26.0) + 5.0) / 220.0 * 60.0 + 8.0 / 150.0 * 60.0)) < 0.06
     env.session.t = 1300.0
     env._emergencies([{"kind": "landed", "cs": "AAA1"}], views)  # it was on the final approach already: not counted
     env.session.t = 1500.0

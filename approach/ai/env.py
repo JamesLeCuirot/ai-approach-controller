@@ -75,6 +75,7 @@ RATE_TOLD_S = 600.0  # a lower landing rate is told to the controllers this long
 CLOSED_TOLD_S = 300.0  # and a closed runway this long before (an inspection asked for; a session may say 0: at once)
 EMERGENCY_MIN_NM = 12.0  # an emergency is declared by an aircraft at least this far from the runway, not yet on the final
 EMERGENCY_FINAL_NM = 8.0  # the least time it could take: straight to a final this long,
+EMERGENCY_TURN_NM, EMERGENCY_BASE_NM = 11.0, 4.0  # ... or by a base leg this far out, this far off the final
 EMERGENCY_KT, EMERGENCY_FINAL_KT = 220.0, 150.0  # at these speeds over the ground to the final and down it
 MAX_SKIP = 2  # extra 10 s spells a step may skip when no aircraft is in the sequence
 MAX_TAILWIND_KT = 15.0  # another hour's wind is used only if its tailwind on the runway is no more than this
@@ -594,7 +595,17 @@ class SpeedEnv(gym.Env if gym else object):
             if event is None:
                 continue
             s.log.add_event(s.t, event["kind"], event["cs"], event["text"])
-            to_final = math.hypot(v.along - EMERGENCY_FINAL_NM, v.lateral)
+            # the least it could take: straight to an EMERGENCY_FINAL_NM final from where the turn onto it is no
+            # more than a right angle (EMERGENCY_TURN_NM out or further); from nearer in or beyond the runway, by
+            # way of a base leg EMERGENCY_TURN_NM out on its own side (it has to fly past and turn back). Before
+            # 6 December 2026 (evening) every aircraft was reckoned straight to the final, which no aircraft
+            # coming from beyond the runway can fly: those flights' least is some minutes too low.
+            if v.along >= EMERGENCY_TURN_NM:
+                to_final = math.hypot(v.along - EMERGENCY_FINAL_NM, v.lateral)
+            else:
+                side = math.copysign(EMERGENCY_BASE_NM, v.lateral if abs(v.lateral) > 0.1 else -1.0)
+                to_final = (math.hypot(v.along - EMERGENCY_TURN_NM, v.lateral - side)
+                            + math.hypot(EMERGENCY_TURN_NM - EMERGENCY_FINAL_NM, side))
             least = to_final / EMERGENCY_KT * 60.0 + EMERGENCY_FINAL_NM / EMERGENCY_FINAL_KT * 60.0
             # the aircraft with less to fly than it has: those may land ahead of it with priority given
             nearer = sorted(w.cs for w in views.values() if w.cs != v.cs and to_go(w) < to_go(v))
