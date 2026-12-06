@@ -2696,6 +2696,93 @@ A real crew comes down about as fast as its distance asks, and at much the same 
 
 In that world the seventh version brings 17 arrivals straight in and the network is 0.32 minutes per arrival behind the real controllers, 0.33 on 08R where it was 0.77; on 26L it changes next to nothing. Thirteen hours cannot show a tenth or two of a minute beyond chance, and a change to the simulated world moves every other result: the practice sessions and the hard hours have not been flown in it. Whether crews short of distance come down so in the standard world is the user's to decide, as the slowing on the glide path was.
 
+### The trial world on the hard hours, and its four losses of separation traced (6 December)
+
+The trial world (`--pressed needed`: a crew short of distance comes down as fast as its distance asks) had only been flown on the live hours. The twelve hard hours were flown in it on both sets of draws by the network as it stands, with no option and no safeguard ([`runs/pupil/pressed_needed`](../runs/pupil/pressed_needed/) on branch `wip/descents-needed`).
+
+| Twenty-four hard hours, 804 arrivals | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| Crews as drawn (the standard world) | 804 | 4 | 4 | 24 | 20.15 |
+| Crews as needed (the trial world) | 802 | 4 | 2 | 10 | 20.16 |
+
+Level: the same losses of separation and the same minutes, fewer close gaps, and two aircraft not landed when their hours ended. No hour has a loss in both worlds, which is what chance alone was found to do to these hours on 5 December. Whether the trial world becomes the standard is the user's to decide.
+
+The four losses in the trial world were flown again, keeping every aircraft's place and every instruction, and traced.
+
+| Hour | The two aircraft | How it came about | Nearest |
+| --- | --- | --- | --- |
+| 5 | An aircraft taken off TIMBA at 11,000 ft and cleared to 3,000 ft with an expedite, and one 8.7 NM away passing 8,300 ft for 3,000 ft | A catch-up from above, 180 seconds after the clearance: the upper one came down at 1,700 to 1,900 ft/min, the lower at 900 to 1,100 | 2.4 NM, 890 ft |
+| 0, other draws | An arrival cleared from 12,000 ft to 6,000 ft with an expedite, and one 29 NM away levelling at 7,000 ft on its way to hold at WILLO | Down through an occupied level beside the stack, 234 seconds after the clearance | 2.7 NM, 558 ft |
+| 9 | An aircraft taken off its approach at 3,000 ft and told to climb to 6,000 ft, and one on the downwind coming down to 3,000 ft | The climb was flown at 450 to 800 ft/min, through the other's level; the safety check lets a turn through on a climb of 1,500 ft/min | 2.8 NM, 780 ft |
+| 5, other draws | An aircraft on the downwind turned 95° onto a track beside one coming down through its level | The safety check judged the two tracks just over 3 NM apart; they were flown 2.6 to 2.8 NM apart | 2.8 NM, 359 ft |
+
+Two are the catch-up the safety check cannot see (it looks 120 seconds ahead), one is a climb, and one is a predicted track through a large turn that came out a quarter of a mile off. None is special to the trial world.
+
+### Every loss of separation read from a flight's saved steps, and sorted by kind (6 December)
+
+Tracing a loss had meant flying its hour again with everything kept. A flight already saves every step (where each aircraft was and what it had been told, every ten seconds), and a loss can be read straight out of that: the two aircraft, their heights and rates, and what each was doing in the minute before. Every loss of every hard hour whose steps were kept was read so and sorted.
+
+| Hard hours | Hours | Losses read | Catch-up from above | Stack levels | A climb | Other |
+| --- | --- | --- | --- | --- | --- | --- |
+| The trial world, as it stands | 24 | 4 | 2 | | 1 | 1 |
+| The safeguards, first round | 24 | 1 | | 1 | | |
+| The three options and the safeguards | 24 | 2 | | 1 | 1 | |
+| The safeguards, second round | 24 | 2 | | 1 | 1 | |
+
+With the safeguards the catch-ups from above are gone. What is left is stack levels (two aircraft of one stack stepped down together, or one level given twice) and climbs. (The scoring counts three losses in the third set; one of them lasts less than the ten seconds between steps.)
+
+**The teacher alone.** The planner the network learnt from was flown alone on the twelve hard hours of the first draws: 397 of 402 landed, 55 losses of separation, 12 go-arounds, 30 gaps inside the minimum, 22.3 minutes per arrival. The network trying before it speaks, on the same hours: 402, 1, 3, 10 and 20.25. The network with its look-ahead is far safer than the teacher it learnt from, so what is left at the stacks is a matter of what the look-ahead foresees, not of the teacher.
+
+### Real controllers do not climb arrivals; an option that does not either, and why it is not a gain (6 December)
+
+The climb in hour 9 was looked into. The simulated world flies an instructed climb at the crew's descent rate for its height and speed, some 450 to 800 ft/min at approach speeds. Real climbs of arrivals are much the same where there are any, and there are almost none:
+
+| The 46 training days, 16,000 real arrivals | Climbs of 800 ft or more | Middle rate | The middle half |
+| --- | --- | --- | --- |
+| From 2,500 ft or above (on vectors or in a hold) | 12 | 840 ft/min | 490 to 980 |
+| From below 2,500 ft near the airport (going around; the data counts 127 go-arounds on these days) | 157 | 1,780 ft/min | 1,310 to 2,220 |
+
+A real controller all but never climbs an arrival: 12 times in 16,000. The trained network does it often. In the two hard hours traced (66 arrivals) it gave 16 instructions to climb, about ten of them a climb of 1,000 ft or more from level flight; on the thirteen live hours as they were flown live, 25 instructions to 18 of 213 aircraft. Most are trying's: among the changes it tries for an aircraft in trouble are the level a thousand feet above the one it has, which is a climb for an aircraft already level there, and "the thousand above where it is". Some are the network's own (an aircraft taken off its approach, an aircraft in a hold).
+
+**An option (`--no-climbs`, off).** The network gives no level more than 300 ft above where an aircraft is, and trying tries none. A descent stopped at the level just above is still given, and an aircraft below 2,700 ft (an approach broken off low down) may still be climbed.
+
+| Five hard hours (4; 1, 2, 3 and 10 on the other draws), 182 arrivals | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| As it stands | 182 | 4 | 0 | 8 | 21.26 |
+| With no climbs | 182 | 3 | 2 | 6 | 21.89 |
+
+Not a gain, and the set was stopped there. Read from their steps, its three losses were a catch-up from above, two aircraft of one stack stepped down together, and one that the option itself let through: an arrival handed over at 13,000 ft and sent to hold at TIMBA, where an aircraft was holding at 13,000 ft. As it stands the network or trying sends such an arrival back up a thousand feet. With no climbs there is no such way out, and the mistake that needs it is still made. Flown with the first round's safeguards as well, the same happened low down: two aircraft at 3,000 ft, one taken out of a hold on a heading and one going direct to TIMBA, met head-on. Real controllers do not climb arrivals because they do not get into these places; the network does, and a climb is its way out of them. The option stays off.
+
+**What the hard hours can and cannot say.** Whatever single option is on, about one hard hour in six has a loss of separation, from a cast that changes: a catch-up from above, two aircraft stepped down together, one level given twice, a climb, a large turn. Twenty-four hours cannot tell one loss from four. A sharper test would replay the minutes before each traced loss many times with other crews, which costs hours of machine time for each. On real traffic (the 48 practice sessions and the live hours, some 970 arrivals) the network as it stands has no loss of separation at all.
+
+### A fourteenth live hour, and the options on an hour they were not shaped on (6 December)
+
+Flown live on 6 December, 11:55 to 12:55 UTC, runway 08R, from adsb.lol's feed polled every 15 seconds ([`runs/shadow/2026-12-06T1155`](../runs/shadow/2026-12-06T1155) on branch `wip/all`), by the network as it stands, trying before it speaks, with no option.
+
+| The fourteenth live hour | The network | The real controllers |
+| --- | --- | --- |
+| Landed | 15 | 14 |
+| Losses of separation | 0 | 0 |
+| Go-arounds | 0 | 0 |
+| Minutes per arrival, the 14 both landed | 17.37 | 17.67 |
+
+The spotter judged 192 aircraft and called all 14 real arrivals; it also called one aircraft an arrival that was not, and the network landed it with the rest. The real controllers held two of the 14 for nearly six minutes each, which is why the network is quicker on average here; it was quicker for 6 of the 14 and 0.6 minutes slower for the middle one. It gave 333 instructions, 22 of them kept back by the safety check, and was at most 57 seconds behind the clock, on a machine full of other flights (25 seconds or less on the hours before).
+
+Every option of the last days was shaped on the thirteen hours before this one, so this hour is a fair test of them. It was flown again offline each way:
+
+| Live hour 14, the 14 aircraft the real controllers also landed | Minutes per arrival | Brought straight in |
+| --- | --- | --- |
+| The real controllers | 17.67 | |
+| Crews as drawn: the network as it stands | 17.37 | |
+| Crews as drawn: the safeguards | 17.30 | |
+| Crews as drawn: the three options | 16.36 | 0 |
+| Crews as drawn: the three options and the safeguards | 16.36 | 0 |
+| Crews as needed: the network as it stands | 17.36 | |
+| Crews as needed: the three options and the safeguards | 16.81 | 0 |
+| Crews as needed: with `--way-slowed` as well | 16.08 | 2 |
+
+All 15 aircraft landed in every flight, with no loss of separation, go-around or gap inside the minimum. The three options take a minute per arrival off the hour, as they did on the thirteen; the safeguards cost nothing; and the slowed way in, in the trial world, takes off a quarter of a minute more. One hour says little by itself, but it is the first that could not have been fitted to.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
