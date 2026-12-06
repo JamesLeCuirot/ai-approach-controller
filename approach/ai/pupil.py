@@ -1219,6 +1219,8 @@ URGENT_HELD_S = 1800.0
 URGENT_EVERY_S = 60.0
 URGENT_ALONG_NM, URGENT_BEYOND_NM = 11.0, 14.0
 URGENT_JOIN_NM = 8.0  # the nearest place on the final approach line it is brought straight towards (any other: WAY_JOIN_NM)
+URGENT_LEVEL_FT = 3000.0  # on its way in it is given the level of the glide path where it joins (to the thousand), no lower than this
+URGENT_ROOM_FOR, URGENT_ROOM_ROUNDS = 6, 3  # room is made by up to this many others waiting, found over this many rounds of copies
 URGENT_FINAL_NM, URGENT_KT, URGENT_FINAL_KT = 8.0, 220.0, 150.0  # (what it still has to fly when a copy ends: as the score has it)
 SHORT_ALONG_NM = (9.3, 11.5)  # shorter: an aircraft on the downwind abreast of these miles out along the approach,
 SHORT_BESIDE_NM = (3.0, 9.0)  # this far beside the final approach line, on the side the pupil's teacher works from,
@@ -2013,6 +2015,14 @@ class Trying:
                 hold = max(60.0, (miles - WAY_SHORT_NM) / max(v.gs_kt, 150.0) * 3600.0)
                 slope = (v.alt_ft - field_ft) / (miles + join)
                 hurry = [(v.cs, 5, 1, hold + WAY_OFF_STACK_S)] if slope >= WAY_HURRY_FT_PER_NM else []
+                if urgent is not None:
+                    # an emergency: told to expedite whatever the slope, and down to the level of the glide path
+                    # where it joins (the pupil, left to give its levels as it does for any arrival, left one 3,000 ft
+                    # high at the line, and every copy had it go around)
+                    level = max(URGENT_LEVEL_FT, round(world.runway.glide_path_altitude_ft(join) / 1000.0) * 1000.0)
+                    hurry = [(v.cs, 5, 1, hold + WAY_OFF_STACK_S)]
+                    if level < v.alt_ft - 300.0:
+                        hurry.append((v.cs, 2, alt_class(level), hold + WAY_OFF_STACK_S))
                 cands.append([(v.cs, 4, 1, hold + WAY_OFF_STACK_S), (v.cs, 1, hdg_class(heading, flight.geo), hold),
                               (v.cs, 3, keep, QUICK_HOLD_S), (v.cs, 6, 1, hold + WAY_OFF_STACK_S)] + hurry)
                 joins.append(join)
@@ -2046,7 +2056,7 @@ class Trying:
             # as safe: with the same crews, no more trouble than with nothing changed, and none this aircraft is in
             safe = lambda r, b: "error" not in r and self._harm(r) <= self._harm(b) and not self._in_trouble(r, v.cs)  # noqa: E731
             if getattr(self, "way_slowed", False):  # a slowed way in that another aircraft is in the way of: room made
-                room = self._room(v, seeds[0], base[0], first, cands, slowed, safe)
+                room = self._room(v, seeds[0], base[0], first, cands, slowed, safe, urgent is not None)
                 for k, others, cand in room:
                     cands.append(cand)
                     joins.append(joins[k])
@@ -2055,6 +2065,28 @@ class Trying:
                 if room:
                     first += self._fly([(seeds[0], cand) for _, _, cand in room], WAY_HORIZON_S)
                     way["room_for"] = [others for _, others, _ in room]
+                for _ in range(URGENT_ROOM_ROUNDS - 1 if urgent is not None and room else 0):
+                    # an emergency: where a way with room made is still not as safe, the aircraft now in its way wait
+                    # too, and it is flown again
+                    more = []
+                    for k in range(len(cands)):
+                        waiting = sorted({c[0] for c in cands[k] if c[1] == 11})
+                        if not waiting or "error" in first[k] or safe(first[k], base[0]):
+                            continue
+                        extra = [cs for cs in self._in_the_way(v, [first[k]], True) if cs not in waiting]
+                        if extra and len(waiting) + len(extra) <= URGENT_ROOM_FOR and not any(
+                                sorted(waiting + extra) == sorted({c[0] for c in other if c[1] == 11}) for other in cands):
+                            more.append((k, waiting + extra,
+                                         self._with_room(v, [c for c in cands[k] if c[1] != 11], waiting + extra)))
+                    if not more:
+                        break
+                    for k, others, cand in more:
+                        cands.append(cand)
+                        joins.append(joins[k])
+                        slopes.append(slopes[k])
+                        slowed.append(True)
+                    first += self._fly([(seeds[0], cand) for _, _, cand in more], WAY_HORIZON_S)
+                    way["room_for"] = way.get("room_for", []) + [others for _, others, _ in more]
             made = self._way_made(v, t, seeds, base, first, cands, safe, way, slopes)
             if made is None:
                 if often == 0 and min(slopes) >= WAY_RUN_ON_FT_PER_NM:
@@ -2084,7 +2116,8 @@ class Trying:
         ap, runway = self.env.session.world.airport, self.flight.geo["runway"]
         return -1.0 if ap.centreline_point(runway, 10.0, -1.0)[1] < ap.centreline_point(runway, 10.0, 1.0)[1] else 1.0
 
-    def _room(self, v, seed: int, base: dict, first: list[dict], cands: list, slowed: list[bool], safe) -> list:
+    def _room(self, v, seed: int, base: dict, first: list[dict], cands: list, slowed: list[bool], safe,
+              urgent: bool = False) -> list:
         """way_slowed: for each slowed way in whose copy with the first crews has the aircraft itself come right
         but in a loss of separation or a close gap with another on its downwind (_in_the_way): the same way with
         those others waiting on their headings until this aircraft is on the localiser, so that it goes first and
@@ -2096,7 +2129,7 @@ class Trying:
         for k, r in enumerate(first):
             if not slowed[k] or "error" in r or safe(r, base):
                 continue
-            held = self._in_the_way(v, [r])
+            held = self._in_the_way(v, [r], urgent)
             if held:
                 out.append((k, held, self._with_room(v, cands[k], held)))
         return out
@@ -2107,17 +2140,29 @@ class Trying:
         the localiser (Flight._waits), and WAY_ROOM_MOST_S after its heading towards the line ends at the latest."""
         return list(cand) + [(cs, 11, v.cs, cand[1][3] + WAY_ROOM_MOST_S) for cs in held]
 
-    def _in_the_way(self, v, copies: list[dict]) -> list[str]:
+    def _in_the_way(self, v, copies: list[dict], urgent: bool = False) -> list[str]:
         """way_slowed: the aircraft on a downwind that copies show in a loss of separation or a close gap with this
         one, where this one itself came right in them (no go-around, not late, not out of the area): those room can
-        be made for. None where any of them is not on a downwind heading, or there are more than WAY_ROOM_FOR."""
+        be made for. None where any of them is not on a downwind heading, or there are more than WAY_ROOM_FOR.
+        ``urgent`` (for an aircraft in an emergency): every such aircraft that is on a heading and not yet cleared
+        for the approach, whichever way it is heading and whatever became of this one in the copies, up to
+        URGENT_ROOM_FOR of them; the others in its way (holding, cleared, on the localiser) cannot be made to wait."""
         world, flight = self.env.session.world, self.flight
         views, course = {x.cs: x for x in world.views()}, flight.geo["course"]
         others = set()
         for r in copies:
-            if "error" in r or v.cs in r["go_arounds"] or v.cs in r.get("late", ()) or v.cs in r.get("left_area", ()):
+            if "error" in r or (not urgent and (v.cs in r["go_arounds"] or v.cs in r.get("late", ())
+                                                or v.cs in r.get("left_area", ()))):
                 return []
             others |= {cs for pair in r["losses"] + r["gaps"] if v.cs in pair for cs in pair if cs != v.cs}
+        if urgent:
+            able = []
+            for cs in sorted(others):
+                o, told = views.get(cs), flight.done.get(cs)
+                if (o is not None and told is not None and told[0] == 1 and told[1] and not o.loc
+                        and o.phase == "vectoring" and getattr(o, "cleared", None) is None):
+                    able.append(cs)
+            return able[:URGENT_ROOM_FOR]
         for cs in others:
             o, told = views.get(cs), flight.done.get(cs)
             if (o is None or told is None or told[0] != 1 or not told[1] or o.loc or o.phase != "vectoring"
