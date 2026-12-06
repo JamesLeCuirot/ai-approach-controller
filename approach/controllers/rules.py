@@ -111,6 +111,9 @@ WEATHER_MARGIN_NM, WEATHER_HOLD_NM, WEATHER_STACK_S, WEATHER_FINAL_NM = 1.5, 2.0
 # closures: no landing is planned from CLOSED_BEFORE_S before the runway closes until CLOSED_AFTER_S after it opens
 # again (an aircraft within 2 NM of a closed runway goes around: World.runway_closed)
 CLOSED_BEFORE_S, CLOSED_AFTER_S = 30.0, 60.0
+# ... and an aircraft sent back from its downwind to wait holds below the stack at one of these levels, a different
+# one from every other aircraft waiting below that stack (_parking_level)
+PARK_LEVELS_FT = (4000, 5000, 6000)
 SPEED_DOWNWIND, SPEED_BASE, SPEED_FINAL = 220, 180, 160
 GS_DOWNWIND, GS_BASE = 235.0, 190.0  # rough ground speeds used for timing (no wind)
 REISSUE_DEG = 8.0
@@ -225,6 +228,7 @@ class Plan:
     via: tuple | None = None  # release_turn: on its way in, the place on its way to its stack it can be turned in from
     straight_given_up: bool = False  # brought straight in once and sent on to its stack after all: not again
     urgent: bool = False  # priority=True: in an emergency: first among the aircraft not yet released
+    park: int = 0  # closures: the level it holds at below the stack while it waits for the runway (0: none given)
 
 
 class RulesController(Controller):
@@ -1405,6 +1409,7 @@ class RulesController(Controller):
                     p.stage, p.side, p.holding = "downwind", side, False
                     p.via = None
                     p.level = level
+                    p.park = 0
                     p.alt_cmd = None
                     p.hdg_cmd = None
                 else:
@@ -1446,7 +1451,7 @@ class RulesController(Controller):
                     p.slot_t = max(p.landing_t, prev_t + gap_nm / self._final_gs(v) * 3600.0)
                     p.spare_s = p.landing_t - (prev_t + gap_nm / self._final_gs(v) * 3600.0)
                 if self.closures and self._open_at(p.slot_t) > p.slot_t:
-                    if self._closed_out(t, p, v, self._open_at(p.slot_t)):
+                    if self._closed_out(t, p, v, self._open_at(p.slot_t), views):
                         continue  # back to its stack: planned again as one not yet released, at the next look
                     p.spare_s = min(p.spare_s, p.landing_t - self._open_at(p.slot_t))
                     p.slot_t = self._open_at(p.slot_t)
@@ -1479,7 +1484,7 @@ class RulesController(Controller):
             p.landing_t = t + self._eta(v, p)
             p.slot_t = p.landing_t
             if (self.closures and p.stage == "cleared" and self._open_at(p.landing_t) > p.landing_t
-                    and self._closed_out(t, p, v, self._open_at(p.landing_t))):
+                    and self._closed_out(t, p, v, self._open_at(p.landing_t), views)):
                 continue  # taken off its approach: it cannot land before the runway closes
             prev_t, prev_type = p.landing_t, p.actype
 
@@ -1847,6 +1852,8 @@ class RulesController(Controller):
                             p.key = max(keys) + 1.0
                             self.last_plan_t = -1e9
                         self._stack_levels(views)
+                if p.park and p.alt_cmd != p.park and t >= p.retry_t:
+                    self._say(p, "altitude", p.park)  # (kept back before: asked again)
                 if p.early and not p.holding and t >= p.retry_t:
                     level = self._free_level(p, v, views, p.early)
                     if level < STACK_BASE_FT:
@@ -2117,6 +2124,9 @@ class RulesController(Controller):
         others = self._in_stack(p, v, views) if stack else self._near(v, views)
         below = [w for w in others if w.alt_ft < v.alt_ft - 50]
         held = [w.target_alt for w in self._holders(p, v, views) if w.target_alt < v.alt_ft - 50]
+        # (closures: and above every level an aircraft is waiting at below this stack, or on its way to wait at)
+        held += [float(q.park) for q in self.plans.values()
+                 if q is not p and q.park and q.hold_fix == p.hold_fix and q.cs in views and q.park < v.alt_ft - 50]
         level, top = want, max(v.target_alt, want)
         while level < top:
             if all(w.alt_ft <= level - VACATED_FT for w in below) and (
@@ -2153,7 +2163,7 @@ class RulesController(Controller):
             if follow.spd_cmd != speed:
                 self._say(follow, "speed", speed)
 
-    def _closed_out(self, t: float, p: Plan, v, opens: float) -> bool:
+    def _closed_out(self, t: float, p: Plan, v, opens: float, views: dict) -> bool:
         """closures: an aircraft already released whose landing would fall in a closure, and so cannot be before
         ``opens``. On its downwind (or brought straight in) it stays if the wait is one it can take there (the
         longest downwind inside the RMA and its speed); if not, it goes back on its way to its stack, to be
@@ -2178,9 +2188,34 @@ class RulesController(Controller):
         p.direct_sent, p.alt_cmd, p.hdg_cmd, p.d_join = False, None, None, D_JOIN_MIN_NM
         p.resequenced = False
         p.below_stack = v.target_alt < STACK_BASE_FT  # cleared below the stack by now: kept out of it
+        if p.below_stack:
+            # A level of its own to wait at. Sent back at whatever level each had, two or more waited at one
+            # level in one hold; a network taught from those hours sent back eight at 3,000 ft (6 December 2026).
+            p.hold_fix, p.park = self._parking_level(p, v, views)
+            if p.park:
+                self._say(p, "altitude", p.park)
+            elif v.alt_ft > PARK_LEVELS_FT[-1] + 300.0:
+                # Still above every level to wait at below the stack (just released, on its way down): it stops
+                # where it is and is back in the stack proper, not sent down through the aircraft waiting.
+                p.below_stack = False
+                self._say(p, "altitude", max(int(math.ceil((v.alt_ft - 300.0) / 1000.0)) * 1000, STACK_BASE_FT))
         self.last_plan_t = -1e9
-        self.notes.append(f"{p.cs} cannot land before the runway closes: back to {p.hold_fix}")
+        self.notes.append(f"{p.cs} cannot land before the runway closes: back to {p.hold_fix}"
+                          + (f" at {p.park:,} ft" if p.park else ""))
         return True
+
+    def _parking_level(self, p: Plan, v, views: dict) -> tuple[str, int]:
+        """closures: where an aircraft sent back to wait for the runway holds, below the stacks: its own stack's
+        fix (the other's if its own has no level left) and the lowest of PARK_LEVELS_FT that is not below where it
+        is (it is not sent down to wait) and that no other aircraft waiting below that stack has, as its parking
+        level or the level it is cleared to. (its fix, 0) if there is none: it keeps the level it has."""
+        for fix in (p.hold_fix, *(f for f in STACKS if f != p.hold_fix)):
+            used = {q.park or int(round(views[q.cs].target_alt / 1000.0)) * 1000 for q in self.plans.values()
+                    if q is not p and q.cs in views and q.stage == "inbound" and q.below_stack and q.hold_fix == fix}
+            for level in PARK_LEVELS_FT:
+                if level >= v.alt_ft - 300.0 and level not in used:
+                    return fix, level
+        return p.hold_fix, 0
 
     def _stacks_for_weather(self, t: float, views: dict) -> None:
         """weather: every aircraft not yet released whose stack a cell is coming to goes to the other stack, if

@@ -711,3 +711,39 @@ def test_a_session_carried_on_queues_the_aircraft_already_in_a_stack_by_their_he
             assert low.key < mid.key < high.key and (low.stack_level, mid.stack_level, high.stack_level) == (7000, 8000, 9000)
         else:
             assert mid.key > high.key > low.key  # the back of the queue, whatever its height
+
+
+def test_an_aircraft_sent_back_for_a_closure_waits_at_a_level_of_its_own():
+    """closures: each aircraft taken off its downwind to wait for the runway is given a level below the stack that no
+    other aircraft waiting below that stack has, never below where it is; the other stack's when its own has none
+    left; one still above them all stops where it is, back in the stack proper."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.controllers.rules import PARK_LEVELS_FT, Plan, RulesController
+
+    ap = egkk.load()
+    kw = dict(fixed_paths=True, speeds="slot", wind_aware=True, stretch=True, release="eager", descent="plan",
+              height_by="time", eta="speeds", fill=True)
+    c = RulesController(ap, "08R", closures=True, **kw)
+    c.closed, c.now, c.out = [{"from_s": 300.0, "to_s": 3000.0, "told_s": 0.0}], 100.0, []
+    at = _fd_view(ap, "08R", 5.0, 6.0 * c.south, 258.0, alt=4000.0)
+    view = lambda cs, alt, target: SimpleNamespace(**{**vars(at), "cs": cs, "alt_ft": alt, "target_alt": target,  # noqa: E731
+                                                      "phase": "vectoring", "cleared": None, "loc": False})
+    views = {"ONE": view("ONE", 4000.0, 4000.0), "TWO": view("TWO", 4100.0, 4000.0), "LOW": view("LOW", 5200.0, 5000.0),
+             "HIGH": view("HIGH", 6800.0, 4000.0)}
+    c.plans = {cs: Plan(cs, "A320", float(k), c.south, stage="downwind", hold_fix="WILLO") for k, cs in enumerate(views)}
+    for cs in ("ONE", "TWO", "LOW", "HIGH"):
+        assert c._closed_out(100.0, c.plans[cs], views[cs], 3060.0, views)  # none can wait 49 minutes on its downwind
+    one, two, low, high = (c.plans[cs] for cs in ("ONE", "TWO", "LOW", "HIGH"))
+    assert all(p.stage == "inbound" for p in (one, two, low, high))
+    assert (one.hold_fix, one.park) == ("WILLO", 4000) and (two.hold_fix, two.park) == ("WILLO", 5000)
+    assert (low.hold_fix, low.park) == ("WILLO", 6000)  # the lowest left that is not below where it is
+    assert high.park == 0 and not high.below_stack and high.alt_cmd == 7000  # above them all: back in the stack proper
+    assert {p.park for p in (one, two, low)} <= set(PARK_LEVELS_FT)
+    told = {(i.callsign, i.value) for i in c.out if i.kind == "altitude"}
+    assert told == {("ONE", 4000), ("TWO", 5000), ("LOW", 6000), ("HIGH", 7000)}
+    views["MORE"] = view("MORE", 4000.0, 4000.0)
+    c.plans["MORE"] = Plan("MORE", "A320", 9.0, c.south, stage="downwind", hold_fix="WILLO")
+    assert c._closed_out(100.0, c.plans["MORE"], views["MORE"], 3060.0, views)
+    assert (c.plans["MORE"].hold_fix, c.plans["MORE"].park) == ("TIMBA", 4000)  # WILLO has no level left: the other stack
