@@ -501,6 +501,22 @@ def test_an_aircraft_a_copy_shows_going_into_a_storm_cell_is_trouble_and_is_trie
     assert ("AAA1", 0, 1, tries.horizon_s) not in tries.alternatives("AAA1")
 
 
+def test_an_aircraft_shown_nearer_takes_its_place_in_the_queue_and_keeps_its_own_distance():
+    """cues' ``nearer``: three aircraft on the final approach 6, 12 and 20 NM out. With the last shown 15 NM nearer
+    it is first in the queue (5 NM), the others have it ahead of them, and its own distance to go stays 20 NM."""
+    x = torch.zeros(1, 3, P.N_FEATURES)
+    for i, along in enumerate((6.0, 12.0, 20.0)):
+        x[0, i, 0], x[0, i, 16] = along / 40.0, 1.0
+    mask = torch.ones(1, 3, dtype=torch.bool)
+    plain = P.cues(x, mask, 4)
+    assert [round(float(v) * 10) for v in plain[0, :, 1]] == [0, 1, 2]  # their places in the queue
+    shown = P.cues(x, mask, 4, nearer=torch.tensor([[0.0, 0.0, 15.0]]))
+    assert [round(float(v) * 10) for v in shown[0, :, 1]] == [1, 2, 0]
+    assert torch.allclose(shown[0, :, 0], plain[0, :, 0])  # each one's own distance to go, as it is
+    assert abs(float(shown[0, 0, 2]) * 10.0 - 1.0) < 1e-4  # the first now has it a mile ahead
+    assert torch.equal(P.cues(x, mask, 4, nearer=torch.zeros(1, 3)), plain)
+
+
 def test_with_catch_up_an_aircraft_told_no_level_yet_can_be_tried_at_the_thousand_below_or_above():
     """An arrival that every descent has been kept back for has been told no level. As it stands the changes tried
     for a level start from the level an aircraft has, so none is tried for it; with catch_up on, the thousand below

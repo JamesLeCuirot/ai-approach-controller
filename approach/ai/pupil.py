@@ -249,7 +249,8 @@ TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at
 N_CUES = 17  # the cues added inside the network (see cues); 4, 6, 11 and 13 in earlier pupils
 
 
-def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 0.0) -> torch.Tensor:
+def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 0.0,
+         nearer: torch.Tensor | None = None) -> torch.Tensor:
     """More numbers for each aircraft, worked out from the rows alone (nothing of the teacher's plan): its distance
     to go to the runway by the usual way round (along the final if it is on it; else to the end of a downwind 6 NM
     out on its side, the base leg and an 11 NM final, or straight to the base leg from beyond it); how many aircraft
@@ -265,7 +266,12 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 
 
     ``caution`` (flying only, never while learning): each gap behind the aircraft ahead is shown this many miles less
     than it is, and landings as needing that much longer apart. A copy is less exact than its teacher, and the
-    teacher plans its landings only half a mile outside the minimum."""
+    teacher plans its landings only half a mile outside the minimum.
+
+    ``nearer`` (flying only; miles for each aircraft, 0 for most): an aircraft is taken, for the order of the queue
+    and the landing times, as having that much less to go than it has: its place in the queue, the gaps to it and the
+    times reckoned for it and for those behind it are as if it were that much nearer the runway, while its own
+    distance to go is shown as it is. How an aircraft in an emergency is given the next place (Flight._urgent)."""
     along, lat, on_loc = x[..., 0] * 40.0, x[..., 1] * 40.0, x[..., 16] > 0.5
     side = torch.where(lat >= 0, 1.0, -1.0)
     via_d = torch.hypot(along - 14.6, lat - 6.0 * side) + 4.61 + 14.0
@@ -276,7 +282,8 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 
         closing = (x[..., 7] > 0.5) & (lat.abs() < 3.0) & (along > 0.0) & (along < 20.0) & ~on_loc
         togo = torch.where(closing, along + lat.abs(), togo)
     big = torch.full_like(togo, 1e6)
-    t = torch.where(mask, togo, big)
+    queue = togo if nearer is None else (togo - nearer).clamp(min=0.0)  # (where it stands in the queue)
+    t = torch.where(mask, queue, big)
     diff = t.unsqueeze(-1) - t.unsqueeze(-2)  # [.., i, j]: how much further i has to go than j
     valid = mask.unsqueeze(-1) & mask.unsqueeze(-2)
     ahead = (diff > 0) & valid
@@ -288,7 +295,7 @@ def cues(x: torch.Tensor, mask: torch.Tensor, n: int = N_CUES, caution: float = 
         gap_ahead = torch.where(ahead.any(-1), (gap_ahead - caution).clamp(min=0.0), gap_ahead)
     out = [togo / 50.0, rank / 10.0, gap_ahead / 10.0, gap_behind / 10.0]
     if n >= 6:
-        eta = torch.where(on_loc, 23.0, 18.0) * togo  # seconds to fly there
+        eta = torch.where(on_loc, 23.0, 18.0) * queue  # seconds to fly there
         heavy = x[..., N_SEEN - 1] > 0.5
         order = torch.argsort(t, dim=-1)  # nearest first; those not there last
         eta_s, heavy_s, mask_s = eta.gather(-1, order), heavy.gather(-1, order), mask.gather(-1, order)
@@ -535,7 +542,7 @@ class Pupil(nn.Module):
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
         if self.seq:
-            x = torch.cat([x, cues(x, mask, self.seq, self.caution)], -1)
+            x = torch.cat([x, cues(x, mask, self.seq, self.caution, getattr(self, "nearer", None))], -1)
         h = self.enc(self.inp(x), src_key_padding_mask=~mask)
         out = {k: head(h) for k, head in self.out.items()}
         out["slot"] = self.slot(h).squeeze(-1)
@@ -893,6 +900,21 @@ class Flight:
                 return spd_class(kt)
         return 0
 
+    def _urgent(self, vs: list) -> None:
+        """With priority given (``urgent_nearer_nm``, set by Trying): an aircraft in an emergency and not yet on the
+        localiser is shown to the pupil, in the queue, as that many miles nearer the runway than it is (cues'
+        ``nearer``): the pupil then gives it the place in the sequence an aircraft that near would have, and spaces
+        the others behind it, as it learnt to do for any aircraft. Nothing is shown differently without one."""
+        nm = getattr(self, "urgent_nearer_nm", 0.0)
+        rows = [i for i, v in enumerate(vs) if nm and getattr(v, "emergency", False) and not v.loc]
+        if not rows:
+            if getattr(self.model, "nearer", None) is not None:
+                self.model.nearer = None
+            return
+        nearer = torch.zeros((1, N_MAX))
+        nearer[0, rows] = float(nm)
+        self.model.nearer = nearer
+
     def _rate_caution(self) -> None:
         """With a landing rate told (approach.wake.RATE_NM), the pupil is shown each gap behind the aircraft ahead
         smaller by the spacing the rate asks beyond the radar minimum (see __init__); with none, as ``caution``."""
@@ -1070,6 +1092,7 @@ class Flight:
                     self.expediting[v.cs] = False  # down at the level the teacher wants it at
             if self.model is not None:
                 self._rate_caution()
+                self._urgent(vs)
                 with torch.no_grad():
                     logits, exp, _ = self.model(torch.from_numpy(k["x"][None]), torch.from_numpy(k["m"][None]))
                 self.pupil_want = {}
@@ -1215,6 +1238,7 @@ WAY_AGAIN_ALONG_NM, WAY_AGAIN_BEYOND_NM = 13.0, 18.0  # (having run on, it may b
 # from this near (along the approach, and from the runway), on either side of the final approach line, to meet the
 # line from URGENT_JOIN_NM out.
 URGENT_WEIGHT = 2.0
+URGENT_NEARER_NM = 15.0  # in the pupil's picture of the queue it stands this many miles nearer the runway than it is (Flight._urgent)
 CELL_WEIGHT = 4.0  # in a copy's score, each aircraft that goes into a storm cell (a go-around counts 3, a loss of separation 5)
 CELL_TURNS = (-6, -4, 4, 6)  # the wider turns (in 5 degree steps) tried for an aircraft a copy shows going into one
 URGENT_HELD_S = 1800.0
@@ -1676,6 +1700,8 @@ class Trying:
         # minutes in the air count URGENT_WEIGHT each, so that a change that lands it sooner is worth making and one
         # that delays it is not.
         self.priority, self.urgent_seen, self.urgent_last = priority, set(), {}
+        if priority:
+            flight.urgent_nearer_nm = URGENT_NEARER_NM  # (the pupil's own sequencing gives it the next place)
         self.sift, self.quicker, self.quick_last = sift, quicker, {}
         self.way_in, self.way_tried = way_in, {}  # (way_tried: cs -> [how often, when last])
         self.ways: list[dict] = []  # every way straight in tried, and how it came out (for diagnosis)
