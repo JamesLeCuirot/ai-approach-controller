@@ -391,6 +391,44 @@ def test_for_an_aircraft_in_a_loss_of_separation_its_descent_stopped_where_it_is
     assert [c for c in tries.alternatives("AAA1", losing=True) if len(c) > 3] == [("AAA1", 2, 3, P.LEVEL_HOLD_S)]
 
 
+def test_with_no_climbs_trying_tries_no_level_that_is_a_climb():
+    """Real controllers all but never climb an arrival. With no_climbs a level more than 300 ft above where the
+    aircraft is is not tried; a descent stopped at the level just above still is, and so is a climb for an aircraft
+    below the height a go-around climbs to."""
+    tries, _ = _trying({"AAA1": [1, 10, 2, 5], "BBB2": [1, 20, 2, 6]}, {}, None)
+    tries.level_holds = True
+    at = lambda alt_ft: SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", alt_ft=alt_ft, loc=False)])  # noqa: E731
+    levels = lambda **kw: [c[2] for c in tries.alternatives("AAA1", **kw) if c[1] == 2]  # noqa: E731
+    tries.env.session.world = at(3050.0)  # level at the 3,000 ft it was told
+    assert levels() == [3]  # as it stands: 4,000 ft, a climb of 1,000 ft
+    tries.flight.no_climbs = True
+    assert levels() == []
+    tries.env.session.world = at(6400.0)  # coming down to 3,000 ft: stopped at 4,000 ft is no climb
+    assert levels() == [3]
+    tries.env.session.world = at(4650.0)  # in a loss: stopped at 4,000 ft (and held there), not sent back up 350 ft
+    assert levels(losing=True) == [3, 3]
+    tries.env.session.world = at(4800.0)  # 200 ft under 5,000 ft: a descent stopped there is tried too
+    assert levels(losing=True) == [3, 3, 4]
+    tries.env.session.world = at(1900.0)  # an approach broken off low down
+    assert levels() == [3]
+
+
+def test_with_no_climbs_the_pupil_gives_no_level_above_where_an_aircraft_is():
+    flight = SimpleNamespace(session=SimpleNamespace(world=SimpleNamespace(t=100.0)), on_way={}, no_climbs=False)
+    no_climb = lambda alt_ft, want, told: P.Flight._no_climb(  # noqa: E731
+        flight, SimpleNamespace(cs="AAA1", alt_ft=alt_ft), [1, 10, want, 5], [1, 10, told, 5])
+    assert not no_climb(3000.0, 5, 2)  # as it stands: level at 3,000 ft, told 6,000 ft
+    flight.no_climbs = True
+    assert no_climb(3000.0, 5, 2)
+    assert no_climb(7000.0, 7, 6)  # holding at FL70, told FL80
+    assert not no_climb(6950.0, 6, 5)  # passing 6,950 ft for 6,000 ft, stopped at FL70: 50 ft
+    assert not no_climb(9000.0, 5, 8)  # a descent
+    assert not no_climb(1900.0, 5, 0)  # below the height a go-around climbs to
+    assert not no_climb(3000.0, 0, 2)  # no level wanted
+    flight.on_way = {"AAA1": 500.0}  # on a way straight in: as before, no level above the one it has
+    assert no_climb(9000.0, 5, 4) and not no_climb(9000.0, 3, 4)
+
+
 def test_with_catch_up_an_aircraft_told_no_level_yet_can_be_tried_at_the_thousand_below_or_above():
     """An arrival that every descent has been kept back for has been told no level. As it stands the changes tried
     for a level start from the level an aircraft has, so none is tried for it; with catch_up on, the thousand below

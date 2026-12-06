@@ -230,7 +230,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         to_go: bool = True, level_holds: bool = True, quicker: bool = False, way_in: bool = False,
         shorter: bool = False, sift: bool = False, catch_ft: float = 0.0,
         level_margin_ft: float | None = None, way_slowed: bool = False, stack_seen: bool | None = None,
-        final_levels: bool = True) -> dict:
+        final_levels: bool = True, no_climbs: bool = False) -> dict:
     """``planner``: the planner's settings: if not given, PLANNER for the planner with its look-ahead, and
     its own teacher under a trained network (teacher_of: the settings kept beside the network's file).
     ``pupil``: a trained network (approach.ai.pupil) to give every instruction itself, in place of the planner
@@ -286,7 +286,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         from approach.ai import pupil as pupil_module
 
         flight = pupil_module.take_over(env, pupil_module.load_model(pupil), rng=random.Random(seed),
-                                        steady=pupil_module.STEADY)
+                                        steady=pupil_module.STEADY, no_climbs=no_climbs)
         if trying:
             tries = pupil_module.Trying(env, flight, workers=trying, seed=seed, idle=idle, turn_ins=turn_ins,
                                         gaps=gaps, to_go=to_go, level_holds=level_holds, quicker=quicker,
@@ -407,7 +407,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
           turn_ins: bool = True, gaps: bool = True, to_go: bool = True, level_holds: bool = True,
           quicker: bool = False, way_in: bool = False, shorter: bool = False, sift: bool = False,
           catch_ft: float = 0.0, level_margin_ft: float | None = None, way_slowed: bool = False,
-          stack_seen: bool | None = None, final_levels: bool = True) -> dict:
+          stack_seen: bool | None = None, final_levels: bool = True, no_climbs: bool = False) -> dict:
     """A shadow-mode hour flown again, offline and as fast as the computer goes, from the arrivals it handed over
     (``out``/run.json and judged.json, or the session it flew where it kept no judged file: handovers): each appears
     when it was handed over live, so nothing is known of an aircraft
@@ -438,7 +438,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
         from approach.ai import pupil as pupil_module
 
         flight = pupil_module.take_over(env, pupil_module.load_model(pupil), rng=random.Random(seed),
-                                        steady=pupil_module.STEADY)
+                                        steady=pupil_module.STEADY, no_climbs=no_climbs)
         if trying:
             tries = pupil_module.Trying(env, flight, workers=trying, seed=seed, idle=idle, turn_ins=turn_ins,
                                         gaps=gaps, to_go=to_go, level_holds=level_holds, quicker=quicker,
@@ -476,7 +476,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
                   "minutes_to_go_counted": to_go, "level_holds_tried": level_holds, "look_for_time": quicker,
                   "look_for_a_way_straight_in": way_in, "way_in_slowed_too": way_slowed,
                   "look_for_a_shorter_final": shorter,
-                  "catch_up_ft": catch_ft,
+                  "catch_up_ft": catch_ft, "no_climbs": no_climbs,
                   "level_margin_ft": env.session.safety.level_margin_ft,
                   "stack_seen": env.session.safety.stack_seen, "levels_tried_on_the_final_approach": final_levels,
                   "changes_sifted": sift, "trying": dict(tries.stats),
@@ -611,6 +611,8 @@ def main() -> None:
     ap.add_argument("--catch-up", type=float, default=0.0, metavar="FT",
                     help="with --trying: in a copy, an aircraft coming down faster onto another within three miles and "
                          "less than 1,000 ft plus this apart counts as a loss of separation")
+    ap.add_argument("--no-climbs", action="store_true",
+                    help="with --pupil: no arrival is told to climb, by the network or by trying")
     ap.add_argument("--level-margin", type=float, default=None, metavar="FT",
                     help="the safety check's margin with its stack rules: a level is kept back where it would leave "
                          "two aircraft changing height less than 1,000 ft plus this apart, and aircraft at or bound "
@@ -645,7 +647,7 @@ def main() -> None:
               level_holds=args.level_holds, quicker=args.quicker, way_in=args.way_in, sift=args.sift,
               shorter=args.shorter, catch_ft=args.catch_up, level_margin_ft=args.level_margin,
               way_slowed=args.way_slowed, stack_seen=True if args.stack_seen else None,
-              final_levels=args.final_levels)
+              final_levels=args.final_levels, no_climbs=args.no_climbs)
         return
     if args.feed is None:
         ap.error("--feed is needed for run and compare")
@@ -656,7 +658,8 @@ def main() -> None:
             turn_ins=args.turn_ins, gaps=args.gaps, to_go=args.to_go, level_holds=args.level_holds,
             quicker=args.quicker, way_in=args.way_in, sift=args.sift, shorter=args.shorter,
             catch_ft=args.catch_up, level_margin_ft=args.level_margin, way_slowed=args.way_slowed,
-            stack_seen=True if args.stack_seen else None, final_levels=args.final_levels)
+            stack_seen=True if args.stack_seen else None, final_levels=args.final_levels,
+            no_climbs=args.no_climbs)
     else:
         compare(Path(args.feed), Path(args.out))
 
