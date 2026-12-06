@@ -1309,6 +1309,12 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     quick_copy(env)
     world = env.session.world
     redraw_pilots(world, seed)
+    # What the session still has in store is not known in a copy: an emergency not yet declared does not happen in
+    # it, and a lower landing rate the controllers have not been told of does not begin.
+    if getattr(env, "emergency_plan", None):
+        env.emergency_plan = []
+    if getattr(env, "rate", None):
+        env.rate = [r for r in env.rate if r["told_s"] <= env.session.t]
     flight.explore = 0.0
     log = {"losses": [], "go_arounds": [], "gaps": []}
     _instrument(env, log)
