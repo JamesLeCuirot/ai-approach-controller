@@ -449,7 +449,8 @@ def test_the_days_columns_say_what_is_out_of_the_ordinary():
     day = {"rate_nm": 6.0, "closes_s": 300.0, "opens_s": 900.0}
     row = P.features({**a, "emergency": True}, 400.0, geo, [1, 30, 5, 7], day)
     assert row[:P.DAY] == plain[:P.DAY]
-    assert row[P.DAY:] == pytest.approx([1.0, 0.6, 1.0, 0.5, 1.5])  # 3 NM above the minimum; 5 and 15 minutes
+    assert row[P.DAY:P.WX] == pytest.approx([1.0, 0.6, 1.0, 0.5, 1.5])  # 3 NM above the minimum; 5 and 15 minutes
+    assert row[P.WX:] == [0.0] * 8  # no weather
     assert P.features(a, 400.0, geo, [1, 30, 5, 7], {"rate_nm": 0.0, "closes_s": None, "opens_s": None}) == plain
     world = SimpleNamespace(closed=[{"from_s": 1200.0, "to_s": 1800.0, "told_s": 900.0}])
     assert P.day_of(world, 600.0)["opens_s"] is None  # not told yet
@@ -532,6 +533,17 @@ def test_a_network_saved_before_the_days_columns_answers_as_it_always_did(tmp_pa
     with torch.no_grad():
         assert torch.allclose(old(flagged, m)[0]["hdg"], old(x, m)[0]["hdg"], atol=1e-5)
     assert P.with_day(np.zeros((3, P.N_MAX, P.DAY), dtype=np.float32)).shape == (3, P.N_MAX, P.N_FEATURES)
+    # one saved with the first five of the day's columns (before the weather's were added) keeps those and gains
+    # the rest counting for nothing
+    five = model.state_dict()
+    w = five["inp.0.weight"]
+    five["inp.0.weight"] = torch.cat([w[:, :P.WX], w[:, P.DAY + P.N_DAY:]], 1)
+    five["n_day"] = torch.tensor(5)
+    torch.save(five, tmp_path / "five.pt")
+    wider = P.load_model(tmp_path / "five.pt")
+    assert torch.equal(wider.inp[0].weight[:, :P.WX], w[:, :P.WX]) and int(wider.n_day) == P.N_DAY
+    assert float(wider.inp[0].weight[:, P.WX:P.DAY + P.N_DAY].abs().sum()) == 0.0
+    assert torch.equal(wider.inp[0].weight[:, P.DAY + P.N_DAY:], w[:, P.DAY + P.N_DAY:])
 
 
 def test_with_priority_an_emergency_is_taken_off_its_stack_told_to_expedite_and_a_way_in_is_looked_for():
@@ -1572,3 +1584,38 @@ def test_surprises_are_drawn_into_sessions_without_changing_the_sessions_or_one_
             assert r["nm"] in P.RATES_NM and 900.0 <= r["to_s"] - r["from_s"] <= 1800.0 and r["told_s"] == r["from_s"] - 600.0
         for c in s.get("closed", []):
             assert 300.0 <= c["to_s"] - c["from_s"] <= 900.0 and c["from_s"] - c["told_s"] in (0.0, 300.0)
+
+
+def test_the_weathers_columns_say_where_a_cell_is_and_which_way_round():
+    """An aircraft heading straight for a cell 10 NM ahead: its row says how soon it would be in it, the turn that
+    clears it, how near it is and where; one heading away, and one on the localiser, have none of that; and every row
+    says the shortest final whose base leg is clear."""
+    from approach.sim import storms
+
+    geo = P.geometry("26L")
+    a = {"along": 30.0, "lateral": -10.0, "alt_ft": 9000.0, "vs_fpm": 0.0, "cas_kt": 220.0, "gs_kt": 240.0,
+         "hdg": 0.0, "trk": 0.0, "target_hdg": 0.0, "target_alt": 9000.0, "target_spd": 220.0, "cleared": None,
+         "loc": False, "gs": False, "expedite": False, "phase": "vectoring", "released_t": 0.0, "wind_e_kt": 0.0,
+         "wind_n_kt": 0.0, "actype": "A320", "wake": "M", "holding": False, "x": 0.0, "y": 0.0, "tas_kt": 240.0}
+    cells = [{"x": 0.0, "y": 13.0, "r": 3.0, "vx": 0.0, "vy": 0.0}]  # its edge 10 NM ahead, due north
+    day = {"rate_nm": 0.0, "closes_s": None, "opens_s": None, "storms": cells, "course": 258.0, "dry_join": 14.0}
+    row = P.features(a, 100.0, geo, [1, 30, 5, 7], day)
+    wx = row[P.WX:]
+    assert len(row) == P.N_FEATURES and len(wx) == 8
+    assert wx[0] == pytest.approx(1.0 - 160.0 / 600.0)  # 10 NM at 240 kt: just over two and a half minutes
+    assert wx[1] != 0.0 and abs(wx[1]) <= 1.0  # a turn clears it
+    assert wx[2] == 0.0 and wx[3] == pytest.approx(0.5)  # not going round yet; its edge 10 NM off
+    b = math.radians(0.0 - 258.0)
+    assert wx[4] == pytest.approx(math.sin(b)) and wx[5] == pytest.approx(math.cos(b))  # due north, from the course
+    assert wx[6] == pytest.approx(0.3) and wx[7] == 0.0  # the base leg clear from a 14 NM final
+    away = P.features({**a, "hdg": 180.0, "around": True}, 100.0, geo, [1, 30, 5, 7], {**day, "dry_join": None})[P.WX:]
+    assert away[0] == 0.0 and away[1] == 0.0 and away[2] == 1.0 and away[3] == pytest.approx(0.5)
+    assert away[6] == 1.0 and away[7] == 1.0  # no base leg clear
+    on_final = P.features({**a, "loc": True}, 100.0, geo, [6, 0, 2, 3], day)[P.WX:]
+    assert on_final[:6] == [0.0] * 6 and on_final[6] == pytest.approx(0.3)
+    assert storms.turn_round(cells, 0.0, 0.0, 0.0, 240.0, 0.0, 0.0, 100.0) in (20.0, 30.0, 40.0)  # right before left
+    assert storms.turn_round(cells, 0.0, 0.0, 180.0, 240.0, 0.0, 0.0, 100.0) == 0.0
+    assert storms.enters_in(cells, 0.0, 0.0, 0.0, 240.0, 0.0, 0.0, 100.0) == 160.0  # (looked at every ten seconds)
+    assert storms.enters_in([], 0.0, 0.0, 0.0, 240.0, 0.0, 0.0, 100.0) is None
+    near = storms.nearest(cells, 0.0, 0.0, 100.0)
+    assert near == pytest.approx((10.0, 0.0))

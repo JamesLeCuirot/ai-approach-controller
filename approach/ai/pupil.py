@@ -99,7 +99,8 @@ HEADS = (("mode", N_MODE), ("hdg", N_HDG), ("alt", N_ALT), ("spd", N_SPD))
 STAGES = (None, "inbound", "downwind", "base", "cleared")  # the teacher's stage for an aircraft: an extra thing to predict
 N_SEEN = 34
 DAY = N_SEEN + N_MODE + 6  # where the day's columns start: after what is seen of the aircraft and what it has been told
-N_DAY = 5  # the day's columns (features): what is out of the ordinary just now
+N_DAY = 13  # the day's columns (features): what is out of the ordinary just now (5 until the weather's 8 were added)
+WX = DAY + 5  # where the weather's columns start among them
 N_FEATURES = DAY + N_DAY
 PRACTICE_SEED = 2028
 STEADY = 2.0  # flying alone: how many times as likely a small change must be as what stands (Flight._pick)
@@ -227,8 +228,17 @@ def day_of(world, t: float) -> dict:
     it opens again."""
     told = [c for c in getattr(world, "closed", None) or () if c.get("told_s", c["from_s"]) <= t < c["to_s"]]
     c = min(told, key=lambda c: c["from_s"]) if told else None
-    return {"rate_nm": wake.RATE_NM, "closes_s": None if c is None else max(c["from_s"] - t, 0.0),
-            "opens_s": None if c is None else c["to_s"] - t}
+    out = {"rate_nm": wake.RATE_NM, "closes_s": None if c is None else max(c["from_s"] - t, 0.0),
+           "opens_s": None if c is None else c["to_s"] - t}
+    cells = getattr(world, "storms", None)
+    if cells:  # the weather: the cells, the runway's course, and the shortest final whose base leg is clear of them
+        from approach.sim import storms
+
+        ap, rwy = world.airport, world.runway.name
+        south = -1.0 if ap.centreline_point(rwy, 10.0, -1.0)[1] < ap.centreline_point(rwy, 10.0, 1.0)[1] else 1.0
+        out.update(storms=cells, course=world.runway.course_true,
+                   dry_join=storms.shortest_dry_join(cells, ap, rwy, south, t))
+    return out
 
 
 def features(a: dict, t: float, geo: dict, s: list[int], day: dict | None = None) -> list[float]:
@@ -240,7 +250,14 @@ def features(a: dict, t: float, geo: dict, s: list[int], day: dict | None = None
     - the spacing every pair on the final approach needs for the time being, where a lower landing rate has been
       told: the miles above the radar minimum, up to 5, in fifths (the same in every row);
     - whether a closure of the runway has been told (or it is closed), and the time until it closes (0: closed)
-      and until it opens again, in tens of minutes up to 30 (the same in every row).
+      and until it opens again, in tens of minutes up to 30 (the same in every row);
+    - the weather, where there are storm cells (approach.sim.storms), for an aircraft not on the localiser: how
+      soon the heading it is flying takes it into a cell (1: now; 0: not in ten minutes); the smallest turn that
+      clears the next two and a half minutes by a mile, in right angles, right positive (what its crew would
+      take if left to it; 1.5 either way: none does); whether its crew is flying a heading of its own round
+      weather now; how near the nearest cell's edge is (1: at it; 0: 20 NM or more) and the sine and cosine of
+      the bearing to that cell from the runway's course; and, the same in every row, the shortest final whose
+      base leg is clear of weather (0: the usual 11 NM; 1: 21 NM or more) and whether none is.
 
     All are 0 on an ordinary day, and a network saved before they were added takes them as that (load_model)."""
     c = math.radians(geo["course"])
@@ -270,7 +287,26 @@ def features(a: dict, t: float, geo: dict, s: list[int], day: dict | None = None
     out += [float(bool(a.get("emergency"))), min(rate, 5.0) / 5.0, float(opens is not None),
             min(closes or 0.0, 1800.0) / 600.0 if opens is not None else 0.0,
             min(opens, 1800.0) / 600.0 if opens is not None else 0.0]
-    return out
+    wx = [0.0] * 8
+    cells = day.get("storms")
+    if cells:
+        from approach.sim import storms
+
+        if not a["loc"]:
+            here = (cells, a["x"], a["y"], a["hdg"], a["tas_kt"], a["wind_e_kt"], a["wind_n_kt"], t)
+            soon = storms.enters_in(*here, 600.0)
+            turn = storms.turn_round(*here)
+            near = storms.nearest(cells, a["x"], a["y"], t)
+            wx[0] = 0.0 if soon is None else 1.0 - soon / 600.0
+            wx[1] = (1.5 if turn is None else turn / 90.0)
+            wx[2] = float(bool(a.get("around")))
+            if near is not None and near[0] < 20.0:
+                b = math.radians(near[1] - day.get("course", geo["course"]))
+                wx[3], wx[4], wx[5] = 1.0 - max(near[0], 0.0) / 20.0, math.sin(b), math.cos(b)
+        dry = day.get("dry_join")
+        wx[6] = 1.0 if dry is None else min(max(dry - 11.0, 0.0), 10.0) / 10.0
+        wx[7] = float(dry is None)
+    return out + wx
 
 
 TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
@@ -1224,7 +1260,7 @@ RATES_NM = (4.0, 5.0, 6.0, 7.0)  # the spacings a drawn spell of a lower landing
 
 
 def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, rates: float = 0.0,
-                   closures: float = 0.0) -> list[dict]:
+                   closures: float = 0.0, storms: float = 0.0) -> list[dict]:
     """Sessions with surprises drawn into them by ``seed`` (for learning and practice: harder and more often than
     real days have them). ``emergencies``: the share of sessions with an aircraft that declares an emergency, half
     of them with a second one at least a quarter of an hour later: each at a drawn minute (8 to 50 into the
@@ -1233,7 +1269,9 @@ def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, ra
     in, one of RATES_NM asked between every pair on the final approach, told ten minutes before ("rate").
     ``closures``: the share with the runway closed for 5 to 15 minutes beginning 10 to 40 minutes in, told five
     minutes before, or as it closes in one of four ("closed"). The sessions themselves (hour, start, crews)
-    are as they were drawn, and so are the emergencies and rates of a draw made without closures."""
+    are as they were drawn, and so are the emergencies and rates of a draw made without closures. ``storms``: the
+    share with storm cells drifting across them: one, two (twice as often) or three ("storms": how many, drawn
+    where SpeedEnv.reset draws them), again without changing the other draws."""
     out = []
     for s in sessions:
         rng, s = random.Random(seed * 7919 + 104729 * s["id"] + 17), dict(s)
@@ -1251,6 +1289,9 @@ def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, ra
             start = shut.uniform(10.0, 40.0)
             s["closed"] = [{"from_s": 60.0 * start, "to_s": 60.0 * (start + shut.uniform(5.0, 15.0)),
                             "told_s": 60.0 * start - (0.0 if shut.random() < 0.25 else 300.0)}]
+        wet = random.Random(seed * 49979687 + 86028121 * s["id"] + 3)  # (its own draws too)
+        if wet.random() < storms:
+            s["storms"] = wet.choice((1, 2, 2, 3))
         out.append(s)
     return out
 
@@ -2807,7 +2848,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if closed or any(x.get("closed") for x in sessions) else {}),
                      **({"storm_cells": len(env.storms), "storm_entries": info["counts"].get("storm_entries", 0),
                          **({"weather_deviations": info["counts"].get("weather_deviations", 0)} if crews_avoid else {})}
-                        if s.get("storms") or storms else {}),
+                        if storms or any(x.get("storms") for x in sessions) else {}),
                      **({"emergency": urgent["cs"], "emergency_nm_out": urgent["nm_out"],
                          "emergency_minutes": "" if urgent["minutes"] is None else urgent["minutes"],
                          "emergency_least_min": urgent["least_min"], "emergency_overtaken": urgent["overtaken"],
@@ -3222,12 +3263,15 @@ def _ranked_right(score: np.ndarray, truth: np.ndarray) -> float:
 def load_model(path: Path) -> Pupil:
     """A saved pupil, with however many order cues it was taught with (told from the width of its first layer)."""
     state = torch.load(path)
-    if "n_day" not in state:
-        # Saved before the day's columns were added (6 December 2026): they are put into its first layer counting
-        # for nothing, between the columns it knows and its cues, so that it answers as it always did. (The cues
-        # themselves allow for a landing rate or a closure told, where there is one.)
+    had = int(state.get("n_day", 0))
+    if had < N_DAY:
+        # Saved before the day's columns were added (6 December 2026), or with fewer of them than there are now:
+        # the missing ones are put into its first layer counting for nothing, after the columns it knows and
+        # before its cues, so that it answers as it always did. (The cues themselves allow for a landing rate
+        # or a closure told, where there is one.)
         w = state["inp.0.weight"]
-        state["inp.0.weight"] = torch.cat([w[:, :DAY], torch.zeros(w.shape[0], N_DAY, dtype=w.dtype), w[:, DAY:]], 1)
+        state["inp.0.weight"] = torch.cat([w[:, :DAY + had], torch.zeros(w.shape[0], N_DAY - had, dtype=w.dtype),
+                                            w[:, DAY + had:]], 1)
         state["n_day"] = torch.tensor(N_DAY)
     model = Pupil(n_cues=state["inp.0.weight"].shape[1] - N_FEATURES)
     model.load_state_dict(state, strict=False)  # (an older pupil has no slot head; it is not used flying)
@@ -3296,6 +3340,10 @@ def main() -> None:
     a.add_argument("--closures", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions has the runway closed for some minutes (with_surprises); give "
                         "the teacher \"closures\": true (--planner) to see it handled")
+    a.add_argument("--weather", type=float, default=0.0, metavar="SHARE",
+                   help="this share of the sessions has storm cells drifting across it (with_surprises), and "
+                        "the crews go round them by themselves; give the teacher \"weather\": true (--planner) "
+                        "to see them planned round")
     a.add_argument("--out", type=Path, required=True)
     _world_options(a)
     a = sub.add_parser("fit", help="teach the pupil the marks")
@@ -3467,9 +3515,9 @@ def main() -> None:
         rows, samples = fly(aboard, with_surprises(
             sessions_of(args.seed, args.sessions, args.first, args.busy,
                         hard=tuple(args.hard) if args.hard else None, splits=args.splits),
-            args.seed, args.emergencies, args.rates, args.closures), 1.0,
+            args.seed, args.emergencies, args.rates, args.closures, args.weather), 1.0,
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
-                            world=_world(args))
+                            world=_world(args), crews_avoid=args.weather > 0)
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
     elif args.cmd == "best":

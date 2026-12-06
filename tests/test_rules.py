@@ -640,3 +640,39 @@ def test_closures_keep_landings_out_of_a_closure_of_the_runway():
             assert p.stage == "inbound" and p.landing_t == opens and p.wait_s > 1500.0  # it waits for the runway
         else:
             assert p.stage == "downwind"  # released: nothing known of a closure
+
+
+def test_weather_keeps_the_planners_stacks_and_ways_in_clear_of_storm_cells():
+    """With weather=True an aircraft bound for a stack that a cell sits over is sent to the other one; a way in whose
+    base leg passes through a cell is not used, and the nearest join whose whole way is clear is; with no cells, or
+    without the option's cells, nothing changes."""
+    from approach.airports import egkk
+    from approach.controllers.rules import D_JOIN_FIXED_NM, Plan, RulesController
+    from approach.sim import storms
+
+    ap = egkk.load()
+    kw = dict(fixed_paths=True, speeds="slot", wind_aware=True, stretch=True, release="eager", descent="plan",
+              height_by="time", eta="speeds", fill=True)
+    c = RulesController(ap, "08R", weather=True, **kw)
+    x, y, _ = storms.hold_area(ap, "WILLO")
+    c.storms = [{"x": x, "y": y, "r": 4.0, "vx": 0.0, "vy": 0.0}]
+    assert c._stack_wet("WILLO", 0.0, 600.0) and not c._stack_wet("TIMBA", 0.0, 600.0)
+    tx, ty = ap.xy(ap.holds["TIMBA"].position)
+    wx, wy = ap.xy(ap.holds["WILLO"].position)
+    beyond = (tx + (tx - wx) * 0.6, ty + (ty - wy) * 0.6)  # beyond TIMBA from WILLO: its way to TIMBA is clear
+    v = _fd_view(ap, "08R", *ap.runway_frame("08R", *beyond), 270.0, alt=9000.0)
+    assert c._dry_stack(0.0, v, "WILLO") == "TIMBA" and c._dry_stack(0.0, v, "TIMBA") == "TIMBA"
+    c.storms = [{"x": x, "y": y, "r": 4.0, "vx": 0.0, "vy": 0.0}, {"x": tx, "y": ty, "r": 6.0, "vx": 0.0, "vy": 0.0}]
+    assert c._dry_stack(0.0, v, "WILLO") == "WILLO"  # both under weather: its own
+    c.storms = []
+    assert c._dry_stack(0.0, v, "WILLO") == "WILLO"
+    # a cell on the base leg of the shortest final
+    on_downwind = _fd_view(ap, "08R", 5.0, 6.0 * c.south, 258.0, alt=5000.0)
+    p = Plan("DW1", "A320", 0.0, c.south, stage="downwind")
+    assert not c._way_wet(0.0, on_downwind, p, D_JOIN_FIXED_NM)
+    c.storms = [dict(zip(("x", "y"), ap.centreline_point("08R", 13.6, 3.3 * c.south)), r=1.0, vx=0.0, vy=0.0)]
+    assert c._way_wet(0.0, on_downwind, p, D_JOIN_FIXED_NM)
+    dry = c._dry_join(0.0, on_downwind, p, D_JOIN_FIXED_NM, D_JOIN_FIXED_NM, 20.0)
+    assert dry is not None and D_JOIN_FIXED_NM < dry <= 16.0 and not c._way_wet(0.0, on_downwind, p, dry)
+    c.storms = [dict(zip(("x", "y"), ap.centreline_point("08R", 13.0, 6.0 * c.south)), r=9.0, vx=0.0, vy=0.0)]
+    assert c._dry_join(0.0, on_downwind, p, D_JOIN_FIXED_NM, D_JOIN_FIXED_NM, 20.0) is None  # no way in is clear

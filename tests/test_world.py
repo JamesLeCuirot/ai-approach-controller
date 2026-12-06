@@ -545,3 +545,35 @@ def test_a_crew_turns_away_from_a_storm_cell_and_back_onto_its_way(airport):
     world, v, told, inside, nearest, around, said = fly(False)
     assert inside and around == 0 and world.deviations == 0 and not said  # as before: straight through
     assert storms.inside(world.storms, world.storms[0]["x"], world.storms[0]["y"], world.t)
+
+
+def test_a_crew_leaves_its_hold_when_a_storm_cell_comes_to_it(airport):
+    """With avoid_weather a crew holding leaves the hold when a cell reaches its holding area: it flies away from the
+    cell and says so; the view no longer shows it holding."""
+    from approach.sim import storms
+    from approach.sim.world import World
+
+    world = World(airport, "26L", seed=4)
+    spawn_at_willo(world, airport)
+    world.instruct(Instruction("TEST1", "hold", "WILLO"))
+    world.step(90)
+    assert world.views()[0].phase == "holding"
+    x, y, _ = storms.hold_area(airport, "WILLO")
+    world.storms = [{"x": x + 9.0, "y": y, "r": 3.0, "vx": 0.0, "vy": 0.0}]  # its edge just at the holding area
+    world.avoid_weather = True
+    said = [e["text"] for e in world.step(15) if "weather" in e.get("text", "")]
+    v = world.views()[0]
+    assert v.phase == "vectoring" and v.fix is None
+    assert len(said) == 1 and "leaving the hold at WILLO" in said[0] and world.deviations == 1
+    world.step(120)
+    assert not world.views()[0].in_cell
+
+
+def test_drawn_cells_keep_clear_of_the_stacks_when_asked(airport):
+    from approach.sim import storms
+
+    for seed in range(12):
+        cells = storms.draw(seed, 3, airport, "26L", stacks=("WILLO", "TIMBA"))
+        for t in range(0, 5401, 300):
+            assert not any(storms.over_hold(cells, airport, fix, t, storms.STACK_CLEAR_NM) for fix in ("WILLO", "TIMBA"))
+    assert storms.draw(7, 3, airport, "26L") == storms.draw(7, 3, airport, "26L", stacks=())  # as first drawn

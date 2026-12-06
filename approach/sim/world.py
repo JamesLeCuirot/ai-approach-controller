@@ -69,6 +69,10 @@ RUNWAY_OCCUPANCY_S = 50.0
 # far ahead. Real crews will not fly into a cell: they ask for a heading round it, or take one.
 AVOID_AHEAD_S, AVOID_AHEAD_NM, AVOID_MARGIN_NM = 150.0, 8.0, 1.0
 AVOID_STEP_DEG, AVOID_MOST_DEG, AVOID_EVERY_S, AVOID_BACK = 10.0, 120.0, 5, 1.5
+# A crew holding leaves its hold when a cell will be within AVOID_HOLD_NM of the hold's area (storms.hold_area) in
+# the next AVOID_HOLD_S (a racetrack turns it back towards the weather every minute): it flies straight away from
+# the cell and says so.
+AVOID_HOLD_NM, AVOID_HOLD_S = 1.0, 180.0
 CLOSED_GO_AROUND_NM = 2.0  # an aircraft this near the runway while it is closed (World.closed) goes around
 # The longest a turn in a hold takes before the pilot carries on regardless: half a turn at the lowest measured bank
 # (15 degrees) and holding speed high up takes about 3 minutes; the turn back towards the inbound leg is a quarter turn.
@@ -645,6 +649,7 @@ class World:
                 self.bs.traf.ap.vsdef[i] = p.descent_fpm * FPM_TO_MS
             p.spd_set = cas_kt
         self.pilots[cs] = p
+        self._wanted[cs] = hdg_true % 360.0  # (avoid_weather: until it is told anything, the heading it came on)
 
     def remove(self, cs: str) -> None:
         self.stack(f"DEL {cs}")
@@ -804,6 +809,28 @@ class World:
                                                f"{abs(turn):.0f} degrees round weather"})
         return got
 
+    def _leave_hold_for_weather(self, p: Pilot, v: AircraftView) -> None:
+        """avoid_weather: a crew in a hold that a storm cell is coming to (AVOID_HOLD_NM, AVOID_HOLD_S) leaves the
+        hold: it flies straight away from the nearest cell, and the view says the heading it has taken."""
+        if not any(storm_cells.over_hold(self.storms, self.airport, p.hold_fix, self.t + dt, AVOID_HOLD_NM)
+                   for dt in range(0, int(AVOID_HOLD_S) + 1, 60)):
+            return
+
+        def edge(cell):
+            at = storm_cells.cell_at(cell, self.t)
+            return 1e9 if at is None else math.hypot(v.x - at[0], v.y - at[1]) - at[2]
+
+        at = storm_cells.cell_at(min(self.storms, key=edge), self.t)
+        if at is None:
+            return
+        away, fix = bearing_xy(at[0], at[1], v.x, v.y), p.hold_fix
+        p.left_fix, p.left_t = fix, self.t
+        p.hold_fix, p.direct_fix, p.target_hdg = None, None, away
+        self.deviations += 1
+        self._weather_said.append({"kind": "pilot", "cs": p.cs,
+                                   "text": f"{p.cs} leaving the hold at {fix} for weather, heading {away:03.0f}"})
+        self._hdg(p.cs, away, force=True)
+
     def _apply(self, p: Pilot, instr: Instruction) -> None:
         cs = p.cs
         if instr.kind == "heading":
@@ -853,6 +880,8 @@ class World:
                 self._bank_tick(p, v)
                 if p.descent_profile:
                     self._descent_tick(p, v)
+            if p.hold_fix and watch and p.hold_state != "to_fix" and int(self.t) % AVOID_EVERY_S == 0:
+                self._leave_hold_for_weather(p, v)
             if p.hold_fix:
                 self._hold_tick(p, v)
             elif p.direct_fix and p.direct_fix in self.airport.fixes:

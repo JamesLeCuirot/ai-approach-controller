@@ -58,6 +58,7 @@ from approach.airports.model import Airport
 from approach.controllers.base import Controller
 from approach.geo import bearing_xy, distance_xy, heading_difference
 from approach.instructions import Instruction
+from approach.sim import storms as storm_cells
 
 D_JOIN_MIN_NM = 11.0
 D_JOIN_MAX_NM = 30.0
@@ -102,6 +103,11 @@ FIXED_PATH_MARGIN_NM = 1.5
 # sequence="soonest": the share of the delay an aircraft has already taken on (against the landing time first
 # estimated for it) that counts in its favour when choosing who leaves the holds next, so none is passed for ever.
 SOONEST_FAIRNESS = 0.25
+# weather: the planner keeps its ways in WEATHER_MARGIN_NM from a storm cell's edge (the crews themselves keep a
+# mile), counts a stack as under weather when a cell comes within WEATHER_HOLD_NM of its holding area
+# (approach.sim.storms.hold_area) in the next WEATHER_STACK_S, and looks at a final only as far in as
+# WEATHER_FINAL_NM (drawn cells stay clear of it nearer in)
+WEATHER_MARGIN_NM, WEATHER_HOLD_NM, WEATHER_STACK_S, WEATHER_FINAL_NM = 1.5, 2.0, 600.0, 14.0
 # closures: no landing is planned from CLOSED_BEFORE_S before the runway closes until CLOSED_AFTER_S after it opens
 # again (an aircraft within 2 NM of a closed runway goes around: World.runway_closed)
 CLOSED_BEFORE_S, CLOSED_AFTER_S = 30.0, 60.0
@@ -236,7 +242,7 @@ class RulesController(Controller):
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
                  release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
                  descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading",
-                 priority: bool = False, closures: bool = False):
+                 priority: bool = False, closures: bool = False, weather: bool = False):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -595,6 +601,14 @@ class RulesController(Controller):
         # brought round. Off, the planner knows nothing of a closure, and aircraft fly to the closed runway and
         # go around (every result before 6 December 2026).
         self.closures = closures
+        # ``weather``: the planner plans round storm cells (``storms``: the session's cells, approach.sim.storms;
+        # the session sets it). An aircraft is sent to the other stack when a cell is coming to its own and the
+        # other is clear (_dry_stack), holding or not; an aircraft is released, or brought straight in, only by
+        # a join whose whole way in is clear of weather as it will be flown, and one on its downwind is given
+        # the nearest such join to the one its place asks for (_dry_join). Where no way is clear it waits.
+        # Off, the planner knows nothing of the weather (every result before 6 December 2026).
+        self.weather = weather
+        self.storms: list[dict] = []
         self.closed: list[dict] = []
         self.sequence = sequence
         self.height_by = height_by
@@ -912,6 +926,12 @@ class RulesController(Controller):
             probe.d_join = self._straight_fit(t, v, probe, probe.d_join, hi, need)
         if t + self._eta(v, probe) + self._straight_absorb(v, probe) < need:
             return None  # its slot is later than speed alone could make it: on to its stack
+        if self.weather and self.storms and self._way_wet(t, v, probe, probe.d_join):
+            dry = next((d for d in sorted(ok, key=lambda d: abs(d - probe.d_join))
+                        if d >= probe.d_join and not self._way_wet(t, v, probe, d)), None)
+            if dry is None:
+                return None  # no way straight in is clear of weather: on to its stack
+            probe.d_join = dry  # (a longer final than its height asked for: it has the more room to come down)
         probe.level = self._join_level(probe)
         return probe
 
@@ -1361,6 +1381,10 @@ class RulesController(Controller):
                         can_go = False  # it can't get down in time on any path inside the RMA: lower in the stack first
                 if can_go and self._lower_leaves_first(p, views):
                     can_go = False  # the lowest aircraft in a stack leaves first
+                if can_go and self.weather and self.storms and self._dry_join(
+                        t, v, probe, D_JOIN_FIXED_NM if self.fixed_paths else D_JOIN_MIN_NM,
+                        D_JOIN_FIXED_NM if self.fixed_paths else D_JOIN_MIN_NM, max(longest, D_JOIN_MIN_NM)) is None:
+                    can_go = False  # every way in passes through weather: it waits
                 if can_go:
                     ahead = sum(1 for q in self.plans.values() if q.stage == "downwind" and q.cs in views)
                     level = min(6000, 4000 + 1000 * ahead)
@@ -1406,6 +1430,11 @@ class RulesController(Controller):
                     p.d_join = p.ai_turn_d or self._stretched_join(t, v, p, prev_t, prev_type)
                     if self.descent == "plan" and not p.ai_turn_d:
                         p.d_join = self._join_for_height(v, p, p.d_join, max(p.d_join, self.max_join(p.side)))
+                    if self.weather and self.storms and not p.ai_turn_d:
+                        dry = self._dry_join(t, v, p, p.d_join, min(p.d_join, self._shortest_join_now(v, p)),
+                                             max(p.d_join, self.max_join(p.side)))
+                        if dry is not None:
+                            p.d_join = dry  # (none clear: as planned; its crew goes round what it meets)
                 elif p.stage == "downwind" and p.straight and self.straight_reach == "wide" and self.descent == "plan":
                     self._straight_height(t, v, p, t if prev_t is None else prev_t + self._gap_s(prev_type, p, v))
                 p.landing_t = t + self._eta(v, p)
@@ -1538,6 +1567,78 @@ class RulesController(Controller):
         return ((max(TARGET_SPACING_NM, wake.spacing_nm(lead_type, p.actype)) + self._margin())
                 / self._final_gs(v) * 3600.0)
 
+    def _stack_wet(self, fix: str, t: float, until: float) -> bool:
+        """weather: whether a storm cell comes within WEATHER_HOLD_NM of a stack's holding area between t and until."""
+        when = t
+        while when <= until:
+            if storm_cells.over_hold(self.storms, self.airport, fix, when, WEATHER_HOLD_NM):
+                return True
+            when += 60.0
+        return False
+
+    def _dry_stack(self, t: float, v, fix: str) -> str:
+        """weather: the stack for an aircraft whose stack is ``fix``: the other one if a cell is coming to its own
+        (from now until WEATHER_STACK_S after it could be there) or lies on its straight way there, and the other
+        is clear for as long after it could be there, and the way to it too; its own otherwise."""
+        def wet(f: str) -> bool:
+            fx, fy = self.airport.xy(self.airport.holds[f].position)
+            miles, gs = distance_xy(v.x, v.y, fx, fy), max(v.gs_kt, 180.0)
+            if self._stack_wet(f, t, t + miles / gs * 3600.0 + WEATHER_STACK_S):
+                return True
+            k = 1.0  # and its straight way there, for one not yet in the hold
+            while k < miles - 3.0:
+                if storm_cells.inside(self.storms, v.x + (fx - v.x) * k / miles, v.y + (fy - v.y) * k / miles,
+                                      t + k / gs * 3600.0, WEATHER_MARGIN_NM):
+                    return True
+                k += 1.0
+            return False
+
+        if not wet(fix):
+            return fix
+        other = next(f for f in STACKS if f != fix)
+        return fix if wet(other) else other
+
+    def _way_wet(self, t: float, v, p: Plan, d_join: float) -> bool:
+        """weather: whether the way in by a join ``d_join`` out passes through weather: from where the aircraft is
+        to its downwind's end (by way of the place it is to be turned in from, if it has one), along the base leg
+        and the intercept, and down the final as far as WEATHER_FINAL_NM, flown at its ground speed with the
+        cells drifting meanwhile. An aircraft on base: from where it is along the base leg and the intercept."""
+        q = Plan(**{**vars(p), "d_join": d_join})
+        pts = self._points(q)
+        way = [(v.x, v.y)]
+        if q.stage in ("inbound", "downwind"):
+            real = self.plans.get(q.cs)
+            if q.via is not None and (real is None or real.stage == "inbound"):
+                way.append(q.via)
+            way.append(pts["D"])
+        way += [pts["B"], pts["J"]]
+        if d_join > WEATHER_FINAL_NM:
+            way.append(self.airport.centreline_point(self.rwy, WEATHER_FINAL_NM, 0.0))
+        gs, flown = max(v.gs_kt, 160.0), 0.0
+        for (x0, y0), (x1, y1) in zip(way, way[1:]):
+            leg = distance_xy(x0, y0, x1, y1)
+            k = 0.0
+            while k <= leg:
+                f = k / max(leg, 1e-6)
+                if storm_cells.inside(self.storms, x0 + (x1 - x0) * f, y0 + (y1 - y0) * f,
+                                      t + (flown + k) / gs * 3600.0, WEATHER_MARGIN_NM):
+                    return True
+                k += 1.0
+            flown += leg
+        return False
+
+    def _dry_join(self, t: float, v, p: Plan, d: float, lo: float, hi: float) -> float | None:
+        """weather: the join between lo and hi nearest to ``d`` whose way in is clear of weather (_way_wet), a
+        longer one before a shorter one as near; None if there is none."""
+        d = min(max(d, lo), hi)
+        k = 0.0
+        while d + k <= hi + 1e-9 or d - k >= lo - 1e-9:
+            for cand in ((d + k, d - k) if k else (d,)):
+                if lo - 1e-9 <= cand <= hi + 1e-9 and not self._way_wet(t, v, p, cand):
+                    return cand
+            k += 0.5
+        return None
+
     def _open_at(self, when: float) -> float:
         """closures: a landing time moved out of the closures of the runway told so far: a time from
         CLOSED_BEFORE_S before one begins until CLOSED_AFTER_S after it ends becomes that moment after it; any
@@ -1663,6 +1764,8 @@ class RulesController(Controller):
                 side = self._side(v)
                 p = Plan(v.cs, v.actype, key=0.0, side=side)
                 p.hold_fix = min(STACKS, key=lambda f: distance_xy(v.x, v.y, *self.airport.xy(self.airport.holds[f].position)))
+                if self.weather and self.storms:
+                    p.hold_fix = self._dry_stack(t, v, p.hold_fix)
                 p.key = t + self._eta(v, Plan(**{**vars(p), "stage": "downwind"}))
                 if v.cs in self.went_around:  # back to the front of the queue
                     self.went_around.discard(v.cs)
@@ -1679,6 +1782,8 @@ class RulesController(Controller):
                     self.last_plan_t = -1e9
                     self.notes.append(f"{p.cs} emergency: priority")
         if t - self.last_plan_t >= 30:
+            if self.weather and self.storms:
+                self._stacks_for_weather(t, views)
             self._replan(t, views)
             self.last_plan_t = t
 
@@ -2060,6 +2165,23 @@ class RulesController(Controller):
         self.last_plan_t = -1e9
         self.notes.append(f"{p.cs} cannot land before the runway closes: back to {p.hold_fix}")
         return True
+
+    def _stacks_for_weather(self, t: float, views: dict) -> None:
+        """weather: every aircraft not yet released whose stack a cell is coming to goes to the other stack, if
+        that one is clear (_dry_stack): one on its way, and one holding, which leaves its hold for it. One whose
+        crew has left its hold by itself for weather is sent back to a stack once one is clear."""
+        for p in self.plans.values():
+            if p.stage != "inbound" or p.cs not in views or p.below_stack:
+                continue
+            v = views[p.cs]
+            fix = self._dry_stack(t, v, p.hold_fix)
+            left = p.holding and getattr(v, "fix", p.hold_fix) != p.hold_fix  # its crew left the hold for weather
+            if fix != p.hold_fix:
+                self.notes.append(f"{p.cs} to {fix} for weather at {p.hold_fix}")
+                p.hold_fix, p.holding, p.direct_sent, p.early = fix, False, False, 0
+                self._stack_levels(views)
+            elif left and not self._stack_wet(fix, t, t + 300.0):
+                p.holding, p.direct_sent = False, False  # back to its stack, now clear
 
     def _resequence(self, t: float, p: Plan, why: str) -> None:
         p.stage, p.key, p.hdg_cmd, p.alt_cmd = "downwind", t + 300.0, None, None

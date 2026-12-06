@@ -452,12 +452,14 @@ class SpeedEnv(gym.Env if gym else object):
         # having been outside are counted (counts["storm_entries"])
         cells = options.get("storms") or []
         if isinstance(cells, int):
-            cells = storm_cells.draw(seed_pilots ^ 0x5707, cells, self.airport, scenario.runway)
+            cells = storm_cells.draw(seed_pilots ^ 0x5707, cells, self.airport, scenario.runway,
+                                     stacks=("WILLO", "TIMBA") if options.get("crews_avoid") else ())
         self.storms = [dict(c) for c in cells]
         self.session.world.storms = self.storms
         # crews_avoid: the simulated crews turn away from a cell by themselves (World.avoid_weather), as real ones
         # do; each time one turns off its way is counted (counts["weather_deviations"], at the session's end)
         self.session.world.avoid_weather = bool(options.get("crews_avoid"))
+        getattr(self.controller, "rules", self.controller).storms = self.storms  # (a planner with weather=True)
         if getattr(self.session, "safety", None) is not None:
             self.session.safety.storms = self.storms
         self.in_cells: set[str] = set()
