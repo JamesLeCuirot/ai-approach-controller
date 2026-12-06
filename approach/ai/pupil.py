@@ -1238,7 +1238,9 @@ WAY_AGAIN_ALONG_NM, WAY_AGAIN_BEYOND_NM = 13.0, 18.0  # (having run on, it may b
 # from this near (along the approach, and from the runway), on either side of the final approach line, to meet the
 # line from URGENT_JOIN_NM out.
 URGENT_WEIGHT = 2.0
-URGENT_NEARER_NM = 15.0  # in the pupil's picture of the queue it stands this many miles nearer the runway than it is (Flight._urgent)
+URGENT_NEARER_NM = 0.0  # in the pupil's picture of the queue it stands this many miles nearer the runway than it is (Flight._urgent).
+# Off: at 15, in the one session flown (6 December), the emergency landed a minute later than with no priority at all
+# (17.3 minutes against 16.3; 15.7 with the rest of the priority alone): a picture the pupil never learnt from.
 CELL_WEIGHT = 4.0  # in a copy's score, each aircraft that goes into a storm cell (a go-around counts 3, a loss of separation 5)
 CELL_TURNS = (-6, -4, 4, 6)  # the wider turns (in 5 degree steps) tried for an aircraft a copy shows going into one
 URGENT_HELD_S = 1800.0
