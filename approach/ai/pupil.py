@@ -2656,10 +2656,12 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      "approaches_broken_off": broken.total(),
                      **({"emergency": urgent["cs"], "emergency_nm_out": urgent["nm_out"],
                          "emergency_minutes": "" if urgent["minutes"] is None else urgent["minutes"],
-                         "emergency_least_min": urgent["least_min"], "emergency_overtaken": urgent["overtaken"]}
+                         "emergency_least_min": urgent["least_min"], "emergency_overtaken": urgent["overtaken"],
+                         "emergency_passed_by": urgent["passed_by"], "emergency_holding": int(urgent["holding"])}
                         if urgent else
                         dict.fromkeys(("emergency", "emergency_nm_out", "emergency_minutes", "emergency_least_min",
-                                       "emergency_overtaken"), "") if s.get("emergency") or emergency else {}),
+                                       "emergency_overtaken", "emergency_passed_by", "emergency_holding"), "")
+                        if s.get("emergency") or emergency else {}),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
@@ -3189,8 +3191,8 @@ def main() -> None:
                         "to fit in). May be given more than once")
     a.add_argument("--emergency", type=float, nargs=2, action="append", metavar=("AT_MIN", "PICK"),
                    help="an aircraft declares an emergency (squawks 7700) AT_MIN minutes into every session flown: "
-                        "the one PICK (0 to 1) of the way down the list, by callsign, of those at least 12 NM out and "
-                        "not yet on the final approach. May be given more than once")
+                        "the one PICK (0 to 1) of the way down the list of those at least 12 NM out and not yet on "
+                        "the final approach, least to fly first (1: the last of them). May be given more than once")
     a.add_argument("--priority", action="store_true",
                    help="with --trying: an aircraft in an emergency (--emergency) is given priority: off its stack at "
                         "once, told to expedite, a way straight in looked for with room made, and its minutes in the "

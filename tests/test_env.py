@@ -179,7 +179,7 @@ def test_an_emergency_is_declared_when_due_and_how_it_was_handled_is_kept():
     log = SimpleNamespace(add_event=lambda t, kind, cs, text: said.append((t, kind, cs)))
     env = object.__new__(SpeedEnv)
     env.session = SimpleNamespace(t=1190.0, world=world, log=log)
-    env.emergency_plan, env.emergencies = [{"at_s": 1200.0, "pick": 0.5}], {}
+    env.emergency_plan, env.emergencies = [{"at_s": 1200.0, "pick": 0.9}], {}
     ac = lambda cs, along, lateral, loc=False, phase="vectoring": SimpleNamespace(  # noqa: E731
         cs=cs, along=along, lateral=lateral, loc=loc, phase=phase, alt_ft=9000.0)
     views = {v.cs: v for v in (ac("AAA1", 6.0, 0.0, loc=True, phase="established"), ac("BBB2", 4.0, 9.0),
@@ -188,7 +188,7 @@ def test_an_emergency_is_declared_when_due_and_how_it_was_handled_is_kept():
     assert not env.emergencies and not said  # not due yet
     env.session.t = 1200.0
     env._emergencies([], views)
-    # of CCC3, DDD4 and EEE5 (AAA1 is on the final approach, BBB2 inside 12 NM), half way down the list: DDD4
+    # of CCC3, EEE5 and DDD4 (AAA1 is on the final approach, BBB2 inside 12 NM; least to fly first), the last: DDD4
     assert list(env.emergencies) == ["DDD4"] and said == [(1200.0, "emergency", "DDD4")] and not env.emergency_plan
     em = env.emergencies["DDD4"]
     assert em["holding"] and em["on_final"] == ["AAA1"] and em["nm_out"] == 31.0
@@ -202,3 +202,5 @@ def test_an_emergency_is_declared_when_due_and_how_it_was_handled_is_kept():
     env.session.t = 2200.0
     env._emergencies([{"kind": "landed", "cs": "CCC3"}], views)  # after it: not counted
     assert em["landed_s"] == 2100.0 and em["minutes"] == 15.0 and em["overtaken"] == 1
+    # BBB2 (4 NM out, 9 beside the line) had less to fly than DDD4 (in a hold 30 NM beside it): no aircraft passed it
+    assert em["nearer"] == ["AAA1", "BBB2", "CCC3", "EEE5"] and em["passed_by"] == 0

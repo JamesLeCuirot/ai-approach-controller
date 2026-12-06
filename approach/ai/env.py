@@ -389,8 +389,9 @@ class SpeedEnv(gym.Env if gym else object):
         self.rate = [{**r, "told_s": r.get("told_s", r["from_s"] - RATE_TOLD_S)} for r in options.get("rate") or []]
         wake.use_rate(self.rate_told(0.0))
         # emergency: aircraft that declare an emergency during the session, each {"at_s", "pick"}: at at_s (or as
-        # soon after as there is one to pick) the aircraft at ``pick`` (0 to 1) of the way down the list, by
-        # callsign, of those under control at least EMERGENCY_MIN_NM out and not yet on the final approach.
+        # soon after as there is one to pick) the aircraft at ``pick`` (0 to 1) of the way down the list of those
+        # under control at least EMERGENCY_MIN_NM out and not yet on the final approach, those with least still
+        # to fly first (0: the next to land of them; 1: the last, most often one holding).
         # self.emergencies keeps how each was handled (_emergencies)
         self.emergency_plan = sorted((dict(e) for e in options.get("emergency") or []), key=lambda e: e["at_s"])
         self.emergencies: dict[str, dict] = {}
@@ -554,13 +555,16 @@ class SpeedEnv(gym.Env if gym else object):
     def _emergencies(self, ticked: list[dict], views: dict) -> None:
         """Declare the emergencies that are due, and keep how each is handled: when it landed, how long that took
         beside the least it could have taken from where it was (straight to an EMERGENCY_FINAL_NM final), and how
-        many aircraft landed ahead of it that were not yet on the final approach when it declared (``overtaken``:
-        with priority given, none)."""
+        many aircraft landed ahead of it that were not yet on the final approach when it declared (``overtaken``)
+        and how many of those had further to fly than it had (``passed_by``: with priority given, none)."""
         s = self.session
+        # how far an aircraft still has to fly, roughly: down the final for one on the localiser; for any other,
+        # straight to an EMERGENCY_FINAL_NM final and down it
+        to_go = lambda w: w.along if w.loc else math.hypot(w.along - EMERGENCY_FINAL_NM, w.lateral) + EMERGENCY_FINAL_NM  # noqa: E731
         while self.emergency_plan and self.emergency_plan[0]["at_s"] <= s.t:
             able = sorted((v for v in views.values() if not v.loc and v.phase in ("vectoring", "holding")
                            and math.hypot(v.along, v.lateral) >= EMERGENCY_MIN_NM and v.cs not in self.emergencies),
-                          key=lambda v: v.cs)
+                          key=lambda v: (to_go(v), v.cs))  # (those with least to fly first)
             if not able:
                 break  # none to pick yet: as soon as there is one
             plan = self.emergency_plan.pop(0)
@@ -571,10 +575,13 @@ class SpeedEnv(gym.Env if gym else object):
             s.log.add_event(s.t, event["kind"], event["cs"], event["text"])
             to_final = math.hypot(v.along - EMERGENCY_FINAL_NM, v.lateral)
             least = to_final / EMERGENCY_KT * 60.0 + EMERGENCY_FINAL_NM / EMERGENCY_FINAL_KT * 60.0
+            # the aircraft with less to fly than it has: those may land ahead of it with priority given
+            nearer = sorted(w.cs for w in views.values() if w.cs != v.cs and to_go(w) < to_go(v))
             self.emergencies[v.cs] = {"cs": v.cs, "declared_s": float(s.t), "nm_out": round(math.hypot(v.along, v.lateral), 1),
                                       "alt_ft": round(v.alt_ft), "holding": v.phase == "holding",
                                       "least_min": round(least, 1), "landed_s": None, "minutes": None,
-                                      "overtaken": 0, "on_final": sorted(w.cs for w in views.values() if w.loc)}
+                                      "overtaken": 0, "on_final": sorted(w.cs for w in views.values() if w.loc),
+                                      "passed_by": 0, "nearer": nearer}
         for e in ticked:
             if e["kind"] != "landed":
                 continue
@@ -584,8 +591,9 @@ class SpeedEnv(gym.Env if gym else object):
                 if e["cs"] == cs:
                     em["landed_s"] = float(s.t)
                     em["minutes"] = round((s.t - em["declared_s"]) / 60.0, 1)
-                elif e["cs"] not in em["on_final"]:
-                    em["overtaken"] += 1
+                else:
+                    em["overtaken"] += e["cs"] not in em["on_final"]
+                    em["passed_by"] += e["cs"] not in em["nearer"]  # (it had further to fly, and landed first)
 
     def _gap_at_landing(self, cs: str, views: dict) -> float:
         """When an aircraft lands: how far the next one on final is from its target gap."""
