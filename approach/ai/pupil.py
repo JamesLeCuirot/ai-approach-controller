@@ -2790,7 +2790,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_urgent_weight: float = 0.0,
         closed: list[dict] | None = None, storms: int | list | None = None,
         crews_avoid: bool = False, change: dict | None = None,
-        stack_order: bool = False) -> tuple[list[dict], dict]:
+        stack_order: bool = False, takeover: tuple[float, float] | None = None) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2857,11 +2857,38 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
 
         ctl, tries = aboard()
         done, broken, first = False, BrokenOff(), None
+        # (takeover: the minute, drawn for the session whatever else is flown)
+        taken_at = random.Random(seed * 2971 + 7 * s["id"] + 3).uniform(*takeover) if takeover else None
         while not done:
             if tries is not None:
                 tries.look()
             _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
             broken.step(env.session)
+            if (takeover and model is not None and first is None and not done
+                    and change_due(env, {"at_s": 60.0 * taken_at})):
+                # takeover: the pupil has flown alone to a drawn minute. The teacher takes the traffic as it stands,
+                # every aircraft handed over again where it is (once nobody is on the localiser or going around, or
+                # four minutes on), and the session is carried on by the teacher alone: its part is what is kept to
+                # learn from, the way on from wherever the pupil had got to, which the teacher's own hours never
+                # show. A closure or a landing rate still to come goes on; an emergency declared before does not
+                # (the aircraft are handed over afresh).
+                landed = [e["t"] for e in env.session.log.events if e.get("kind") == "landed"]
+                first = {"info": env.results(), "ctl": ctl, "tries": tries, "runway": ctl.geo["runway"],
+                         "at_s": float(env.session.t), "carried": len(env.session.world.pilots),
+                         "last_landing_s": max(landed, default=None), "takeover": True}
+                at = env.session.t
+                cells = [{**c, "x": c["x"] + c.get("vx", 0.0) * at / 3600.0, "y": c["y"] + c.get("vy", 0.0) * at / 3600.0}
+                         for c in getattr(env, "storms", None) or []]
+                on = lambda spells: [{**x, **{k: x[k] - at for k in ("from_s", "to_s", "told_s") if k in x}}  # noqa: E731
+                                     for x in spells or [] if x["to_s"] > at]
+                env.reset(options={**hour, "pilot_seed": s["pilot_seed"] + 1,
+                                   "scenario": after_change(env, ctl.geo["runway"]),
+                                   **({"closed": on(env.closed)} if on(getattr(env, "closed", None)) else {}),
+                                   **({"rate": on(env.rate)} if on(getattr(env, "rate", None)) else {}),
+                                   **({"storms": cells} if cells else {}),
+                                   **({"crews_avoid": True} if crews_avoid else {})})
+                getattr(env.controller, "rules", env.controller).adopting_until = ADOPT_S
+                ctl, tries = take_over(env, None, 1.0, rng, 0.0, 0.0, steady, caution, explore, turn_in, no_climbs), None
             if turn and first is None and not done and change_due(env, turn):
                 # The change of runway: the session is carried on on the other runway, with every aircraft where
                 # it is and a controller that starts afresh.
@@ -2884,9 +2911,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
             then = [e["t"] for e in env.session.log.events if e.get("kind") == "landed"]
             quiet = (None if first["last_landing_s"] is None or not then
                      else round((first["at_s"] - first["last_landing_s"] + min(then)) / 60.0, 1))
-            turned = {"runway": f"{first['runway']} then {ctl.geo['runway']}", "at_min": round(turn["at_s"] / 60.0, 1),
-                      "carried_on_min": round(first["at_s"] / 60.0, 1), "carried": first["carried"],
-                      "closed_go_arounds": first["info"]["counts"].get("closed_go_arounds", 0), "quiet_min": quiet}
+            if not first.get("takeover"):
+                turned = {"runway": f"{first['runway']} then {ctl.geo['runway']}",
+                          "at_min": round(turn["at_s"] / 60.0, 1),
+                          "carried_on_min": round(first["at_s"] / 60.0, 1), "carried": first["carried"],
+                          "closed_go_arounds": first["info"]["counts"].get("closed_go_arounds", 0), "quiet_min": quiet}
             info = joined(first["info"], info, first["carried"])
             a = first["ctl"]
             ctl.owner = {**a.owner, **ctl.owner}
@@ -2900,7 +2929,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                 k["sid"] = np.int64(n)
             if looks is not None and first["tries"] is not None:
                 looks += _looks_of(first["tries"].record, a, n, len(samples))
-            samples += a.samples
+            if not first.get("takeover"):  # (takeover: only the teacher's part is kept to learn from)
+                samples += a.samples
         row = episode_row(info)
         urgent = (info.get("emergencies") or [None])[0]
         rows.append({"session": s["id"], "runway": turned["runway"] if turned else ctl.geo["runway"],
@@ -2930,6 +2960,10 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if emergency or any(x.get("emergency") for x in sessions) else {}),
                      # stack_order: how many aircraft left a stack, and how many of them while one that was in the
                      # same stack before them was still in it (SpeedEnv.stack_order; an emergency's leaving is in turn)
+                     # takeover: the minute the teacher took the traffic over, and how many aircraft were in the air
+                     **({"taken_over_min": round(first["at_s"] / 60.0, 1) if first and first.get("takeover") else "",
+                         "in_the_air_at_the_takeover": first["carried"] if first and first.get("takeover") else ""}
+                        if takeover else {}),
                      **({"stack_exits": (info.get("stacks") or {}).get("exits", ""),
                          "stack_exits_out_of_turn": (info.get("stacks") or {}).get("out_of_turn", "")}
                         if stack_order else {}),
@@ -2956,7 +2990,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
             k["sid"] = np.int64(n)
         if looks is not None and tries is not None:
             looks += _looks_of(tries.record, ctl, n, len(samples))
-        samples += ctl.samples
+        if not takeover or (first is not None and first.get("takeover")):  # (takeover: the teacher's part only)
+            samples += ctl.samples
         log(rows[-1], f"{time.time() - t0:.0f} s")
         if tries is not None:
             log("changes made after trying:", tries.changes)
@@ -3475,6 +3510,10 @@ def main() -> None:
     a.add_argument("--first", type=int, default=0)
     a.add_argument("--noise", type=float, default=0.0, help="the chance of a disturbance, an aircraft a step")
     a.add_argument("--pupil", type=Path, default=None, help="with --noise: a pupil aboard, the disturbances its own")
+    a.add_argument("--takeover", type=float, nargs=2, default=None, metavar=("FROM_MIN", "TO_MIN"),
+                   help="with --pupil and no --noise: the pupil flies each session alone to a minute drawn between "
+                        "these; the teacher then takes the traffic as it stands, and its part is what is recorded: "
+                        "the way on from wherever the pupil had got to")
     a.add_argument("--busy", type=int, default=3, help="only hours with at least this many real arrivals")
     a.add_argument("--hard", type=int, nargs=2, default=None, metavar=("LOW", "HIGH"),
                    help="harder hours than any real one (learning and practice only): a second real hour on the same "
@@ -3680,16 +3719,20 @@ def main() -> None:
     if args.cmd == "teach":
         if args.seed == PRACTICE_SEED:
             raise SystemExit("the practice sessions are not learnt from: another seed")
-        if args.pupil is not None and not args.noise:
-            raise SystemExit("--pupil goes with --noise: without it the pupil aboard does nothing")
+        if args.pupil is not None and not args.noise and not args.takeover:
+            raise SystemExit("--pupil goes with --noise or --takeover: without them the pupil aboard does nothing")
+        if args.takeover and (args.pupil is None or args.noise):
+            raise SystemExit("--takeover goes with --pupil and no --noise")
         aboard = None if args.pupil is None else load_model(args.pupil)
         rows, samples = fly(aboard, with_surprises(
             sessions_of(args.seed, args.sessions, args.first, args.busy,
                         hard=tuple(args.hard) if args.hard else None, splits=args.splits),
             args.seed, args.emergencies, args.rates, args.closures, args.weather,
-            picks=tuple(args.emergency_picks)), 1.0,
+            picks=tuple(args.emergency_picks)), 0.0 if args.takeover else 1.0,
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
-                            world=_world(args), crews_avoid=args.weather > 0)
+                            world=_world(args), crews_avoid=args.weather > 0,
+                            takeover=tuple(args.takeover) if args.takeover else None,
+                            **({"steady": 2.0} if args.takeover else {}))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
     elif args.cmd == "best":
