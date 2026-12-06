@@ -28,6 +28,7 @@ the simulator it predicts where aircraft will be in 2 minutes about five times m
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 
 from approach.airports.model import Airport
@@ -64,12 +65,25 @@ class Track:
     wind_e_kt: float = 0.0  # wind at the aircraft (towards east, towards north)
     wind_n_kt: float = 0.0
     holding: bool = False  # flying a hold: stays near its fix
+    fix: str | None = None  # the fix it is holding at, has been told to hold at, or is going direct to
 
 
 class SafetyCheck:
     def __init__(self, airport: Airport, runway: str, lookahead: str = "old", descents: str = "by_height",
-                 speed_check: bool = False):
-        """``speed_check`` (off; with the model's look-ahead): speed instructions are tested for separation too.
+                 speed_check: bool = False, level_margin_ft: float | None = None):
+        """``level_margin_ft`` (0: off; with the model's look-ahead; None: from the environment variable
+        APPROACH_LEVEL_MARGIN_FT): a level (or an expedite) is also blocked where it would leave the aircraft less
+        than the vertical minimum plus this margin from another that is still changing height, within the lateral
+        minimum of it (or within ten miles of it where either is holding: _closer), and closer than without it. The test below blocks at exactly
+        1,000 ft as the model predicts it, and lets an instruction through that makes a loss already predicted no
+        sooner. Of seven losses of separation traced on hard hours (5 December 2026), four were an aircraft told
+        down with another about 1,000 ft below it that was coming down too (two in a stack stepped down together,
+        two on converging headings sent down together): the upper crew came down a little faster than the lower
+        one, and the pair were 872 to 896 ft apart for a few seconds. With the margin the upper aircraft waits for
+        the lower one to have a head start. Once the lower one is level the upper one may come down to 1,000 ft
+        above it as before: an aircraft cannot overshoot the level it has been given.
+
+        ``speed_check`` (off; with the model's look-ahead): speed instructions are tested for separation too.
         Where descent rates follow the airspeed (descents="by_speed"), an aircraft told to slow down comes down more
         slowly, and one coming down behind it at its own speed can close on it from above; while rates went by
         height alone a speed could not do that, and speeds were not tested. On the 120 test sessions in the standard
@@ -82,6 +96,9 @@ class SafetyCheck:
         self.blocks = 0
         self.lookahead = lookahead
         self.speed_check = speed_check and lookahead == "model"
+        if level_margin_ft is None:
+            level_margin_ft = float(os.environ.get("APPROACH_LEVEL_MARGIN_FT", "0") or 0)
+        self.level_margin_ft = float(level_margin_ft) if lookahead == "model" else 0.0
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
@@ -92,7 +109,7 @@ class SafetyCheck:
         return {
             v.cs: Track(v.cs, v.x, v.y, v.hdg, v.gs_kt, v.alt_ft, v.target_hdg if not v.loc else self.runway.course_true,
                         v.target_alt, v.gs, v.loc, v.tas_kt or v.gs_kt, v.wind_e_kt, v.wind_n_kt,
-                        getattr(v, "phase", "") == "holding")
+                        getattr(v, "phase", "") == "holding", getattr(v, "fix", None))
             for v in views
         }
 
@@ -134,6 +151,11 @@ class SafetyCheck:
         return {cs for cs, t in tracks.items()
                 if cs != involving and t.holding and math.hypot(t.x - me.x, t.y - me.y) < SAME_STACK_NM}
 
+    def _fix(self, name: str):
+        """Where a fix an aircraft is sent to or held at is."""
+        fixes = getattr(self.airport, "fixes", None) or {}
+        return fixes[name] if name in fixes else self.airport.holds[name].position
+
     @staticmethod
     def _first_conflict(pred, involving: str) -> tuple[int, str, float, float] | None:
         for k, snap in enumerate(pred):
@@ -155,7 +177,8 @@ class SafetyCheck:
             return False, "no such aircraft"
         ok, reason = self._rules(instr, me)
         if ok and (instr.kind in ("heading", "altitude") or (instr.kind == "expedite" and self.lookahead == "model")
-                   or (instr.kind == "speed" and self.speed_check)):
+                   or (instr.kind == "speed" and self.speed_check)
+                   or (instr.kind in ("direct", "hold") and self.level_margin_ft > 0)):  # (joining a stack's aircraft)
             ok, reason = self._separation(instr, views)
         if not ok:
             self.blocks += 1
@@ -254,24 +277,107 @@ class SafetyCheck:
         state = state_from_views(views)
         i = next(k for k, v in enumerate(views) if v.cs == instr.callsign)
         names = [v.cs for v in views]
-        stack = self._same_stack(self._tracks(views), instr.callsign)
+        tracks = self._tracks(views)
+        stack = self._same_stack(tracks, instr.callsign)
 
-        def first(pred) -> tuple[int, str, float, float] | None:
+        # level_margin_ft: the aircraft at or bound for the same fix as this one (see _closer)
+        on = self.level_margin_ft > 0
+
+        def mates_of(fix) -> set[str]:
+            return {cs for cs, t in tracks.items() if on and fix and cs != instr.callsign and t.fix == fix}
+
+        mates = mates_of(tracks[instr.callsign].fix if instr.callsign in tracks else None)
+
+        def conflicts(pred, mates: set[str] = mates) -> tuple[int, str, float, float] | None:
+            """The first loss of separation in a prediction."""
             me = pred[i]
             for k in range(pred.shape[1]):
                 for j, other in enumerate(names):
                     if j == i:
                         continue
-                    h = 0.0 if other in stack else math.hypot(pred[j, k, 0] - me[k, 0], pred[j, k, 1] - me[k, 1])
+                    h = math.hypot(pred[j, k, 0] - me[k, 0], pred[j, k, 1] - me[k, 1])
+                    if other in stack or (other in mates and h < SAME_STACK_NM):
+                        h = 0.0
                     v = abs(pred[j, k, 2] - me[k, 2])
                     if h < H_SEP_NM and v < V_SEP_FT:
                         return k, other, h, v
             return None
 
-        base = first(self._model.predict(state, self._pilot)[0])
-        value = 0.0 if instr.kind == "expedite" else float(instr.value)
-        new = first(self._model.predict(state, self._pilot, (i, instr.kind, value))[0])
-        if new is None or (base is not None and base[0] <= new[0]):
+        def worse(new, base) -> bool:
+            """Whether an instruction is to be blocked for the first loss of separation ahead with it (``new``)
+            beside the first without it (``base``): it brings one where there was none, or brings it sooner."""
+            return new is not None and (base is None or new[0] < base[0])
+
+        without = self._model.predict(state, self._pilot)[0]
+        base = conflicts(without)
+        if instr.kind in ("direct", "hold"):
+            # Told to go to a fix or to hold at it, the aircraft joins the others at or bound for that fix: flown
+            # towards it, is it then nearer a loss of separation with one of them than it was on its own way?
+            fx, fy = self.airport.xy(self._fix(str(instr.value)))
+            me = tracks[instr.callsign]
+            bearing = math.degrees(math.atan2(fx - me.x, fy - me.y)) % 360.0
+            towards = self._model.predict(state, self._pilot, (i, "heading", bearing))[0]
+            new = conflicts(towards, mates_of(str(instr.value)))
+            if worse(new, base):
+                k, other, h, v = new
+                return False, (f"would bring it by {instr.value} within {v:,.0f} ft of {other}, bound for it too, "
+                               f"in about {(k + 1) * STEP_S} s")
             return True, ""
-        k, other, h, v = new
-        return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
+        value = 0.0 if instr.kind == "expedite" else float(instr.value)
+        with_it = self._model.predict(state, self._pilot, (i, instr.kind, value))[0]
+        new = conflicts(with_it)
+        if worse(new, base):
+            k, other, h, v = new
+            return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
+        if self.level_margin_ft > 0 and instr.kind in ("altitude", "expedite"):
+            closer = self._closer(without, with_it, i, names, stack, {cs for cs, t in tracks.items() if t.holding},
+                                  mates)
+            if closer is not None:
+                k, other, h, v = closer
+                return False, (f"would leave it {v:,.0f} ft from {other}, {h:.1f} NM away, in about {(k + 1) * STEP_S} s, "
+                               f"closer than it would be")
+        return True, ""
+
+    def _closer(self, without, with_it, i: int, names: list[str], near: set[str], holders: set[str] = frozenset(),
+                mates: set[str] = frozenset()) -> tuple[int, str, float, float] | None:
+        """level_margin_ft: the first time in the look-ahead at which the instruction leaves the aircraft less than
+        the vertical minimum plus the margin from another that is still changing height, within the lateral minimum
+        of it, closer than without the instruction. Whether the aircraft itself is still changing height then makes
+        no difference: one that has levelled off at the level another is slow to leave is as close to it as one
+        still coming down. An aircraft that is level is left out: another may come to 1,000 ft from it, and does not
+        go through the level it has been given. Inside the vertical minimum itself the same holds of a level
+        aircraft too: an instruction that leaves this one closer to it than it would be is blocked, though a loss of
+        separation was coming without it and comes no sooner with it. (In a live hour flown again, an aircraft
+        already cleared down through the level of another by the same stack was given that level itself: the
+        loss ahead came no sooner, and turned from passing through into staying.)
+
+        By a stack the miles between two aircraft are not counted on: where either of the two is holding
+        (``holders``), they count as within the lateral minimum for as long as they are within SAME_STACK_NM of each
+        other in the look-ahead (as those of ``near``, the aircraft's own stack, do throughout). Tracks round a stack
+        do not hold. On hard hours (5 December 2026) an aircraft holding at 7,000 ft was given a heading and 6,000 ft,
+        and ten seconds later the one above it in the stack was given 7,000 ft: six miles apart round the racetrack
+        as they came down, 2.9 NM apart 80 seconds on, the lower one, coming down at 550 ft/min, 869 ft below. And
+        an arrival on its way to a stack, 13 NM from it, was given a level that an aircraft holding there was
+        still coming down through: by their tracks they were to pass just over three miles apart, and passed at
+        2.8 NM, 396 ft apart.
+
+        The same goes for two aircraft at or bound for one fix (``mates``: holding there, told to hold there, or
+        going direct to it), in this test and in the test of the minimum itself (_separation_model): within
+        SAME_STACK_NM of each other they are separated by height or not at all. In a live hour flown again
+        (1 December 2026, 06:28) one arrival going direct to TIMBA was level at FL80 and a second, told to hold there
+        and ten miles away, was given FL80 too. Neither was holding yet, so both were flown straight on in the
+        look-ahead; the second reached the fix and turned into the hold, and the two were 2.6 NM apart at one level."""
+        me, holding = with_it[i], names[i] in holders
+        for k in range(1, with_it.shape[1]):
+            for j, other in enumerate(names):
+                if j == i:
+                    continue
+                level = abs(with_it[j, k, 2] - with_it[j, k - 1, 2]) < 1.0
+                h = math.hypot(with_it[j, k, 0] - me[k, 0], with_it[j, k, 1] - me[k, 1])
+                if other in near or ((holding or other in holders or other in mates) and h < SAME_STACK_NM):
+                    h = 0.0
+                v = abs(with_it[j, k, 2] - me[k, 2])
+                if (h < H_SEP_NM and v < V_SEP_FT + (0.0 if level else self.level_margin_ft)
+                        and v < abs(without[j, k, 2] - without[i, k, 2]) - 50.0):
+                    return k, other, h, v
+        return None

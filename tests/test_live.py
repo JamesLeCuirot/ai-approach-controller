@@ -151,3 +151,49 @@ def test_shadow_env_takes_arrivals_live(airport):
         env.step(np.zeros(env.action_space.shape, dtype=np.int64))
     assert {v.cs for v in env.session.world.views()} == {"A", "B"}
     assert not env.session.done
+
+
+def test_the_safety_checks_margin_is_off_unless_asked_for_and_reaches_the_check_of_a_live_hour(monkeypatch):
+    from approach.live.shadow import ShadowEnv
+
+    monkeypatch.delenv("APPROACH_LEVEL_MARGIN_FT", raising=False)
+    env = ShadowEnv()
+    env.start("26L", None, "calm", "2026-11-18", 1800, 1, "test")
+    assert env.session.safety.level_margin_ft == 0  # as every hour was flown before the option
+    env = ShadowEnv(level_margin_ft=300)
+    env.start("26L", None, "calm", "2026-11-18", 1800, 1, "test")
+    assert env.session.safety.level_margin_ft == 300
+    monkeypatch.setenv("APPROACH_LEVEL_MARGIN_FT", "250")  # the option given says more than the environment
+    env = ShadowEnv(level_margin_ft=0)
+    env.start("26L", None, "calm", "2026-11-18", 1800, 1, "test")
+    assert env.session.safety.level_margin_ft == 0
+
+
+def test_an_hours_handovers_are_read_from_its_judged_file_or_rebuilt_from_the_session_it_flew(tmp_path, airport):
+    """An hour flown again starts each arrival where it was handed over. Where the hour kept no judged file, the
+    handovers are rebuilt from its session: each aircraft's first place in the simulator, its time, and its track
+    from the first two pictures of it; with no real vertical rate."""
+    import json
+
+    from approach.live.shadow import handovers
+
+    t0 = 1_000_000.0
+    frames = [{"t": 96, "ac": [{"cs": "AAA1", "type": "A319", "x": -27.0, "y": -25.0, "alt": 14900, "gs": 340, "hdg": 47.0}]},
+              {"t": 100, "ac": [{"cs": "AAA1", "type": "A319", "x": -26.8, "y": -24.8, "alt": 14900, "gs": 340, "hdg": 47.0},
+                                {"cs": "GHOST", "type": "B738", "x": 0.0, "y": 0.0, "alt": 3000, "gs": 150, "hdg": 78.0}]},
+              {"t": 264, "ac": [{"cs": "BBB2", "type": "A321", "x": 30.0, "y": -10.0, "alt": 13400, "gs": 300, "hdg": 280.0}]}]
+    events = [{"t": 94, "kind": "takeover", "cs": "AAA1", "actype": "A319"}, {"t": 96, "kind": "instruction", "cs": "AAA1"},
+              {"t": 260, "kind": "takeover", "cs": "BBB2", "actype": "A321"}]
+    (tmp_path / "shadow_session.json").write_text(json.dumps({"frames": frames, "events": events}))
+    got = handovers(tmp_path, airport, t0)
+    assert [r["sim_callsign"] for r in got] == ["AAA1", "BBB2"] and all(r["handed_over"] and r["rebuilt"] for r in got)
+    a, b = got
+    assert a["t"] == t0 + 96 and a["type"] == "A319" and a["alt"] == 14900 and a["gs"] == 340 and a["vrate"] is None
+    assert abs(a["track"] - 45.0) < 1e-6  # (0.2 NM east and 0.2 NM north between its first two pictures)
+    x, y = airport.grid.to_xy(a["lat"], a["lon"])
+    assert abs(x + 27.0) < 0.01 and abs(y + 25.0) < 0.01
+    assert b["t"] == t0 + 264 and b["track"] == 280.0  # (one picture only: its heading)
+    judged = [{"sim_callsign": "CCC3", "handed_over": True, "t": t0 + 50}, {"sim_callsign": "DDD4", "handed_over": False, "t": t0},
+              {"sim_callsign": "EEE5", "handed_over": True, "t": t0 + 20}]
+    (tmp_path / "judged.json").write_text(json.dumps(judged))
+    assert [r["sim_callsign"] for r in handovers(tmp_path, airport, t0)] == ["EEE5", "CCC3"]  # the judged file, as it is

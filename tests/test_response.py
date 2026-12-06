@@ -188,6 +188,133 @@ def test_safety_check_can_test_a_speed_where_slowing_down_slows_the_descent(airp
     assert not SafetyCheck(airport, "26L", descents="by_speed", speed_check=True).speed_check  # the model's look-ahead only
 
 
+def test_safety_check_can_keep_a_margin_between_two_aircraft_coming_down_together(airport, monkeypatch):
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    def pair(head_start_s, low_to=8000, high=10000):  # a mile and a half apart on one track, the lower one told down
+        world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+        for cs, x, alt in (("LOW", -20.0, 9000), ("HIGH", -21.5, high)):
+            ll = airport.grid.to_latlon(x, -12.0)
+            world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, alt, 250)
+        world.step(5)
+        world.instruct(Instruction("LOW", "altitude", low_to))
+        world.step(head_start_s)
+        return world.views()
+
+    down = Instruction("HIGH", "altitude", 9000)
+    monkeypatch.delenv("APPROACH_LEVEL_MARGIN_FT", raising=False)
+    usual = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed")
+    assert usual.level_margin_ft == 0 and usual.review(down, pair(5))[0]  # as it stands: 1,000 ft all the way down
+    check = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300)
+    ok, why = check.review(down, pair(5))
+    assert not ok and "LOW" in why and "closer than it would be" in why  # they would come down together 1,000 ft apart
+    assert check.review(down, pair(40))[0]  # the lower one has a head start of some 600 ft
+    views = pair(120)
+    assert abs(next(v for v in views if v.cs == "LOW").alt_ft - 8000) < 50
+    assert check.review(down, views)[0]  # the lower one is level, 2,000 ft below
+    level = pair(5, low_to=9000, high=11000)  # the lower one level: the upper one may come down to 1,000 ft above it
+    assert check.review(Instruction("HIGH", "altitude", 10000), level)[0]
+    assert not check.review(Instruction("HIGH", "altitude", 8000), views)[0]  # the usual test still stands
+    assert SafetyCheck(airport, "26L", descents="by_speed", level_margin_ft=300).level_margin_ft == 0  # the model's only
+    monkeypatch.setenv("APPROACH_LEVEL_MARGIN_FT", "250")
+    assert SafetyCheck(airport, "26L", lookahead="model").level_margin_ft == 250
+
+
+def test_the_margin_holds_for_an_aircraft_levelled_off_above_one_slow_to_leave_and_by_a_stack(airport):
+    """The upper aircraft comes down from 8,000 to 7,000 ft and is level there; the lower one, which had 7,000 ft, is
+    leaving it at 780 ft/min. They are six miles apart as both come down and inside three miles 80 seconds on, when
+    the lower one is 1,155 ft below: less than 1,000 ft plus the margin, with the lower one still changing height.
+    By the same stack they count as close all along, and where either is holding for as long as they are within
+    ten miles of each other; above a level aircraft there is nothing to keep back."""
+    from approach.controllers.safety import SafetyCheck
+
+    check = SafetyCheck(airport, "26L", lookahead="model", level_margin_ft=300)
+    steps = 24
+    up_with = np.array([[0.0, 0.0, max(7000.0, 8000.0 - 100.0 * (k + 1))] for k in range(steps)])
+    up_without = np.array([[0.0, 0.0, 8000.0] for _ in range(steps)])
+    low = np.array([[6.0 if k < 15 else 2.5, 0.0, 6950.0 - 65.0 * (k + 1)] for k in range(steps)])
+    with_it, without = np.stack([up_with, low]), np.stack([up_without, low])
+    k, other, h, v = check._closer(without, with_it, 0, ["UP", "LOW"], set())
+    assert (k, other, h) == (15, "LOW", 2.5) and abs(v - (7000.0 - (6950.0 - 65.0 * 16))) < 1e-6 and 1000 < v < 1300
+    k, other, h, v = check._closer(without, with_it, 0, ["UP", "LOW"], {"LOW"})
+    assert (k, h) == (1, 0.0) and v < 1300  # by the same stack: from the start
+    level = np.array([[2.5, 0.0, 6000.0] for _ in range(steps)])  # a level aircraft 1,000 ft below its new level
+    assert check._closer(np.stack([up_without, level]), np.stack([up_with, level]), 0, ["UP", "LOW"], {"LOW"}) is None
+    # where either is holding, the two count as close for as long as they are within ten miles of each other
+    k, other, h, v = check._closer(without, with_it, 0, ["UP", "LOW"], set(), {"UP"})
+    assert (k, h) == (1, 0.0)  # six miles round the racetrack from a holder
+    k, other, h, v = check._closer(without, with_it, 0, ["UP", "LOW"], set(), {"LOW"})
+    assert (k, h) == (1, 0.0)
+    far = np.array([[12.0 if k < 15 else 2.5, 0.0, 6950.0 - 65.0 * (k + 1)] for k in range(steps)])
+    k, other, h, v = check._closer(np.stack([up_without, far]), np.stack([up_with, far]), 0, ["UP", "LOW"], set(), {"UP"})
+    assert (k, h) == (15, 0.0)  # twelve miles away at first: counted from when it is within ten
+
+
+def test_with_the_margin_two_aircraft_bound_for_one_fix_are_separated_by_height_once_within_ten_miles(airport):
+    """Two arrivals going direct to TIMBA, forty miles from it and nine miles apart, one level at 8,000 ft and one
+    at 9,000 ft. By their tracks they stay miles apart for the next two minutes, so as it stands the upper one may
+    be given 8,000 ft. With the margin on they are bound for one stack and within ten miles of each other: it may
+    not. An aircraft bound for the other stack is judged by its track as before."""
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    tx, ty = airport.xy(airport.holds["TIMBA"].position)
+
+    def pair(other_fix="TIMBA"):
+        world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+        for cs, dy, alt in (("LEVEL", -4.5, 8000), ("ABOVE", 4.5, 9000)):
+            ll = airport.grid.to_latlon(tx - 40.0, ty + dy)
+            world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, alt, 220)
+        world.step(5)
+        world.instruct(Instruction("LEVEL", "direct", other_fix))
+        world.instruct(Instruction("ABOVE", "direct", "TIMBA"))
+        world.step(10)
+        return world.views()
+
+    views = pair()
+    assert {v.cs: v.fix for v in views} == {"LEVEL": "TIMBA", "ABOVE": "TIMBA"}
+    down = Instruction("ABOVE", "altitude", 8000)
+    assert SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=0).review(down, views)[0]
+    check = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=300)
+    ok, why = check.review(down, views)
+    assert not ok and "LEVEL" in why
+    assert check.review(down, pair("WILLO"))[0]  # bound for different stacks: by their tracks
+    # Already cleared down through the other's level (a loss of separation ahead, by the stack's rule, for as long as
+    # it is passing through): given that level itself the loss would come no sooner, and would last. Blocked.
+    world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+    for cs, dy, alt in (("LEVEL", -4.5, 8000), ("ABOVE", 4.5, 9000)):
+        ll = airport.grid.to_latlon(tx - 40.0, ty + dy)
+        world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, alt, 220)
+    world.step(5)
+    for cs in ("LEVEL", "ABOVE"):
+        world.instruct(Instruction(cs, "direct", "TIMBA"))
+    world.instruct(Instruction("ABOVE", "altitude", 7000))
+    world.step(10)
+    ok, why = check.review(down, world.views())
+    assert not ok and "LEVEL" in why
+    assert check.review(Instruction("ABOVE", "altitude", 6000), world.views())[0]  # further down: no worse than it was
+
+    # An aircraft on a heading, level with one going direct to TIMBA nine miles abeam, is told to go direct to TIMBA
+    # too: it would join that aircraft's stack at its level. Blocked with the margin on; 1,000 ft above, it may.
+    def abeam(alt):
+        world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+        for cs, dy, a in (("LEVEL", -4.5, 8000), ("ARR", 4.5, alt)):
+            ll = airport.grid.to_latlon(tx - 40.0, ty + dy)
+            world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, a, 220)
+        world.step(5)
+        world.instruct(Instruction("LEVEL", "direct", "TIMBA"))
+        world.step(10)
+        return world.views()
+
+    join = Instruction("ARR", "direct", "TIMBA")
+    ok, why = check.review(join, abeam(8000))
+    assert not ok and "LEVEL" in why and "TIMBA" in why
+    assert check.review(Instruction("ARR", "hold", "TIMBA"), abeam(8000))[0] is False
+    assert check.review(join, abeam(9000))[0]
+    assert SafetyCheck(airport, "26L", lookahead="model", descents="by_speed", level_margin_ft=0).review(join, abeam(8000))[0]
+
+
 def test_stage2_world_as_planned_adds_no_instructions_and_choices_take_effect():
     import torch as th
 

@@ -308,7 +308,8 @@ class SpeedEnv(gym.Env if gym else object):
                  hours: list[tuple[str, int]] | None = None, reward: dict | None = None, frames: bool = True,
                  cached_winds_only: bool = False, planner: dict | None = None, base_turns: bool = False,
                  pilots: str = "bluesky", lookahead: str = "old", go_arounds: str = "published",
-                 descents: str = "by_height", slowing: str = "drawn", speed_check: bool = False):
+                 descents: str = "by_height", slowing: str = "drawn", speed_check: bool = False,
+                 level_margin_ft: float | None = None):
         """``planner`` overrides the rules controller's settings (fixed_paths, speeds, wind_aware): stage 1a's world
         is fixed paths with the speeds left to the AI; other settings fly other rules controllers on the same
         sessions, for comparison. ``base_turns`` is stage 1b: the AI also turns aircraft onto base, in
@@ -318,7 +319,9 @@ class SpeedEnv(gym.Env if gym else object):
         ``lookahead`` the safety check's: "old" or "model" (approach.response); ``go_arounds`` how the World's
         go-arounds are flown (approach.sim.world.GO_AROUNDS), and ``descents`` how its measured pilots' descent rates
         are set (approach.sim.world.DESCENTS), and ``slowing`` how they slow down on the glide path (SLOWING);
-        ``speed_check``: the safety check tests speed instructions for separation too (SafetyCheck)."""
+        ``speed_check``: the safety check tests speed instructions for separation too (SafetyCheck);
+        ``level_margin_ft``: its margin between aircraft changing height, with its stack rules (SafetyCheck: None
+        leaves it to the environment variable APPROACH_LEVEL_MARGIN_FT, off if that is not set)."""
         if gym is None:
             raise ImportError("pip install gymnasium")
         self.airport = egkk.load()
@@ -335,6 +338,7 @@ class SpeedEnv(gym.Env if gym else object):
         self.descents = descents
         self.slowing = slowing
         self.speed_check = speed_check
+        self.level_margin_ft = level_margin_ft
         self.planner = {**({**PLANNER_1B} if base_turns else {"fixed_paths": True, "speeds": "none"}), **(planner or {})}
         if descents != "by_height":
             self.planner.setdefault("descents", descents)  # the planner plans for the pilots of its world
@@ -410,7 +414,8 @@ class SpeedEnv(gym.Env if gym else object):
             self.session = LiveSession(self.airport, scenario, in_session, log, seed=seed_pilots, wind=wind,
                                        frames=self.frames, pilots=self.pilots, lookahead=self.lookahead,
                                        go_arounds=self.go_arounds, descents=self.descents,
-                                       slowing=self.slowing, speed_check=self.speed_check)
+                                       slowing=self.slowing, speed_check=self.speed_check,
+                                       level_margin_ft=self.level_margin_ft)
         self.in_conflict: set[tuple[str, str]] = set()
         self.wake_flagged: set[tuple[str, str]] = set()
         self.gaps: list[tuple[float, float]] = []  # (gap, target) at each landing with a follower on final
