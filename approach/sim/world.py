@@ -75,10 +75,10 @@ DEP_ARRIVAL_CLEAR_S = 20.0
 # (A departure lines up and rolls only when it can be airborne by these rules, so no arrival meets it on the runway:
 # the landing before is long clear, and the next arrival is still at least DEP_ARRIVAL_CLEAR_S out when it lifts.)
 OTHER_GAP_S = 60.0  # others: a replayed aircraft is shown only between two of its points no further apart than this
-# departure_control (stage 3, off): a best guess at the departure controller, who climbs a departure past its SID's
-# first altitude only when that is clear of the arrivals. A departure flies its real track, but stops at SID_ALT_FT
-# until no arrival is within DEP_CLEAR_NM of where its climb takes it in the next DEP_CLEAR_LOOK_S and within 1,000 ft
-# of the heights it climbs through then; it then climbs at DEP_CLIMB_FPM until it is back on its real climb.
+# departure_control (stage 3, off): a best guess at the departure controller, who keeps a departure's climb clear of
+# the arrivals. A departure flies its real track and climb, but is stopped where it is (below SID_ALT_FT, the SIDs'
+# first altitude, at no higher than that) while an arrival is within DEP_CLEAR_NM of where it will be in the next
+# DEP_CLEAR_LOOK_S and in the way of its climb; once clear it climbs at DEP_CLIMB_FPM back onto its real climb.
 SID_ALT_FT, DEP_CLEAR_NM, DEP_CLEAR_LOOK_S, DEP_CLIMB_FPM = 4000.0, 5.0, 60.0, 2000.0
 # Crews that go round weather by themselves (World.avoid_weather): a crew looks AVOID_AHEAD_S of flying or
 # AVOID_AHEAD_NM along its way, whichever is further, for a storm cell (or AVOID_MARGIN_NM from one), and turns
@@ -969,37 +969,56 @@ class World:
         return True
 
     def _departure_alt(self, d: dict, dt: float, real: float) -> float:
-        """departure_control: a departure's height dt after its take-off, its real one being ``real``: no higher than
-        SID_ALT_FT until it is climbed, then no higher than DEP_CLIMB_FPM takes it from where it was then."""
-        if not getattr(self, "departure_control", False):
+        """departure_control: a departure's height dt after its take-off, its real one being ``real``: where the
+        departure controller has it (``alt``, at ``alt_t``), and from there on its real climb, or no faster than
+        DEP_CLIMB_FPM back to it, unless it has been stopped (``stopped``)."""
+        if not getattr(self, "departure_control", False) or d.get("alt") is None:
             return real
-        if d.get("climbed_s") is None:
-            return min(real, SID_ALT_FT)
-        return min(real, d["climbed_alt"] + DEP_CLIMB_FPM * max(dt - d["climbed_s"], 0.0) / 60.0)
+        ahead = dt - d["alt_t"]
+        if ahead <= 0.0 or d.get("stopped"):
+            return min(real, d["alt"])
+        return min(real, d["alt"] + DEP_CLIMB_FPM * ahead / 60.0)
 
     def _departure_control_tick(self, views: dict) -> None:
-        """departure_control: each departure held at SID_ALT_FT is climbed once its climb is clear of the arrivals
-        (see SID_ALT_FT). How long each was held past the moment it really climbed through SID_ALT_FT is kept
-        (held_s)."""
+        """departure_control: the departure controller at every step. A departure climbs on its real climb (or back
+        to it at DEP_CLIMB_FPM) unless an arrival is within DEP_CLEAR_NM of where it will be in the next
+        DEP_CLEAR_LOOK_S, at or above 500 ft below it and below 1,000 ft above the height that climb takes it to;
+        then it is stopped where it is (or, below SID_ALT_FT, at no higher than that). The minutes each spends
+        below its real height are kept (held_s)."""
         for d in self.departures:
-            if d["gone_s"] is None or d.get("climbed_s") is not None or not d["track"]:
+            if d["gone_s"] is None or not d["track"]:
                 continue
             dt, tr = self.t - d["gone_s"], d["track"]
-            if dt > tr[-1][0]:
+            if dt > tr[-1][0] or dt < tr[0][0]:
                 continue
+            real = next((p[3] + (q[3] - p[3]) * (dt - p[0]) / (q[0] - p[0]) for p, q in zip(tr, tr[1:])
+                         if p[0] <= dt <= q[0] and q[0] > p[0]), tr[-1][3])
+            if d.get("alt") is None:
+                d["alt"], d["alt_t"], d["held_s"] = real, dt, 0.0
+                continue
+            step, alt = dt - d["alt_t"], d["alt"]
+            new = min(real, alt + DEP_CLIMB_FPM * step / 60.0) if alt < real else real
             ahead = [p for p in tr if dt <= p[0] <= dt + DEP_CLEAR_LOOK_S]
-            if not ahead or max(p[3] for p in ahead) <= SID_ALT_FT:
-                continue  # not climbing past it yet
-            real_now = next((a[3] + (b[3] - a[3]) * (dt - a[0]) / (b[0] - a[0]) for a, b in zip(tr, tr[1:])
-                             if a[0] <= dt <= b[0] and b[0] > a[0]), ahead[0][3])
-            if real_now >= SID_ALT_FT and d.get("held_from") is None:
-                d["held_from"] = dt
-            hi = min(max(p[3] for p in ahead), SID_ALT_FT + DEP_CLIMB_FPM * DEP_CLEAR_LOOK_S / 60.0)
-            if not any(SID_ALT_FT - 1000.0 < v.alt_ft < hi + 1000.0
-                       and any(math.hypot(v.x - p[1], v.y - p[2]) < DEP_CLEAR_NM for p in ahead)
-                       for v in views.values()):
-                d["climbed_s"], d["climbed_alt"] = dt, min(real_now, SID_ALT_FT)
-                d["held_s"] = dt - d["held_from"] if d.get("held_from") is not None else 0.0
+            top = min(max([p[3] for p in ahead] + [real]), new + DEP_CLIMB_FPM * DEP_CLEAR_LOOK_S / 60.0)
+            stopped = top > new + 50.0 and any(
+                alt - 500.0 <= v.alt_ft < top + 1000.0
+                and any(math.hypot(v.x - p[1], v.y - p[2]) < DEP_CLEAR_NM for p in ahead + [(dt, *self._dep_xy(d, dt))])
+                for v in views.values())
+            if stopped:
+                new = min(new, max(alt, SID_ALT_FT))
+            if real > new + 50.0:
+                d["held_s"] += step
+            d["alt"], d["alt_t"], d["stopped"] = new, dt, stopped
+
+    @staticmethod
+    def _dep_xy(d: dict, dt: float) -> tuple[float, float]:
+        """Where a departure is along its real track dt after its take-off."""
+        tr = d["track"]
+        for p, q in zip(tr, tr[1:]):
+            if p[0] <= dt <= q[0]:
+                f = (dt - p[0]) / (q[0] - p[0]) if q[0] > p[0] else 0.0
+                return p[1] + (q[1] - p[1]) * f, p[2] + (q[2] - p[2]) * f
+        return tr[-1][1], tr[-1][2]
 
     def _departures_tick(self, views: dict) -> list[dict]:
         """Stage 3: the departure that has waited longest takes off when it may (_may_depart), one at a time."""

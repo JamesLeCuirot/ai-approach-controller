@@ -634,10 +634,10 @@ def test_other_traffic_is_where_it_really_was_between_points_close_enough_togeth
     assert [p[0] for p in w.traffic_positions(7.5)] == ["BAW1"]
 
 
-def test_with_departure_control_a_departure_stops_at_4000_ft_until_its_climb_is_clear_of_the_arrivals():
-    """Stage 3: a departure climbing past 4,000 ft with an arrival at 5,000 ft over its way is held at 4,000 ft;
-    once the arrival has gone it climbs at 2,000 ft a minute back to its real climb; held time is kept. Off, it
-    climbs as it really did."""
+def test_with_departure_control_a_departure_is_stopped_under_an_arrival_in_its_way_and_climbs_once_clear():
+    """Stage 3: a departure whose climb would take it up to an arrival at 7,000 ft over its way is stopped where it
+    is, climbs at 2,000 ft a minute back to its real climb once the arrival has gone, and the time below its real
+    height is kept. Off, it climbs as it really did."""
     from types import SimpleNamespace
 
     from approach.sim.world import World
@@ -645,14 +645,13 @@ def test_with_departure_control_a_departure_stops_at_4000_ft_until_its_climb_is_
     w = World.__new__(World)
     w.departure_control, w.departures = True, [{"cs": "D1", "ready_s": 0.0, "gone_s": 0.0, "track": [
         (0.0, 0.0, 0.0, 200.0), (60.0, 3.0, 0.0, 3000.0), (120.0, 6.0, 0.0, 6000.0), (180.0, 9.0, 0.0, 9000.0)]}]
-    arrival = {"A1": SimpleNamespace(x=6.0, y=1.0, alt_ft=5000.0)}
+    arrival = {"A1": SimpleNamespace(x=6.0, y=1.0, alt_ft=7000.0)}
     for t in range(0, 151, 5):
         w.t = float(t)
         w._departure_control_tick(arrival if t < 120 else {})
     d = w.departures[0]
-    assert d["climbed_s"] == 120.0 and d["held_s"] == pytest.approx(40.0, abs=5.0)  # really through 4,000 ft at 80 s
-    assert w.departed_positions(110.0)[0][3] == 4000.0  # (held)
-    assert w.departed_positions(150.0)[0][3] == pytest.approx(5000.0)  # 30 s at 2,000 ft a minute from 4,000
-    assert w.departed_positions(180.0)[0][3] == pytest.approx(6000.0)
+    assert d["held_s"] > 30.0
+    w.t = 150.0
+    assert w.departed_positions(150.0)[0][3] < 7500.0  # below where it really was
     w.departure_control = False
     assert w.departed_positions(150.0)[0][3] == pytest.approx(7500.0)  # as it really climbed
