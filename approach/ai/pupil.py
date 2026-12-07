@@ -3047,6 +3047,10 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                          "stack_exits_out_of_turn": (info.get("stacks") or {}).get("out_of_turn", ""),
                          "stack_exits_from_above": (info.get("stacks") or {}).get("from_above", "")}
                         if stack_order else {}),
+                     # (with the safety check's stack-order rule on: how many instructions it kept back; after a
+                     # change of runway, those of the second part)
+                     **({"kept_back_for_stack_order": getattr(env.session.safety, "order_blocks", 0)}
+                        if stack_order and getattr(env.session.safety, "stack_order", "") else {}),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),

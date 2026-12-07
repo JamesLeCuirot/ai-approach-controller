@@ -195,3 +195,54 @@ def test_with_stack_levels_one_level_goes_to_one_aircraft_in_a_stack():
     assert rule(Instruction("B", "heading", 90), by_cs["B"], by_cs)[0] is True
     by_cs["A"].fix = None  # A is taken off the stack: B may be stepped down to its level
     assert rule(Instruction("B", "altitude", 7000), by_cs["B"], by_cs)[0] is True
+
+
+def test_with_stack_order_a_stack_is_emptied_in_order(monkeypatch):
+    """stack_order (APPROACH_STACK_ORDER): "first": an aircraft is not taken out of its hold while one that began to
+    hold at that fix before it is still holding there; "bottom": not while another is holding there more than 300 ft
+    below it. An emergency is taken off whenever it is asked; other instructions, and aircraft of the other stack or
+    of none, are not looked at; off, nothing is."""
+    from types import SimpleNamespace
+
+    from approach.controllers.base import Instruction
+    from approach.controllers.safety import SafetyCheck
+
+    def view(cs, fix, alt, phase="holding", emergency=False):
+        return SimpleNamespace(cs=cs, fix=fix, alt_ft=alt, phase=phase, emergency=emergency)
+
+    def check(order):
+        c = SafetyCheck.__new__(SafetyCheck)
+        c.stack_order, c.held_since, c.order_blocks = order, {}, 0
+        return c
+
+    a, b, t = view("A", "WILLO", 9000.0), view("B", "WILLO", 7000.0), view("T", "TIMBA", 8000.0)
+    c = check("first")
+    c.see([a, t], 100.0)  # A is at WILLO first, though higher; B comes in below it later
+    c.see([a, b, t], 160.0)
+    by_cs = {v.cs: v for v in (a, b, t)}
+    assert c.held_since == {"A": ("WILLO", 100.0), "T": ("TIMBA", 100.0), "B": ("WILLO", 160.0)}
+    assert c._in_turn(Instruction("B", "heading", 90), b, by_cs)[0] is False  # A was there before it
+    assert c._in_turn(Instruction("B", "direct", "TIMBA"), b, by_cs)[0] is False
+    assert c._in_turn(Instruction("B", "hold", "TIMBA"), b, by_cs)[0] is False
+    assert c._in_turn(Instruction("B", "hold", "WILLO"), b, by_cs)[0] is True  # it stays
+    assert c._in_turn(Instruction("B", "altitude", 6000), b, by_cs)[0] is True
+    assert c._in_turn(Instruction("A", "heading", 90), a, by_cs)[0] is True  # the first in
+    assert c._in_turn(Instruction("T", "heading", 90), t, by_cs)[0] is True  # the other stack is its own
+    b.emergency = True
+    assert c._in_turn(Instruction("B", "heading", 90), b, by_cs)[0] is True  # an emergency goes when asked
+    b.emergency = False
+    a.phase = "vectoring"  # A has been taken off: B is first now, and A is forgotten
+    c.see([a, b, t], 200.0)
+    assert "A" not in c.held_since
+    assert c._in_turn(Instruction("B", "heading", 90), b, by_cs)[0] is True
+    a.phase = "holding"
+
+    c = check("bottom")
+    c.see([a, b, t], 100.0)
+    assert c._in_turn(Instruction("A", "heading", 90), a, by_cs)[0] is False  # B is 2,000 ft below it
+    assert c._in_turn(Instruction("B", "heading", 90), b, by_cs)[0] is True
+    b.alt_ft = 8800.0  # within 300 ft: neither is below the other
+    assert c._in_turn(Instruction("A", "heading", 90), a, by_cs)[0] is True
+    b.alt_ft = 7000.0
+    a.emergency = True
+    assert c._in_turn(Instruction("A", "heading", 90), a, by_cs)[0] is True

@@ -43,6 +43,7 @@ V_SEP_FT = 1000.0
 # With lookahead="model": two aircraft holding this close to each other are in the same stack. The hold takes each
 # anywhere around the racetrack, so only height keeps them apart, and the check counts them as one above the other.
 SAME_STACK_NM = 10.0  # WILLO and TIMBA are 17 NM apart; a hold reaches up to about 8 NM from its fix
+STACK_BELOW_FT = 300.0  # stack_order "bottom": another holding more than this below it is below it
 SEEN_FPM = 200.0  # stack_seen: an aircraft changing height at this rate or more is taken to go on at the rate seen
 TURN_RATE_DEG_S = 2.0
 CLIMB_FT_S = 25.0
@@ -131,6 +132,16 @@ class SafetyCheck:
         # one stack and held there 2 NM apart (the pair of networks, practice session 17, 7 December); the margin
         # with its stack rules stops that and 400 instructions more.
         self.stack_levels = os.environ.get("APPROACH_STACK_LEVELS", "") == "1"
+        # stack_order (off; the environment variable APPROACH_STACK_ORDER set to "first" or "bottom"): a stack is
+        # emptied in order (_in_turn). "first": no aircraft is taken off a stack while one that began to hold there
+        # before it is still holding there. "bottom": none while another is holding more than STACK_BELOW_FT below
+        # it there. An aircraft that has declared an emergency is taken off whenever it is asked. ``held_since`` is
+        # who is holding where and since when, kept by see() (the session calls it every second).
+        self.stack_order = os.environ.get("APPROACH_STACK_ORDER", "")
+        if self.stack_order not in ("", "first", "bottom"):
+            raise ValueError("APPROACH_STACK_ORDER must be 'first' or 'bottom'")
+        self.held_since: dict[str, tuple[str, float]] = {}
+        self.order_blocks = 0
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
@@ -210,6 +221,11 @@ class SafetyCheck:
         ok, reason = self._rules(instr, me)
         if ok and getattr(self, "stack_levels", False):
             ok, reason = self._one_level(instr, me, by_cs)
+        if ok and getattr(self, "stack_order", ""):
+            self.see(views, self.now)
+            ok, reason = self._in_turn(instr, me, by_cs)
+            if not ok:
+                self.order_blocks += 1
         if ok and (instr.kind in ("heading", "altitude") or (instr.kind == "expedite" and self.lookahead == "model")
                    or (instr.kind == "speed" and self.speed_check)
                    or (instr.kind in ("direct", "hold") and self.level_margin_ft > 0)):  # (joining a stack's aircraft)
@@ -217,6 +233,39 @@ class SafetyCheck:
         if not ok:
             self.blocks += 1
         return ok, reason
+
+    def see(self, views, now: float) -> None:
+        """stack_order: note who is holding at which fix, and since when (the session's second it was first seen
+        holding there; one no longer holding there is forgotten)."""
+        holding = {v.cs: v.fix for v in views if getattr(v, "phase", "") == "holding" and getattr(v, "fix", None)}
+        for cs in [c for c, (fix, _) in self.held_since.items() if holding.get(c) != fix]:
+            del self.held_since[cs]
+        for cs, fix in holding.items():
+            self.held_since.setdefault(cs, (fix, float(now)))
+
+    def _in_turn(self, instr: Instruction, me, by_cs: dict) -> tuple[bool, str]:
+        """stack_order: a stack is emptied in order. Looked at: an instruction that takes an aircraft out of its hold
+        (a heading, a direct, a hold at another fix). "first": refused while an aircraft that began to hold at that
+        fix before it is still holding there. "bottom": refused while another is holding there more than
+        STACK_BELOW_FT below it. Never refused for an aircraft that has declared an emergency."""
+        if instr.kind not in ("heading", "direct", "hold") or getattr(me, "phase", "") != "holding" \
+                or not getattr(me, "fix", None) or getattr(me, "emergency", False):
+            return True, ""
+        if instr.kind == "hold" and str(instr.value) == me.fix:
+            return True, ""
+        others = [v for v in by_cs.values()
+                  if v.cs != me.cs and getattr(v, "phase", "") == "holding" and getattr(v, "fix", None) == me.fix]
+        if self.stack_order == "bottom":
+            for v in others:
+                if v.alt_ft < me.alt_ft - STACK_BELOW_FT:
+                    return False, f"{v.cs} is below it at {me.fix}: a stack is emptied from the bottom"
+            return True, ""
+        mine = self.held_since.get(me.cs)
+        for v in others:
+            theirs = self.held_since.get(v.cs)
+            if mine and theirs and theirs[0] == me.fix and theirs[1] < mine[1]:
+                return False, f"{v.cs} was at {me.fix} before it: a stack is emptied in order"
+        return True, ""
 
     @staticmethod
     def _one_level(instr: Instruction, me, by_cs: dict) -> tuple[bool, str]:
