@@ -351,3 +351,33 @@ def test_with_stack_order_a_stack_is_emptied_in_order(monkeypatch):
     c.see([a, b, t, n], 300.0)
     assert c._in_turn(Instruction("B", "altitude", 7000), b, by_cs)[0] is True
     assert c._in_turn(Instruction("B", "heading", 90), b, by_cs)[0] is True
+
+
+@needs_sector_file
+def test_with_intercept_max_no_aircraft_is_turned_onto_the_final_more_steeply_than_45_degrees(airport, monkeypatch):
+    """Stage 2's gate: with APPROACH_INTERCEPT_MAX_DEG=45, an aircraft cleared for the approach and 2 NM from the
+    final approach line is given 30 or 45 degrees to close with it, not 60; it is cleared on a 30 degree heading but
+    not on a 70 degree one so near; a base leg further out may be cleared; a heading away from the line is not an
+    intercept. Off, as before."""
+    from approach.controllers.safety import SafetyCheck
+
+    course = airport.runways["26L"].course_true
+    x, y = airport.centreline_point("26L", 12.0, -2.0)  # 2 NM left of the line, 12 NM out
+
+    def me(off, lateral=-2.0, cleared="26L"):
+        v = view("A", x, y, 4000, hdg=(course + off) % 360, gs=180.0, along=12.0)
+        v.lateral, v.cleared = lateral, cleared
+        return v
+
+    monkeypatch.setenv("APPROACH_INTERCEPT_MAX_DEG", "45")
+    safety = SafetyCheck(airport, "26L")
+    assert safety.review(Instruction("A", "heading", round((course + 30) % 360)), [me(30)])[0]
+    assert safety.review(Instruction("A", "heading", round((course + 45) % 360)), [me(30)])[0]
+    ok, reason = safety.review(Instruction("A", "heading", round((course + 60) % 360)), [me(30)])
+    assert not ok and "60 degrees" in reason
+    assert safety.review(Instruction("A", "heading", round((course - 60) % 360)), [me(30)])[0]  # away from the line
+    assert safety.review(Instruction("A", "cleared_ils", "26L"), [me(30, cleared=None)])[0]
+    assert not safety.review(Instruction("A", "cleared_ils", "26L"), [me(70, cleared=None)])[0]
+    assert safety.review(Instruction("A", "cleared_ils", "26L"), [me(90, lateral=-6.0, cleared=None)])[0]
+    monkeypatch.delenv("APPROACH_INTERCEPT_MAX_DEG")
+    assert SafetyCheck(airport, "26L").review(Instruction("A", "heading", round((course + 60) % 360)), [me(30)])[0]

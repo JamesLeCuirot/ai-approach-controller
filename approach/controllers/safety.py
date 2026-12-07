@@ -52,6 +52,11 @@ CLIMB_FT_S = 25.0
 AREA_RADIUS_NM = 40.0
 RMA_TOLERANCE_NM = 0.5  # how far a predicted path may stray over the RMA's edge
 RMA_LOOKAHEAD_S = 60  # a heading must keep the aircraft inside for the next minute: the controller turns it again
+# intercept_max_deg (stage 2's gate, every intercept at 45 degrees or less; off unless APPROACH_INTERCEPT_MAX_DEG is
+# set): an aircraft cleared for the approach is not given a heading that closes with the final approach more steeply
+# than that and reaches it within LOOKAHEAD_S; nor is one cleared while it flies such a heading and would reach the
+# line within INTERCEPT_CLEAR_S (a clearance given further out, on a base leg, leaves time to turn it in)
+INTERCEPT_CLEAR_S = 60.0
 
 
 @dataclass
@@ -155,6 +160,7 @@ class SafetyCheck:
         # An aircraft that has declared an emergency is taken off, or given a level, whenever it is asked.
         # ``held_since`` is who is holding where and since when, kept by see() (the session calls it every second).
         self.stack_order = os.environ.get("APPROACH_STACK_ORDER", "")
+        self.intercept_max_deg = float(os.environ.get("APPROACH_INTERCEPT_MAX_DEG", "0") or 0) or None
         if self.stack_order not in ("", "first", "bottom", "built"):
             raise ValueError("APPROACH_STACK_ORDER must be 'first', 'bottom' or 'built'")
         self.held_since: dict[str, tuple[str, float]] = {}
@@ -388,7 +394,30 @@ class SafetyCheck:
             out.append((x, y))
         return out
 
+    def _intercept(self, instr: Instruction, me) -> tuple[bool, str]:
+        """intercept_max_deg: a heading for an aircraft cleared for the approach, or a clearance for one on its
+        heading, that would bring it onto the final approach more steeply than that, soon (see INTERCEPT_CLEAR_S)."""
+        if me.loc:
+            return True, ""
+        if instr.kind == "heading" and me.cleared is not None:
+            hdg, within = float(instr.value), LOOKAHEAD_S
+        elif instr.kind == "cleared_ils":
+            hdg, within = me.target_hdg, INTERCEPT_CLEAR_S
+        else:
+            return True, ""
+        angle = heading_difference(hdg, self.runway.course_true)  # + right of the course
+        if abs(angle) <= self.intercept_max_deg + 0.5 or not ((me.lateral < 0 < angle) or (me.lateral > 0 > angle)):
+            return True, ""  # within the angle, or not closing with the line
+        across = (me.tas_kt or me.gs_kt) * math.sin(math.radians(min(abs(angle), 90.0)))
+        if across <= 0 or abs(me.lateral) / across * 3600.0 > within:
+            return True, ""
+        return False, f"would intercept the final approach at {abs(angle):.0f} degrees"
+
     def _rules(self, instr: Instruction, me) -> tuple[bool, str]:
+        if getattr(self, "intercept_max_deg", None):
+            ok, reason = self._intercept(instr, me)
+            if not ok:
+                return ok, reason
         if instr.kind == "expedite" and (me.loc or me.target_alt >= me.alt_ft - 300):
             return False, "not cleared to descend"
         if instr.kind == "altitude":
