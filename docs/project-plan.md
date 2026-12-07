@@ -3076,6 +3076,26 @@ What each does:
 
 **What order would take.** The planner keeps its stacks in order because it runs them as a ladder: a level for each aircraft in the order they came, each stepped down as the one below leaves, the lowest out first. A stack is in order only if it is built that way, and the building is in the levels the network gives, which a rule that only refuses cannot set. A ladder that set them was tried on 5 December ([above](#how-the-losses-of-separation-at-the-stacks-come-about-and-a-ladder-5-december)): no loss of separation, and three to six minutes an arrival slower, because the network then flies a picture it has not learnt. So order in the stacks is one of two things: a ladder the network is taught with from the start (the planner's levels in its lessons, and a network that gives them), or a ladder laid over it at a cost in minutes. Which, or whether leaving from the bottom is order enough, is the user's decision; `bottom` is the part that costs nothing so far, and stays off until then.
 
+### The whole arrangement, first run: levels at the stacks, again (7 December)
+
+**The arrangement.** The pieces that came out ahead, flown together on the eight busy practice sessions under each surprise, trying before it speaks: the network kept, with the fifth taught network answering while a surprise is told (`--surprise-model`); a change of runway unseen by the networks (`--change-unseen`); the look for an emergency (`--weigh-emergency 1`); and in the safety check one level to one aircraft in a stack (`APPROACH_STACK_LEVELS=1`). `runs/pupil/whole_arrangement/whole.sh` flies it; the files are `whole_session_<n>_<arm>.csv`. Forty-eight flights were meant. It was stopped after ten.
+
+| Ten flights | Landed | Losses of separation | Go-arounds |
+| --- | --- | --- | --- |
+| An emergency, sessions 35, 17, 6, 7, 10 and 20 | 158 of 158 | 0 | 3 |
+| Landing rate of 6 NM, session 35 | 27 of 27 | 0 | 0 |
+| Landing rate of 6 NM, session 17 | 30 of 30 | 2 | 0 |
+| Runway closed, session 35 | 27 of 27 | 0 | 1 |
+| Runway closed, session 17 | 30 of 30 | 1 | 1 |
+
+Session 17 is the fullest of the eight, 30 arrivals in the hour. The pair of networks without the level rule had no loss of separation in it at a landing rate and one with the runway closed. Traced from the flights' steps, all three losses were about levels at a stack, and each got round the rule in a different way:
+
+- *Stepped down too soon* (landing rate, minute 15). An aircraft holding at 9,000 ft was given 8,000 ft as soon as the one below had been given 7,000 ft, and was level at 8,000 ft while that one was still 700 ft below it, 2.8 NM away. The rule counts a level as free once its aircraft has been given another.
+- *The same level, a minute and a half apart* (landing rate, minute 42). An aircraft was taken off the stack on a heading at 6,000 ft. Ninety seconds later the next was taken off on the same heading and given 6,000 ft too. The first had been flying away from the airport when it was released and made a wide turn back; the second turned inside it: 2.9 NM at one level. The rule had let the level go when the first left the stack. The safety check's own look ahead did not see it either: an aircraft told a heading is still shown as holding until its crew turns, and the check takes a holding aircraft to stay where it is.
+- *Refused its place to wait* (runway closed, minute 54). An arrival 20 NM out was sent direct to TIMBA at 9,000 ft, where an aircraft was holding at 9,000 ft. The rule refused the direct, 250 times over: the network went on asking for the same level. The arrival flew on towards the stack on its heading, at 9,000 ft, and met the holder as it was leaving 9,000 ft for 8,000 ft: 2.0 NM and 844 ft.
+
+**The rule tightened: a level is an aircraft's until it has left it behind** (`APPROACH_STACK_LEVELS=left` on `wip/stack-order`, off). As before, and: a level is refused while another aircraft of the stack is within 900 ft of it in height, whatever it has been given since; and an aircraft taken out of its hold still counts as of the stack until it is on the localiser, 10 NM from the fix or sent to another fix, so that its level is not given to the next one out. That is the first two kinds. The third is not a refusal's to cure: what the arrival needed was another level, and a rule that only refuses cannot give one.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
