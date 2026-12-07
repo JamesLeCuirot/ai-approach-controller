@@ -2229,7 +2229,9 @@ class Trying:
             flight.force(c[0], c[1], c[2], t + hold)
             self.stats["changes"] += 1
             self.stats["second_changes"] = self.stats.get("second_changes", 0) + k
-            self.changes.append({"t": round(t), "aircraft": c[0], "kind": HEADS[c[1]][0], "answer": c[2],
+            self.changes.append({"t": round(t), "aircraft": c[0],
+                                 "kind": HEADS[c[1]][0] if c[1] < len(HEADS) else {12: "turn"}.get(c[1], str(c[1])),
+                                 "answer": c[2],
                                  "gain": round(gain, 2), **({"held_s": round(hold)} if len(c) > 3 else {}),
                                  **({"second": True} if k else {})})
 
