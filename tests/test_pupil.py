@@ -1759,4 +1759,14 @@ def test_the_look_for_an_emergency_takes_it_off_its_stack_only_where_the_copies_
     tries.urgent_weight, tries.priority, tries.to_go = 1.0, False, False
     tries.env.session.world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", emergency=True, loc=False, phase="vectoring")])
     assert tries._urgent_look(600.0, {"AAA1"}, [1, 2]) is False and forced == []  # on a heading already
+    # urgent_way: for one on a heading a way straight in is looked for, once a minute, and not once it is on one
+    asked = []
+    tries._way_in = lambda t, here, seeds, base, urgent=None: asked.append((t, urgent)) or len(asked) == 2
+    tries.urgent_way, tries.urgent_last = True, {}
+    assert tries._urgent_look(700.0, {"AAA1"}, [1, 2]) is False and asked == [(700.0, "AAA1")]  # none found
+    assert tries._urgent_look(730.0, {"AAA1"}, [1, 2]) is False and len(asked) == 1  # not again within a minute
+    assert tries._urgent_look(760.0, {"AAA1"}, [1, 2]) is True and tries.stats["urgent_ways"] == 1  # made
+    tries.flight.on_way = {"AAA1": 2000.0}
+    assert tries._urgent_look(900.0, {"AAA1"}, [1, 2]) is False and len(asked) == 2  # on a way in already
+    assert forced == []
 

@@ -1851,7 +1851,8 @@ class Trying:
                  catch_ft: float = 0.0, way_slowed: bool = False, final_levels: bool = True,
                  level_holds: bool = True, second: bool = False, record: bool = False,
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
-                 way_in: bool = False, shorter: bool = False, priority: bool = False, urgent_weight: float = 0.0):
+                 way_in: bool = False, shorter: bool = False, priority: bool = False, urgent_weight: float = 0.0,
+                 urgent_way: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1871,6 +1872,9 @@ class Trying:
         # ahead (for a pupil taught the planner's priority: its lesson held to where trying shows it pays).
         self.priority, self.urgent_seen, self.urgent_last = priority, set(), {}
         self.urgent_weight = URGENT_WEIGHT if priority else urgent_weight
+        # urgent_way (with urgent_weight, off): the look for an emergency also looks for a way straight in for one
+        # that is on a heading already (_urgent_look), made only where the copies have it safe and sooner.
+        self.urgent_way = urgent_way
         if priority:
             flight.urgent_nearer_nm = URGENT_NEARER_NM  # (the pupil's own sequencing gives it the next place)
         self.sift, self.quicker, self.quick_last = sift, quicker, {}
@@ -2711,7 +2715,8 @@ class Trying:
         off; the copies are flown IDLE_HORIZON_S, each minute it still has to fly then counting urgent_weight, and
         it is taken off where they come out URGENT_LOOK_GAIN better than leaving things as they are: sooner on its
         way, and no loss of separation or go-around for it (a loss costs 5, a go-around 3). Once every
-        URGENT_EVERY_S for each. Whether one was taken off."""
+        URGENT_EVERY_S for each. With ``urgent_way``, one already on a heading is looked for a way straight in
+        (_way_in). Whether one was taken off its stack or brought straight in."""
         world, done = self.env.session.world, self.flight.done
         if not hasattr(self, "urgent_last"):
             self.urgent_last = {}
@@ -2719,7 +2724,21 @@ class Trying:
             if not getattr(v, "emergency", False) or v.cs not in here or v.loc:
                 continue
             if done.get(v.cs)[0] in (1, 6) or v.phase in ("established", "go_around"):
-                continue  # on a heading or cleared for the approach already
+                # on a heading or cleared for the approach already. urgent_way: for one on a heading and not yet on
+                # a way in, a way straight in is looked for as priority looks for one (slowed towards the line,
+                # with room made by others waiting), and made where the copies have it as safe and sooner.
+                if (getattr(self, "urgent_way", False) and done.get(v.cs)[0] == 1 and v.phase == "vectoring"
+                        and not (v.cs in getattr(self.flight, "on_way", {}) and t < self.flight.on_way[v.cs])
+                        and t - self.urgent_last.get(v.cs, -1e9) >= URGENT_EVERY_S):
+                    self.urgent_last[v.cs] = t
+                    slowed, self.way_slowed = getattr(self, "way_slowed", False), True
+                    try:
+                        if self._way_in(t, here, seeds, [{}], urgent=v.cs):
+                            self.stats["urgent_ways"] += 1
+                            return True
+                    finally:
+                        self.way_slowed = slowed
+                continue
             if t - self.urgent_last.get(v.cs, -1e9) < URGENT_EVERY_S:
                 continue
             self.urgent_last[v.cs] = t
@@ -2860,7 +2879,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
         emergency: list[dict] | None = None, trying_priority: bool = False,
-        trying_urgent_weight: float = 0.0,
+        trying_urgent_weight: float = 0.0, trying_urgent_way: bool = False,
         closed: list[dict] | None = None, storms: int | list | None = None,
         crews_avoid: bool = False, change: dict | None = None,
         stack_order: bool = False, takeover: tuple[float, float] | None = None,
@@ -2930,7 +2949,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                             quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
                             way_slowed=trying_way_slowed, final_levels=trying_final_levels,
-                            priority=trying_priority, urgent_weight=trying_urgent_weight)
+                            priority=trying_priority, urgent_weight=trying_urgent_weight,
+                            urgent_way=trying_urgent_way)
                      if trying and model is not None else None)
             return ctl, tries
 
@@ -3729,6 +3749,9 @@ def main() -> None:
                         "fly counts this much (an aircraft-minute of any other counts 0.1), with nothing forced; and "
                         "an emergency still holding or on its way to its stack is tried taken off it, and is where "
                         "the copies come out better for it (--priority weighs 2 and forces the rest)")
+    a.add_argument("--emergency-way-in", action="store_true",
+                   help="with --weigh-emergency: an emergency already on a heading is also looked for a way straight "
+                        "in, made where the copies have it as safe and sooner")
     a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions flown has a spell of a lower landing rate (with_surprises)")
     a.add_argument("--closures", type=float, default=0.0, metavar="SHARE",
@@ -3887,6 +3910,7 @@ def main() -> None:
                                    "told_s": a * 60.0 - args.rate_told * 60.0} for a, b, nm in args.rate or []],
                             emergency=[{"at_s": at * 60.0, "pick": pick} for at, pick in args.emergency or []],
                             trying_priority=args.priority, trying_urgent_weight=args.weigh_emergency,
+                            trying_urgent_way=args.emergency_way_in,
                             closed=[{"from_s": a * 60.0, "to_s": b * 60.0, "told_s": a * 60.0 - args.closed_told * 60.0}
                                     for a, b in args.closed or []],
                             storms=args.storms, crews_avoid=args.crews_avoid, stack_order=args.stack_order,
