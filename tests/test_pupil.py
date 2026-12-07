@@ -1736,6 +1736,16 @@ def test_a_pair_of_networks_answers_ordinary_pictures_with_one_and_surprises_wit
             assert pair.out_of_the_ordinary(y, m) and same(pair(y, m), b(y, m))
     pair.nearer = None
     assert a.nearer is None and b.nearer is None and pair.seq == a.seq
+    # --surprise-not-for-emergencies: an emergency is ordinary for the pair, a landing rate or a closure is not
+    pair = P.Pair(a, b, emergencies=False)
+    with torch.no_grad():
+        y = x.clone()
+        y[0, 1, P.DAY] = 1.0
+        assert not pair.out_of_the_ordinary(y, m) and same(pair(y, m), a(y, m))
+        for column in range(1, 5):
+            z = y.clone()
+            z[0, 1, P.DAY + column] = 0.5
+            assert pair.out_of_the_ordinary(z, m) and same(pair(z, m), b(z, m))
 
 
 def test_the_look_for_an_emergency_takes_it_off_its_stack_only_where_the_copies_come_out_better():

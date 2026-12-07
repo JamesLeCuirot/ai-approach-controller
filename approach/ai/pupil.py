@@ -656,11 +656,17 @@ class Pair(nn.Module):
     rate told, a closure told (the day's first five columns; the weather's are not looked at). So ordinary traffic is
     flown exactly as ``ordinary`` flies it alone, and what ``surprise`` was taught is used only while it applies:
     a network taught the surprises flew them better and ordinary busy hours a little worse than the network it was
-    taught from (7 December)."""
+    taught from (7 December).
 
-    def __init__(self, ordinary: nn.Module, surprise: nn.Module):
+    ``emergencies`` False: an emergency is not one of them (the first of the five columns is not looked at), so
+    ``ordinary`` answers through it. With an emergency in every session, ``ordinary`` with trying's look for one had
+    no loss of separation in eight busy hours, and the pair one, with ten minutes an arrival more in session 6 where
+    ``surprise`` told two aircraft of one stack to swap levels (7 December)."""
+
+    def __init__(self, ordinary: nn.Module, surprise: nn.Module, emergencies: bool = True):
         super().__init__()
         self.ordinary, self.surprise = ordinary, surprise
+        self.first = DAY if emergencies else DAY + 1  # the first of the day's columns looked at
         self.seq, self.judges = ordinary.seq, False
         self.eval()
 
@@ -673,7 +679,7 @@ class Pair(nn.Module):
         self.ordinary.nearer = self.surprise.nearer = value
 
     def out_of_the_ordinary(self, x: torch.Tensor, mask: torch.Tensor) -> bool:
-        return bool((x[..., DAY:DAY + 5].abs().sum(-1) * mask).sum() > 0)
+        return bool((x[..., getattr(self, "first", DAY):DAY + 5].abs().sum(-1) * mask).sum() > 0)
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
         return (self.surprise if self.out_of_the_ordinary(x, mask) else self.ordinary)(x, mask)
@@ -3786,6 +3792,9 @@ def main() -> None:
     a.add_argument("--surprise-model", type=Path, default=None,
                    help="a second network that answers while something is out of the ordinary (an emergency "
                         "declared, a landing rate or a closure told); --model answers the rest (Pair)")
+    a.add_argument("--surprise-not-for-emergencies", action="store_true",
+                   help="with --surprise-model: an emergency is not out of the ordinary for the pair, so --model "
+                        "answers through one (Pair emergencies=False)")
     a.add_argument("--change-unseen", action="store_true",
                    help="with --change: the old runway's end is not shown to the network as a closure (the world, "
                         "the copies flown when trying and the planner still have it)")
@@ -3905,7 +3914,8 @@ def main() -> None:
         model_file = network(args.model)
         looks = [] if args.trying and not args.test else None
         rows, samples = fly(load_model(model_file) if args.surprise_model is None
-                            else Pair(load_model(model_file), load_model(args.surprise_model)),
+                            else Pair(load_model(model_file), load_model(args.surprise_model),
+                                      emergencies=not args.surprise_not_for_emergencies),
                             with_surprises(
                                 sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
                                             hard=tuple(args.hard) if args.hard else None, splits=args.splits),
