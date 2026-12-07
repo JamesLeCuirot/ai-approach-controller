@@ -132,14 +132,17 @@ class SafetyCheck:
         # one stack and held there 2 NM apart (the pair of networks, practice session 17, 7 December); the margin
         # with its stack rules stops that and 400 instructions more.
         self.stack_levels = os.environ.get("APPROACH_STACK_LEVELS", "") == "1"
-        # stack_order (off; the environment variable APPROACH_STACK_ORDER set to "first" or "bottom"): a stack is
-        # emptied in order (_in_turn). "first": no aircraft is taken off a stack while one that began to hold there
-        # before it is still holding there. "bottom": none while another is holding more than STACK_BELOW_FT below
-        # it there. An aircraft that has declared an emergency is taken off whenever it is asked. ``held_since`` is
-        # who is holding where and since when, kept by see() (the session calls it every second).
+        # stack_order (off; the environment variable APPROACH_STACK_ORDER set to "first", "bottom" or "built"): a
+        # stack is emptied in order (_in_turn). "first": no aircraft is taken off a stack while one that began to
+        # hold there before it is still holding there. "bottom": none while another is holding more than
+        # STACK_BELOW_FT below it there. "built": as "bottom", and the stack is built in order too: no aircraft of
+        # a stack is given a level at or below that of one ahead of it there (one that began to hold there before
+        # it; for one still on its way, every aircraft holding there), so that the lowest is the first that came.
+        # An aircraft that has declared an emergency is taken off, or given a level, whenever it is asked.
+        # ``held_since`` is who is holding where and since when, kept by see() (the session calls it every second).
         self.stack_order = os.environ.get("APPROACH_STACK_ORDER", "")
-        if self.stack_order not in ("", "first", "bottom"):
-            raise ValueError("APPROACH_STACK_ORDER must be 'first' or 'bottom'")
+        if self.stack_order not in ("", "first", "bottom", "built"):
+            raise ValueError("APPROACH_STACK_ORDER must be 'first', 'bottom' or 'built'")
         self.held_since: dict[str, tuple[str, float]] = {}
         self.order_blocks = 0
         if lookahead == "model":
@@ -247,15 +250,27 @@ class SafetyCheck:
         """stack_order: a stack is emptied in order. Looked at: an instruction that takes an aircraft out of its hold
         (a heading, a direct, a hold at another fix). "first": refused while an aircraft that began to hold at that
         fix before it is still holding there. "bottom": refused while another is holding there more than
-        STACK_BELOW_FT below it. Never refused for an aircraft that has declared an emergency."""
-        if instr.kind not in ("heading", "direct", "hold") or getattr(me, "phase", "") != "holding" \
-                or not getattr(me, "fix", None) or getattr(me, "emergency", False):
+        STACK_BELOW_FT below it. "built": as "bottom"; and a level for an aircraft of a stack (holding at the fix
+        or on its way to it) is refused where it is at or below the level one ahead of it there has been given.
+        Never refused for an aircraft that has declared an emergency."""
+        if getattr(me, "emergency", False) or not getattr(me, "fix", None):
+            return True, ""
+        if instr.kind == "altitude" and self.stack_order == "built":
+            mine = self.held_since.get(me.cs) if getattr(me, "phase", "") == "holding" else None
+            for v in by_cs.values():
+                theirs = self.held_since.get(v.cs)
+                if v.cs == me.cs or theirs is None or theirs[0] != me.fix or getattr(v, "phase", "") != "holding":
+                    continue
+                if (mine is None or theirs[1] < mine[1]) and float(instr.value) < float(v.target_alt) + 500.0:
+                    return False, f"{v.cs} is ahead of it at {me.fix}: a stack is built in order"
+            return True, ""
+        if instr.kind not in ("heading", "direct", "hold") or getattr(me, "phase", "") != "holding":
             return True, ""
         if instr.kind == "hold" and str(instr.value) == me.fix:
             return True, ""
         others = [v for v in by_cs.values()
                   if v.cs != me.cs and getattr(v, "phase", "") == "holding" and getattr(v, "fix", None) == me.fix]
-        if self.stack_order == "bottom":
+        if self.stack_order in ("bottom", "built"):
             for v in others:
                 if v.alt_ft < me.alt_ft - STACK_BELOW_FT:
                     return False, f"{v.cs} is below it at {me.fix}: a stack is emptied from the bottom"

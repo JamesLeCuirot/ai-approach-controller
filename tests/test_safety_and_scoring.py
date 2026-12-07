@@ -246,3 +246,28 @@ def test_with_stack_order_a_stack_is_emptied_in_order(monkeypatch):
     b.alt_ft = 7000.0
     a.emergency = True
     assert c._in_turn(Instruction("A", "heading", 90), a, by_cs)[0] is True
+    a.emergency = False
+
+    # "built": lowest first, and no level at or below that of one ahead in the stack
+    a.alt_ft, a.target_alt, b.alt_ft, b.target_alt = 7000.0, 7000.0, 9000.0, 9000.0  # A first and lowest; B above
+    n = view("N", "WILLO", 12000.0, phase="vectoring")  # on its way to WILLO
+    n.target_alt, t.target_alt = 12000.0, 8000.0
+    by_cs["N"] = n
+    c = check("built")
+    c.see([a, t], 100.0)
+    c.see([a, b, t, n], 160.0)
+    assert c._in_turn(Instruction("B", "heading", 90), b, by_cs)[0] is False  # A is below it
+    assert c._in_turn(Instruction("B", "altitude", 7000), b, by_cs)[0] is False  # A's level, and A is ahead
+    assert c._in_turn(Instruction("B", "altitude", 6000), b, by_cs)[0] is False  # below the one ahead
+    assert c._in_turn(Instruction("B", "altitude", 8000), b, by_cs)[0] is True  # next above it
+    assert c._in_turn(Instruction("A", "altitude", 6000), a, by_cs)[0] is True  # nobody is ahead of the first
+    assert c._in_turn(Instruction("N", "altitude", 8000), n, by_cs)[0] is False  # every holder is ahead of a newcomer
+    assert c._in_turn(Instruction("N", "altitude", 10000), n, by_cs)[0] is True
+    assert c._in_turn(Instruction("T", "altitude", 6000), t, by_cs)[0] is True  # the other stack is its own
+    n.emergency = True
+    assert c._in_turn(Instruction("N", "altitude", 6000), n, by_cs)[0] is True
+    n.emergency = False
+    a.phase = "vectoring"  # A has left: B is the first now
+    c.see([a, b, t, n], 300.0)
+    assert c._in_turn(Instruction("B", "altitude", 7000), b, by_cs)[0] is True
+    assert c._in_turn(Instruction("B", "heading", 90), b, by_cs)[0] is True
