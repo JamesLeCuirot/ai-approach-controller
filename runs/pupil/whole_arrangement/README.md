@@ -16,7 +16,7 @@ Flown on 7 December 2026 from the branch `wip/stack-order`. Each file is one of 
 The network kept (`fly --model kept`, `runs/pupil/pupil_32_hard_hours.pt`), trying before it speaks, with:
 
 - the look for an emergency (`--weigh-emergency 1`);
-- the fifth taught network answering only while a landing rate or a closure is told (`--surprise-model`, with `--surprise-not-for-emergencies --surprise-not-for-changes`; checked: `arr_session_10_closed.csv` is the pair's flight of that hour to the figure). That network is not in the repository: `../teaching_round_3/fit5.sh` fits it;
+- the fifth taught network answering only while a landing rate or a closure is told (`--surprise-model`, with `--surprise-not-for-emergencies --surprise-not-for-changes`; checked: `arr_session_10_closed.csv` is the pair's flight of that hour to the figure). That network is `../pupil_54_surprises_no_weather.pt` (fitted by `../teaching_round_3/fit5.sh`; a candidate, not the network kept);
 - no level rule or stack-order rule in the safety check.
 
 Where the arrangement flies an arm exactly as a flight already on record, that flight stands for it:

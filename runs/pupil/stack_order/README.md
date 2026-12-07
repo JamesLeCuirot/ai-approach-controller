@@ -12,7 +12,7 @@ The rules are options of the safety check, off unless the environment variable `
 
 ## The networks alone (no trying, a minute a flight)
 
-`bash alone.sh <kept|pair> <practice|closed|rate> <sessions...>` flies each session three ways (off, `first`, `bottom`), `alone_built.sh` the fourth; `python3 tally.py` adds them up. The files are `alone_<kept|pair>_<arm>_<rule>_<session>.csv`. `pair` is the network kept with the fifth taught network answering while a surprise is told (`--surprise-model`; that network is not in the repository: `../teaching_round_3/fit5.sh` fits it). Alone, the networks have many more losses of separation than in a flight that counts, whatever the rule: these flights show what a rule does to the stacks.
+`bash alone.sh <kept|pair> <practice|closed|rate> <sessions...>` flies each session three ways (off, `first`, `bottom`), `alone_built.sh` the fourth; `python3 tally.py` adds them up. The files are `alone_<kept|pair>_<arm>_<rule>_<session>.csv`. `pair` is the network kept with the fifth taught network answering while a surprise is told (`--surprise-model`; that network is `../pupil_54_surprises_no_weather.pt`, fitted by `../teaching_round_3/fit5.sh`). Alone, the networks have many more losses of separation than in a flight that counts, whatever the rule: these flights show what a rule does to the stacks.
 
 | | Rule | Landed | Losses of separation | Minutes per arrival | Left a stack | Out of turn | From above | Kept back |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
