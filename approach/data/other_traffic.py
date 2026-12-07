@@ -215,6 +215,59 @@ def others_for(day: str, airport, start: float, end: float) -> list[dict]:
     return out
 
 
+def _at(track: list, t: float, gap_s: float = 60.0):
+    """(x, y, alt) along a track of (t, x, y, alt) at time t, between two points no more than gap_s apart."""
+    k = bisect.bisect_right([p[0] for p in track], t)
+    if k == 0 or k == len(track) or track[k][0] - track[k - 1][0] > gap_s:
+        return None
+    a, b = track[k - 1], track[k]
+    f = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0.0
+    return tuple(a[i] + (b[i] - a[i]) * f for i in (1, 2, 3))
+
+
+def real_losses_with_traffic(day: str, airport, start: float, end: float, step_s: float = 8.0) -> dict:
+    """Stage 3's yardstick: the real arrivals handed over between ``start`` and ``end`` (seconds since 1970), from
+    handover to landing, against the real departures on their first DEPARTURE_TRACK_S and the other traffic
+    (others_for), counted as the simulated world counts them (approach.ai.env): the other aircraft at least
+    1,500 ft above the airfield, the two within 2.9 NM and 900 ft; each pair counted once each time it comes that
+    close. What the real controllers' hour gives against the same traffic."""
+    from approach.data.arrivals import load_day
+
+    elev = airport.runways[next(iter(airport.runways))].elevation_ft
+    arrivals = [a for a in load_day(date.fromisoformat(day), airport.icao)["arrivals"]
+                if start <= a["handover"]["t"] < end and a.get("landed_t")]
+    xy = lambda p: (p[0], *airport.grid.to_xy(p[1], p[2]), float(p[3]) if isinstance(p[3], (int, float)) else 0.0)  # noqa: E731
+    arr = {a["callsign"] or a["hex"]: [xy(p) for p in a["track"] if p[1] is not None] for a in arrivals}
+    deps = {}
+    for o in _day_departures(airport.icao, day):
+        t0 = o["takeoff_t"]
+        if start - DEPARTURE_TRACK_S <= t0 <= end + 3600:
+            deps[o.get("callsign") or o["hex"]] = [xy((p[0], p[1], p[2], _alt(p[3]) or 0.0)) for p in o["track"]
+                                                   if t0 - 1 <= p[0] <= t0 + DEPARTURE_TRACK_S and p[1] is not None]
+    others = {o["cs"]: [(p[0] + start, *p[1:]) for p in o["track"]] for o in others_for(day, airport, start, end + 3600)}
+    last = max((tr[-1][0] for tr in arr.values() if tr), default=start)
+    counts = {"arrivals": len(arrivals), "losses_with_departures": 0, "losses_with_others": 0}
+    pairs, close = [], set()
+    t = start
+    while t <= last:
+        here = {cs: p for cs, tr in arr.items() if (p := _at(tr, t)) is not None}
+        now = set()
+        for kind, group in (("departures", deps), ("others", others)):
+            for ocs, tr in group.items():
+                q = _at(tr, t)
+                if q is None or q[2] < elev + 1500.0:
+                    continue
+                for cs, p in here.items():
+                    if abs(p[2] - q[2]) < 900 and math.hypot(p[0] - q[0], p[1] - q[1]) < 2.9:
+                        now.add((kind, cs, ocs))
+        for k in now - close:
+            counts["losses_with_" + k[0]] += 1
+            pairs.append({"t": round(t - start), "arrival": k[1], "with": k[2], "kind": k[0]})
+        close = now
+        t += step_s
+    return {**counts, "pairs": pairs}
+
+
 def releases(icao: str = "EGKK") -> list[dict]:
     """For each Gatwick departure: how long after the last landing on its runway it took off, how long before the
     next, where the next arrival was then (its distance to the threshold along the final, if it was on it), and how
