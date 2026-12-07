@@ -3538,12 +3538,27 @@ def load(paths: list[Path], risk: bool = False) -> tuple[dict, dict]:
     return join(train), join(held)
 
 
+HOLDING_COL = 19  # features: whether the aircraft's crew is flying a hold
+TOLD_STACK = (N_SEEN + 2, N_SEEN + 6)  # features: what it has been told is a direct to, or a hold at, WILLO or TIMBA
+
+
+def at_a_stack(x: torch.Tensor) -> torch.Tensor:
+    """Whether each row's aircraft is of a stack: holding, or told to go direct to a holding fix or to hold there."""
+    return (x[..., HOLDING_COL] > 0.5) | (x[..., TOLD_STACK[0]:TOLD_STACK[1]].sum(-1) > 0.5)
+
+
 def lesson_weights(x: torch.Tensor, changed: torch.Tensor, held: torch.Tensor | None = None,
-                   change_weight: float = 10.0, held_weight: float = 1.0, urgent_weight: float = 1.0) -> torch.Tensor:
+                   change_weight: float = 10.0, held_weight: float = 1.0, urgent_weight: float = 1.0,
+                   stack_weight: float = 1.0) -> torch.Tensor:
     """How much each aircraft's answer of one kind counts in a batch (fit): ``change_weight`` times where it changes
-    what the aircraft is doing, ``held_weight`` times on top where it was held after trying (``held``), and
-    ``urgent_weight`` times on top for an aircraft that has declared an emergency (its row's DAY column)."""
+    what the aircraft is doing, ``held_weight`` times on top where it was held after trying (``held``),
+    ``urgent_weight`` times on top for an aircraft that has declared an emergency (its row's DAY column), and
+    ``stack_weight`` times on top for an aircraft of a stack (at_a_stack): the ladder lesson (7 December, the user's
+    choice): the teacher runs each stack as a ladder (a level for each aircraft in the order they came, each stepped
+    down as the one below leaves, the lowest out first), and the network learnt it only roughly."""
     w = 1.0 + (change_weight - 1.0) * changed.float()
+    if stack_weight != 1.0:
+        w = w * (1.0 + (stack_weight - 1.0) * at_a_stack(x).float())
     if held is not None and held_weight != 1.0:
         w = w * (1.0 + (held_weight - 1.0) * held.float())
     if urgent_weight != 1.0:
@@ -3554,7 +3569,7 @@ def lesson_weights(x: torch.Tensor, changed: torch.Tensor, held: torch.Tensor | 
 def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: float = 10.0, start: Path | None = None,
         threads: int = 2, log=print, held_weight: float = 1.0, risk_weight: float = 0.0,
         tries: tuple[dict, dict] | None = None, tried_weight: float = 1.0, tried_temp: float = TRIED_TEMP,
-        tried_passes: float = 4.0, urgent_weight: float = 1.0) -> Pupil:
+        tried_passes: float = 4.0, urgent_weight: float = 1.0, stack_weight: float = 1.0) -> Pupil:
     """Teach the pupil the marks: for each aircraft at each step, what it should be doing after it. The steps where
     that changes (an instruction is due) count ``change_weight`` times: they are few, and they are the ones that
     matter. An answer that was held for the aircraft after trying (flights flown with Trying) counts
@@ -3594,7 +3609,7 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
             if sel.any():
                 w = lesson_weights(x, y[..., i] != prev[..., i],
                                    T(d["held"][idx])[..., i] if held_weight != 1.0 and "held" in d else None,
-                                   change_weight, held_weight, urgent_weight)[sel]
+                                   change_weight, held_weight, urgent_weight, stack_weight)[sel]
                 loss = nn.functional.cross_entropy(logits[k][sel], y[..., i][sel], reduction="none")
                 total = total + (loss * w).sum() / w.sum()
         if not m.any():
@@ -3782,6 +3797,9 @@ def main() -> None:
                    help="learn to judge each aircraft's trouble ahead beside its answers, counting this much (0: no)")
     a.add_argument("--urgent-weight", type=float, default=1.0,
                    help="how many times an answer for an aircraft that has declared an emergency counts")
+    a.add_argument("--stack-weight", type=float, default=1.0,
+                   help="how many times an answer for an aircraft of a stack (holding, or bound for one) counts: the "
+                        "ladder lesson (lesson_weights)")
     a.add_argument("--tried", type=Path, nargs="+", default=None,
                    help="rounds of the pupil's own flying made ready (the tried command): learn from every change "
                         "tried in them as well (their steps are learnt from if they are among --data too)")
@@ -4011,7 +4029,7 @@ def main() -> None:
                 print("before:", {"tries_kept_out": tried_measure(start, tries[1])})
         fit(data, held, args.out, args.epochs, args.change_weight, args.start, held_weight=args.held_weight,
             risk_weight=args.risk_weight, tries=tries, tried_weight=args.tried_weight, tried_temp=args.tried_temp,
-            tried_passes=args.tried_passes, urgent_weight=args.urgent_weight)
+            tried_passes=args.tried_passes, urgent_weight=args.urgent_weight, stack_weight=args.stack_weight)
     else:
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")

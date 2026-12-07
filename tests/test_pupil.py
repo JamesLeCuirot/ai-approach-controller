@@ -1851,3 +1851,16 @@ def test_a_change_of_runway_with_a_cutoff_closes_when_the_last_aircraft_chosen_h
     assert w.runway_closed(1600.0 + W.CUTOFF_LATE_S) is True  # long after it was reckoned to land
     w.closed = [{"from_s": 1500.0, "to_s": 1800.0}]  # an ordinary closure is as it was
     assert w.runway_closed() is False and w.runway_closed(1500.0) is True and w.runway_closed(1800.0) is False
+
+
+def test_the_ladder_lesson_counts_the_answers_for_aircraft_of_a_stack_more():
+    """fit --stack-weight: an aircraft holding, or told to go direct to a holding fix or to hold there, has its answers
+    counted that many times more; any other as before."""
+    x = torch.zeros(1, 4, P.N_FEATURES)
+    x[0, 0, P.HOLDING_COL] = 1.0  # holding
+    x[0, 1, P.TOLD_STACK[0]] = 1.0  # told direct to WILLO
+    x[0, 2, P.TOLD_STACK[1] - 1] = 1.0  # told to hold at TIMBA
+    changed = torch.tensor([[False, True, False, True]])
+    assert P.at_a_stack(x).tolist() == [[True, True, True, False]]
+    assert P.lesson_weights(x, changed).tolist() == [[1.0, 10.0, 1.0, 10.0]]
+    assert P.lesson_weights(x, changed, stack_weight=5.0).tolist() == [[5.0, 50.0, 5.0, 10.0]]
