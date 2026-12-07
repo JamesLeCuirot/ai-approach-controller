@@ -169,3 +169,29 @@ def test_scoring_counts_leaving_the_rma(airport):
     assert s["left_rma"] == 1 and s["minutes_outside_rma"] == 1.0  # from the frame at 60 s to the last one
     never_in = SessionLog(meta={}, map={}, frames=[at(0, 10, 12), at(60, 10, 13)])
     assert score(never_in, airport, "26L")["left_rma"] == 0
+
+
+def test_with_stack_levels_one_level_goes_to_one_aircraft_in_a_stack():
+    """stack_levels (APPROACH_STACK_LEVELS=1): a level another aircraft at that stack has is refused, for an aircraft
+    holding there or on its way; so is a hold at a fix for an aircraft whose own level another there has. An aircraft
+    not of that stack, or of none, is not held to it, and other instructions are not looked at."""
+    from types import SimpleNamespace
+
+    from approach.controllers.base import Instruction
+    from approach.controllers.safety import SafetyCheck
+
+    view = lambda cs, fix, level: SimpleNamespace(cs=cs, fix=fix, target_alt=level)  # noqa: E731
+    by_cs = {v.cs: v for v in (view("A", "WILLO", 7000.0), view("B", "WILLO", 8000.0), view("C", None, 6000.0),
+                               view("T", "TIMBA", 7000.0))}
+    rule = SafetyCheck._one_level
+    assert rule(Instruction("B", "altitude", 7000), by_cs["B"], by_cs)[0] is False  # A has 7,000 ft at WILLO
+    assert rule(Instruction("B", "altitude", 9000), by_cs["B"], by_cs)[0] is True
+    assert rule(Instruction("T", "altitude", 8000), by_cs["T"], by_cs)[0] is True  # the other stack's levels are its own
+    assert rule(Instruction("C", "altitude", 7000), by_cs["C"], by_cs)[0] is True  # of no stack
+    by_cs["C"].target_alt = 8000.0
+    assert rule(Instruction("C", "hold", "WILLO"), by_cs["C"], by_cs)[0] is False  # sent to hold at a level taken
+    assert rule(Instruction("C", "hold", "TIMBA"), by_cs["C"], by_cs)[0] is True
+    assert rule(Instruction("C", "direct", "WILLO"), by_cs["C"], by_cs)[0] is False
+    assert rule(Instruction("B", "heading", 90), by_cs["B"], by_cs)[0] is True
+    by_cs["A"].fix = None  # A is taken off the stack: B may be stepped down to its level
+    assert rule(Instruction("B", "altitude", 7000), by_cs["B"], by_cs)[0] is True

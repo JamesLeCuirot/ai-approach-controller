@@ -126,6 +126,11 @@ class SafetyCheck:
         if stack_seen is None:
             stack_seen = os.environ.get("APPROACH_STACK_SEEN", "") == "1"
         self.stack_seen = bool(stack_seen) and self.level_margin_ft > 0
+        # stack_levels (off; on where the environment variable APPROACH_STACK_LEVELS is set to 1): one level to one
+        # aircraft in a stack (_one_level). Two aircraft sent back for a closed runway were both given 6,000 ft at
+        # one stack and held there 2 NM apart (the pair of networks, practice session 17, 7 December); the margin
+        # with its stack rules stops that and 400 instructions more.
+        self.stack_levels = os.environ.get("APPROACH_STACK_LEVELS", "") == "1"
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
@@ -203,6 +208,8 @@ class SafetyCheck:
         if me is None:
             return False, "no such aircraft"
         ok, reason = self._rules(instr, me)
+        if ok and getattr(self, "stack_levels", False):
+            ok, reason = self._one_level(instr, me, by_cs)
         if ok and (instr.kind in ("heading", "altitude") or (instr.kind == "expedite" and self.lookahead == "model")
                    or (instr.kind == "speed" and self.speed_check)
                    or (instr.kind in ("direct", "hold") and self.level_margin_ft > 0)):  # (joining a stack's aircraft)
@@ -210,6 +217,25 @@ class SafetyCheck:
         if not ok:
             self.blocks += 1
         return ok, reason
+
+    @staticmethod
+    def _one_level(instr: Instruction, me, by_cs: dict) -> tuple[bool, str]:
+        """stack_levels: one level to one aircraft in a stack. Refused: a level, for an aircraft holding at a fix or
+        on its way to it, that another aircraft holding at that fix or on its way to it has been given (within
+        500 ft); and a hold at a fix, or a direct to it, for an aircraft whose own level another there has. An
+        aircraft taken off its stack is no longer of it, so the one above may then be given its level."""
+        if instr.kind == "altitude":
+            fix, level = getattr(me, "fix", None), float(instr.value)
+        elif instr.kind in ("hold", "direct"):
+            fix, level = str(instr.value), float(me.target_alt)
+        else:
+            return True, ""
+        if not fix:
+            return True, ""
+        for v in by_cs.values():
+            if v.cs != me.cs and getattr(v, "fix", None) == fix and abs(float(v.target_alt) - level) < 500.0:
+                return False, f"{v.cs} has that level at {fix}"
+        return True, ""
 
     def _path(self, me, target_hdg: float, seconds: int = LOOKAHEAD_S) -> list[tuple[float, float]]:
         """Where one aircraft goes over the look-ahead on a heading, turning at the standard rate, in the wind."""
