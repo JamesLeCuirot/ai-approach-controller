@@ -462,6 +462,8 @@ class SpeedEnv(gym.Env if gym else object):
 
             self.session.world.departures = departures_for(d, self.airport, start, start + self.window_s,
                                                            scenario.runway)
+        # departure_control: a departure climbs past its SID's first altitude only when clear of the arrivals
+        self.session.world.departure_control = bool(options.get("departure_control")) and self.departures_on
         # (a planner with departure_gaps=True leaves gaps for them)
         getattr(self.controller, "rules", self.controller).departures_list = (self.session.world.departures
                                                                               if self.departures_on else None)
@@ -697,10 +699,15 @@ class SpeedEnv(gym.Env if gym else object):
         w = self.session.world
         ready = [d for d in w.departures if d["ready_s"] <= w.t]
         waits = [((d["gone_s"] if d["gone_s"] is not None else w.t) - d["ready_s"]) / 60.0 for d in ready]
-        return {"departures_due": len(ready), "departures_gone": sum(1 for d in ready if d["gone_s"] is not None),
-                "departures_waiting": sum(1 for d in ready if d["gone_s"] is None),
-                "departure_wait_min": round(sum(waits) / len(waits), 2) if waits else 0.0,
-                "departure_wait_max_min": round(max(waits), 1) if waits else 0.0}
+        out = {"departures_due": len(ready), "departures_gone": sum(1 for d in ready if d["gone_s"] is not None),
+               "departures_waiting": sum(1 for d in ready if d["gone_s"] is None),
+               "departure_wait_min": round(sum(waits) / len(waits), 2) if waits else 0.0,
+               "departure_wait_max_min": round(max(waits), 1) if waits else 0.0}
+        if getattr(w, "departure_control", False):  # how many were held under the arrivals, and for how long
+            held = [d["held_s"] / 60.0 for d in w.departures if d.get("held_s")]
+            out.update(departures_held=len(held), departure_held_min=round(sum(held), 1),
+                       departure_held_max_min=round(max(held), 1) if held else 0.0)
+        return out
 
     def results(self) -> dict:
         """The session's results as they stand: what step() gives at its end, or for a session stopped before its
