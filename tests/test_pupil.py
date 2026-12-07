@@ -1702,3 +1702,13 @@ def test_the_minute_the_teacher_takes_over_is_drawn_for_each_session_by_the_seed
     assert minutes != [P.takeover_minute(8122, k, (20.0, 45.0)) for k in range(50)]
     assert max(minutes) - min(minutes) > 20.0  # across the whole range
 
+
+def test_a_closure_marked_unseen_is_left_out_of_the_controllers_picture():
+    """fly --change-unseen: the old runway's end at a change of runway is in the world and not in what the network
+    is shown; any other closure told is shown as before."""
+    world = SimpleNamespace(closed=[{"from_s": 1500.0, "to_s": 1e9, "told_s": 900.0, "unseen": True}], storms=None)
+    assert P.day_of(world, 1000.0)["closes_s"] is None and P.day_of(world, 1600.0)["opens_s"] is None
+    world.closed.append({"from_s": 1200.0, "to_s": 1800.0, "told_s": 900.0})
+    day = P.day_of(world, 1000.0)
+    assert day["closes_s"] == 200.0 and day["opens_s"] == 800.0
+

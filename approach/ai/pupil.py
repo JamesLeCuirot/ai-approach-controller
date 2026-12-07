@@ -225,8 +225,10 @@ def day_of(world, t: float) -> dict:
     """What is out of the ordinary just now, as the controllers have been told it: the spacing every pair on the
     final approach needs for the time being (approach.wake.RATE_NM: a lower landing rate), and the next closure
     of the runway they have been told of (World.closed): the seconds until it closes (0: it is closed) and until
-    it opens again."""
-    told = [c for c in getattr(world, "closed", None) or () if c.get("told_s", c["from_s"]) <= t < c["to_s"]]
+    it opens again. A closure marked ``unseen`` is left out: the world has it, the controllers' picture does not
+    (the old runway's end at a change of runway, where it is asked for: fly --change-unseen)."""
+    told = [c for c in getattr(world, "closed", None) or ()
+            if c.get("told_s", c["from_s"]) <= t < c["to_s"] and not c.get("unseen")]
     c = min(told, key=lambda c: c["from_s"]) if told else None
     out = {"rate_nm": wake.RATE_NM, "closes_s": None if c is None else max(c["from_s"] - t, 0.0),
            "opens_s": None if c is None else c["to_s"] - t}
@@ -2790,7 +2792,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_urgent_weight: float = 0.0,
         closed: list[dict] | None = None, storms: int | list | None = None,
         crews_avoid: bool = False, change: dict | None = None,
-        stack_order: bool = False, takeover: tuple[float, float] | None = None) -> tuple[list[dict], dict]:
+        stack_order: bool = False, takeover: tuple[float, float] | None = None,
+        change_unseen: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2831,8 +2834,13 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         turn = s.get("change") or change
         shut = list(s.get("closed") or closed or [])
         if turn:  # the runway in use closes at the change, for good
+            # (change_unseen: the network is not shown it as a closure. Shown one that never ends, a network taught
+            # closures holds every aircraft back before the change and has thirteen to sort out after it where the
+            # network kept, which is blind to closures, has nine and no loss of separation: practice session 35,
+            # 7 December. Trying's copies still have the closed runway in them, and the planner its closure.)
             shut.append({"from_s": turn["at_s"], "to_s": turn["at_s"] + 1e6,
-                         "told_s": turn.get("told_s", turn["at_s"] - CHANGE_TOLD_S)})
+                         "told_s": turn.get("told_s", turn["at_s"] - CHANGE_TOLD_S),
+                         **({"unseen": True} if change_unseen else {})})
         hour = {"hour": s["hour"], "offset_s": s["offset_s"], "teacher": True}
         env.reset(options={**hour, "pilot_seed": s["pilot_seed"],
                            **({"extra": s["extra"]} if "extra" in s else {}),
@@ -3656,6 +3664,9 @@ def main() -> None:
     a.add_argument("--crews-avoid", action="store_true",
                    help="with --storms: the simulated crews turn away from a storm cell by themselves, as real ones "
                         "do, and turn back onto their way once it is clear; each time one does is counted")
+    a.add_argument("--change-unseen", action="store_true",
+                   help="with --change: the old runway's end is not shown to the network as a closure (the world, "
+                        "the copies flown when trying and the planner still have it)")
     a.add_argument("--stack-order", action="store_true",
                    help="three more columns in the scores: how many aircraft left a stack, how many of them left "
                         "while one that was in the same stack before them was still in it (out of turn), and how "
@@ -3799,6 +3810,7 @@ def main() -> None:
                             closed=[{"from_s": a * 60.0, "to_s": b * 60.0, "told_s": a * 60.0 - args.closed_told * 60.0}
                                     for a, b in args.closed or []],
                             storms=args.storms, crews_avoid=args.crews_avoid, stack_order=args.stack_order,
+                            change_unseen=args.change_unseen,
                             change={"at_s": args.change * 60.0} if args.change is not None else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
