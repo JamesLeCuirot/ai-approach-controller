@@ -1811,3 +1811,43 @@ def test_the_network_kept_flies_with_its_pair_as_standard():
     if other.exists():
         assert not isinstance(P.kept_arrangement(other), P.Pair)
     assert P.EMERGENCY_LOOK_WEIGHT == 1.0
+
+
+def test_a_change_of_runway_with_a_cutoff_closes_when_the_last_aircraft_chosen_has_landed():
+    """fly --change-cutoff: of the aircraft not holding, the one reckoned to land last no later than a minute after the
+    change's time is the cutoff; the old runway closes when it has landed or is going around (or five minutes after it
+    was reckoned to land), and not before the cutoff was chosen."""
+    from types import SimpleNamespace
+
+    from approach.sim import world as W
+
+    def view(cs, along, lateral, loc=False, phase="vectoring"):
+        return SimpleNamespace(cs=cs, along=along, lateral=lateral, loc=loc, phase=phase)
+
+    views = [view("NEAR", 5.0, 0.0, loc=True), view("MID", 15.0, 3.0), view("FAR", 30.0, 10.0),
+             view("HOLD", 25.0, 12.0, phase="holding")]
+    pilots = {v.cs: SimpleNamespace(phase=v.phase, hold_fix="TIMBA" if v.cs == "HOLD" else None) for v in views}
+    world = SimpleNamespace(views=lambda: views, pilots=pilots)
+    t = 1200.0
+    # NEAR lands in 23 * 5 = 115 s; MID (15 NM out, 3 NM off) in 18 * hypot(4, 3) + 23 * 11 = 343 s; FAR later
+    c = P.cutoff_of(world, t, at_s=t + 300.0)
+    assert c["cs"] == "MID"
+    assert abs(P.cutoff_of(world, t, at_s=t + 343.0)["est_s"] - (t + 18.0 * 5.0 + 23.0 * 11.0)) < 1.0
+    assert P.cutoff_of(world, t, at_s=t + 120.0)["cs"] == "NEAR"
+    assert P.cutoff_of(world, t, at_s=t + 60.0)["cs"] == "NEAR"  # (115 s is within the minute's grace of 60 + 60)
+    assert P.cutoff_of(world, t, at_s=t + 50.0) is None  # (but not of 50 + 60)
+    assert P.cutoff_of(world, t, at_s=t - 100.0) is None
+
+    w = W.World.__new__(W.World)
+    w.t, w.pilots = 1300.0, {"MID": SimpleNamespace(phase="established")}
+    w.closed = [{"from_s": 1600.0, "to_s": 1e9, "after": "MID", "decided_s": 1200.0}]
+    assert w.runway_closed() is False  # the cutoff is still on its way in
+    assert w.runway_closed(1000.0) is False  # (before the cutoff was chosen)
+    w.pilots["MID"].phase = "go_around"
+    assert w.runway_closed() is True  # it went around: nobody else lands here
+    w.pilots = {}
+    assert w.runway_closed() is True  # it has landed
+    w.pilots = {"MID": SimpleNamespace(phase="established")}
+    assert w.runway_closed(1600.0 + W.CUTOFF_LATE_S) is True  # long after it was reckoned to land
+    w.closed = [{"from_s": 1500.0, "to_s": 1800.0}]  # an ordinary closure is as it was
+    assert w.runway_closed() is False and w.runway_closed(1500.0) is True and w.runway_closed(1800.0) is False

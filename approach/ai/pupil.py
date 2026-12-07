@@ -2942,7 +2942,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         closed: list[dict] | None = None, storms: int | list | None = None,
         crews_avoid: bool = False, change: dict | None = None,
         stack_order: bool = False, takeover: tuple[float, float] | None = None,
-        change_unseen: bool = False) -> tuple[list[dict], dict]:
+        change_unseen: bool = False, change_cutoff: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -2965,7 +2965,15 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     at_s for good, told CHANGE_TOLD_S before; when its last approaches are done (change_due) the session is
     carried on on the other runway with every aircraft where it is (after_change), and the two parts are scored
     as one session (joined). Each row then says when the change was, how many aircraft were in the air at it,
-    how many went around at the closed runway, and how long the airport went without a landing."""
+    how many went around at the closed runway, and how long the airport went without a landing.
+
+    ``change_cutoff`` (off): the change takes effect when the last aircraft chosen for the old runway has landed,
+    as real controllers decide it (the user, 7 December: "at some point there has to be a cutoff, the last aircraft
+    that lands; from then on everything else goes to the other end", decided while the aircraft are still being
+    vectored, not on the final). CUTOFF_DECIDE_S before the change's time the cutoff is chosen (cutoff_of): of the
+    aircraft not holding, the one reckoned to land last no later than CUTOFF_GRACE_S after it. The controllers are
+    told the runway closes a minute after it is reckoned to land, and the runway closes when it has landed (or gone
+    around, or CUTOFF_LATE_S after that). With none to choose, the change is at its time, as before."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import FIRST_TEACHER
@@ -3015,6 +3023,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
 
         ctl, tries = aboard()
         done, broken, first = False, BrokenOff(), None
+        cut = None  # change_cutoff: the cutoff chosen ({"cs", "est_s", "closed_s"}) and when the runway closed
         # (takeover: the minute, drawn for the session whatever else is flown)
         taken_at = takeover_minute(seed, s["id"], takeover) if takeover else None
         while not done:
@@ -3047,7 +3056,22 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                    **({"crews_avoid": True} if crews_avoid else {})})
                 getattr(env.controller, "rules", env.controller).adopting_until = ADOPT_S
                 ctl, tries = take_over(env, None, 1.0, rng, 0.0, 0.0, steady, caution, explore, turn_in, no_climbs), None
-            if turn and first is None and not done and change_due(env, turn):
+            if (turn and change_cutoff and first is None and not done and cut is None
+                    and env.session.t >= turn["at_s"] - CUTOFF_DECIDE_S):
+                cut = cutoff_of(env.session.world, float(env.session.t), turn["at_s"]) or {"cs": None}
+                for c in getattr(env, "closed", None) or []:
+                    if c["to_s"] - c["from_s"] > 1e5 and abs(c["from_s"] - turn["at_s"]) < 1.0:  # (the change's)
+                        c["decided_s"] = float(env.session.t)
+                        if cut["cs"] is not None:
+                            c["after"], c["from_s"] = cut["cs"], max(cut["est_s"] + 60.0, float(env.session.t))
+                cut["closed_s"] = None
+            if cut is not None:  # (change_cutoff: the change is due once the runway has closed behind the cutoff)
+                if cut["closed_s"] is None and env.session.world.runway_closed():
+                    cut["closed_s"] = float(env.session.t)
+                due = cut["closed_s"] is not None and change_due(env, {"at_s": cut["closed_s"]})
+            else:
+                due = bool(turn) and change_due(env, turn)
+            if turn and first is None and not done and due:
                 # The change of runway: the session is carried on on the other runway, with every aircraft where
                 # it is and a controller that starts afresh.
                 landed = [e["t"] for e in env.session.log.events if e.get("kind") == "landed"]
@@ -3073,7 +3097,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                 turned = {"runway": f"{first['runway']} then {ctl.geo['runway']}",
                           "at_min": round(turn["at_s"] / 60.0, 1),
                           "carried_on_min": round(first["at_s"] / 60.0, 1), "carried": first["carried"],
-                          "closed_go_arounds": first["info"]["counts"].get("closed_go_arounds", 0), "quiet_min": quiet}
+                          "closed_go_arounds": first["info"]["counts"].get("closed_go_arounds", 0), "quiet_min": quiet,
+                          **({"cutoff": cut.get("cs") or "", "closed_min": "" if cut.get("closed_s") is None
+                              else round(cut["closed_s"] / 60.0, 1)} if cut is not None else {})}
             info = joined(first["info"], info, first["carried"])
             a = first["ctl"]
             ctl.owner = {**a.owner, **ctl.owner}
@@ -3100,7 +3126,10 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                          "in_the_air_at_the_change": turned["carried"] if turned else "",
                          "went_around_at_the_closed_runway": turned["closed_go_arounds"] if turned else "",
                          "minutes_with_no_landing": ("" if not turned or turned["quiet_min"] is None
-                                                     else turned["quiet_min"])}
+                                                     else turned["quiet_min"]),
+                         **({"cutoff": turned.get("cutoff", "") if turned else "",
+                             "old_runway_closed_at_min": turned.get("closed_min", "") if turned else ""}
+                            if change_cutoff else {})}
                         if change or any(x.get("change") for x in sessions) else {}),
                      **({"runway_closed_min": round(sum(c["to_s"] - c["from_s"] for c in env.closed) / 60.0, 1),
                          "closed_go_arounds": info["counts"].get("closed_go_arounds", 0)}
@@ -3166,6 +3195,33 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
             if tries.shorter:
                 log("shorter finals tried:", tries.shorts)
     return rows, ({k: np.stack([s[k] for s in samples]) for k in samples[0]} if samples else {})
+
+
+CUTOFF_DECIDE_S = 300.0  # change_cutoff: the last aircraft for the old runway is chosen this long before the change's time
+CUTOFF_GRACE_S = 60.0  # and is the one reckoned to land last no later than this after it
+CUTOFF_FINAL_NM = 11.0  # (cutoff_of: the final an aircraft not yet on it is reckoned to join, as the cues have it)
+
+
+def cutoff_of(world, t: float, at_s: float) -> dict | None:
+    """change_cutoff: the last aircraft to land on the old runway, as a controller chooses it while the aircraft are
+    still being vectored: of those not holding (and not going around), the one reckoned to land last no later than
+    CUTOFF_GRACE_S after at_s; reckoned as the cues reckon a landing (18 s a mile to the final approach, 23 on it):
+    along the final if on it, else straight to it CUTOFF_FINAL_NM out from beyond that, or by way of the end of the
+    downwind. {"cs", "est_s"}; None where there is none."""
+    best = None
+    for v in world.views():
+        p = world.pilots.get(v.cs)
+        if p is None or v.phase in ("holding", "go_around") or getattr(p, "hold_fix", None):
+            continue
+        if v.loc:
+            est = t + 23.0 * max(v.along, 0.0)
+        elif v.along > CUTOFF_FINAL_NM:
+            est = t + 18.0 * math.hypot(v.along - CUTOFF_FINAL_NM, v.lateral) + 23.0 * CUTOFF_FINAL_NM
+        else:
+            est = t + 18.0 * (CUTOFF_FINAL_NM - v.along + abs(v.lateral)) + 23.0 * CUTOFF_FINAL_NM
+        if est <= at_s + CUTOFF_GRACE_S and (best is None or est > best["est_s"]):
+            best = {"cs": v.cs, "est_s": est}
+    return best
 
 
 CHANGE_TOLD_S = 600.0  # a change of runway is told to the controllers this long before, unless a session says
@@ -3839,6 +3895,10 @@ def main() -> None:
     a.add_argument("--surprise-not-for-emergencies", action="store_true",
                    help="with --surprise-model: an emergency is not out of the ordinary for the pair, so --model "
                         "answers through one (Pair emergencies=False; the standard, so this changes nothing now)")
+    a.add_argument("--change-cutoff", action="store_true",
+                   help="with --change: the change takes effect when the last aircraft chosen for the old runway, "
+                        "chosen five minutes before while the aircraft are being vectored, has landed (fly: "
+                        "change_cutoff)")
     a.add_argument("--surprise-not-for-changes", action="store_true",
                    help="with --surprise-model: a closure that does not open within half an hour (a change of runway) "
                         "is not out of the ordinary for the pair, so --model answers through it and sees it "
@@ -3995,7 +4055,7 @@ def main() -> None:
                             closed=[{"from_s": a * 60.0, "to_s": b * 60.0, "told_s": a * 60.0 - args.closed_told * 60.0}
                                     for a, b in args.closed or []],
                             storms=args.storms, crews_avoid=args.crews_avoid, stack_order=args.stack_order,
-                            change_unseen=args.change_unseen,
+                            change_unseen=args.change_unseen, change_cutoff=args.change_cutoff,
                             change={"at_s": args.change * 60.0} if args.change is not None else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)

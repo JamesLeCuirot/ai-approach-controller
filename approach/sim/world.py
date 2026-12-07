@@ -73,6 +73,7 @@ AVOID_STEP_DEG, AVOID_MOST_DEG, AVOID_EVERY_S, AVOID_BACK = 10.0, 120.0, 5, 1.5
 # the next AVOID_HOLD_S (a racetrack turns it back towards the weather every minute): it flies straight away from
 # the cell and says so.
 AVOID_HOLD_NM, AVOID_HOLD_S = 1.0, 180.0
+CUTOFF_LATE_S = 300.0  # a change of runway with a cutoff closes this long after the cutoff was reckoned to land, whatever
 CLOSED_GO_AROUND_NM = 2.0  # an aircraft this near the runway while it is closed (World.closed) goes around
 # The longest a turn in a hold takes before the pilot carries on regardless: half a turn at the lowest measured bank
 # (15 degrees) and holding speed high up takes about 3 minutes; the turn back towards the inbound leg is a quarter turn.
@@ -710,9 +711,27 @@ class World:
     def runway_closed(self, t: float | None = None) -> bool:
         """Whether the runway is closed at ``t`` (now, if not given): inside one of the session's closures
         (``closed``: each {"from_s", "to_s"[, "told_s"]}; an inspection, something on the runway). No aircraft lands
-        while it is: one that comes within CLOSED_GO_AROUND_NM goes around."""
+        while it is: one that comes within CLOSED_GO_AROUND_NM goes around.
+
+        A closure with an "after" (a change of runway with a cutoff: fly --change-cutoff) closes when that aircraft,
+        the last chosen for this runway, is no longer flying (it has landed) or is going around, from its
+        "decided_s" on, and at "from_s" + CUTOFF_LATE_S whatever it is doing; "from_s" is when it was reckoned to
+        land, as the controllers are told."""
         t = self.t if t is None else t
-        return any(c["from_s"] <= t < c["to_s"] for c in self.closed)
+        for c in self.closed:
+            if t >= c["to_s"]:
+                continue
+            last = c.get("after")
+            if last is None:
+                if c["from_s"] <= t:
+                    return True
+                continue
+            if t < c.get("decided_s", 0.0):
+                continue
+            p = self.pilots.get(last)
+            if p is None or p.phase == "go_around" or t >= c["from_s"] + CUTOFF_LATE_S:
+                return True
+        return False
 
     def declare_emergency(self, cs: str) -> dict | None:
         """The aircraft declares an emergency (squawks 7700) now: it flies as before, and from here on every view
