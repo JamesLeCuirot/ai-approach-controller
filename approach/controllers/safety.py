@@ -402,7 +402,12 @@ class SafetyCheck:
         if instr.kind == "heading" and me.cleared is not None:
             hdg, within = float(instr.value), LOOKAHEAD_S
         elif instr.kind == "cleared_ils":
-            hdg, within = me.target_hdg, INTERCEPT_CLEAR_S
+            # the steeper of the heading it has been told and the track it is flying: one turned in from a base
+            # leg in the same breath as its clearance meets the line while it is still turning (practice session
+            # 17, 7 December 2026: told 30 degrees, it caught the localiser 10 s later at 61 to 82 degrees of track)
+            told = heading_difference(me.target_hdg, self.runway.course_true)
+            flying = heading_difference(getattr(me, "trk", me.target_hdg), self.runway.course_true)
+            hdg, within = (me.target_hdg if abs(told) >= abs(flying) else getattr(me, "trk", me.target_hdg)), INTERCEPT_CLEAR_S
         else:
             return True, ""
         angle = heading_difference(hdg, self.runway.course_true)  # + right of the course

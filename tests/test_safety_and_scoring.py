@@ -379,5 +379,8 @@ def test_with_intercept_max_no_aircraft_is_turned_onto_the_final_more_steeply_th
     assert safety.review(Instruction("A", "cleared_ils", "26L"), [me(30, cleared=None)])[0]
     assert not safety.review(Instruction("A", "cleared_ils", "26L"), [me(70, cleared=None)])[0]
     assert safety.review(Instruction("A", "cleared_ils", "26L"), [me(90, lateral=-6.0, cleared=None)])[0]
+    turning = me(30, cleared=None)
+    turning.trk = (course + 80) % 360  # told 30 degrees a moment ago, still flying 80 degrees to the line
+    assert not safety.review(Instruction("A", "cleared_ils", "26L"), [turning])[0]
     monkeypatch.delenv("APPROACH_INTERCEPT_MAX_DEG")
     assert SafetyCheck(airport, "26L").review(Instruction("A", "heading", round((course + 60) % 360)), [me(30)])[0]
