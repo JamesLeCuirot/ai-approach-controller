@@ -462,6 +462,9 @@ class SpeedEnv(gym.Env if gym else object):
 
             self.session.world.departures = departures_for(d, self.airport, start, start + self.window_s,
                                                            scenario.runway)
+        # (a planner with departure_gaps=True leaves gaps for them)
+        getattr(self.controller, "rules", self.controller).departures_list = (self.session.world.departures
+                                                                              if self.departures_on else None)
         self.dep_conflict: set[tuple[str, str]] = set()
         # storms: storm cells for the session (approach.sim.storms): a list of cells, or how many to draw (by the
         # crews' seed, so that a session flown again has the same weather). The world says of each aircraft whether

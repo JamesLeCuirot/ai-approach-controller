@@ -846,3 +846,37 @@ def test_with_room_the_aircraft_holding_below_an_emergency_in_its_stack_leave_fi
     low, old, urgent = c.plans["LOW"], c.plans["OLD"], c.plans["URG"]
     assert urgent.urgent and urgent.stage == "inbound"  # it cannot leave through the one below it
     assert low.stage == "downwind" and old.stage == "inbound"  # the one below it goes first, ahead of the longest waiting
+
+
+def test_departure_gaps_make_a_gap_for_a_ready_departure_only_behind_an_aircraft_that_can_wait():
+    """Stage 3: a departure ready as the gap behind a landing opens goes in a gap made for it, if the aircraft
+    behind can still be moved back; one that already lands late enough leaves room without being moved; one on
+    base leaves the departure for a later gap; a departure ready much later is not given this gap."""
+    from approach.airports import egkk
+    from approach.controllers.rules import (DEP_GAP_AFTER_LANDING_S, DEP_GAP_BUFFER_S, DEP_GAP_CLEAR_S, Plan,
+                                            RulesController)
+
+    c = RulesController(egkk.load(), "26L", departure_gaps=True)
+    lead = 1000.0  # the landing ahead
+    go = lead + DEP_GAP_AFTER_LANDING_S  # the departure is ready by then: it goes as soon as the landing allows
+    want = go + DEP_GAP_CLEAR_S + DEP_GAP_BUFFER_S
+    # an aircraft on its downwind, planned 80 s behind: moved back to leave the gap, the departure placed
+    p = Plan("T1", "A320", 0.0, 1.0, stage="downwind", landing_t=lead + 80.0)
+    deps = [[lead - 60.0, lead + 2000.0], 0, -1e9]
+    assert c._departure_floor(900.0, p, lead, deps) == pytest.approx(want)
+    assert deps[1] == 1 and deps[2] == pytest.approx(go)
+    # one already planned late enough: the departure goes in its gap, and it is held no earlier than that
+    p = Plan("T2", "A320", 0.0, 1.0, stage="downwind", landing_t=want + 30.0)
+    deps = [[lead - 60.0, lead + 2000.0], 0, -1e9]
+    assert c._departure_floor(900.0, p, lead, deps) == pytest.approx(want)
+    assert deps[1] == 1
+    # one on base, too close behind: no gap, the departure waits for the next
+    p = Plan("T3", "A320", 0.0, 1.0, stage="base", landing_t=lead + 80.0)
+    deps = [[lead - 60.0, lead + 2000.0], 0, -1e9]
+    assert c._departure_floor(900.0, p, lead, deps) is None and deps[1] == 0
+    # a departure ready long after the gap opens: not this gap
+    p = Plan("T4", "A320", 0.0, 1.0, stage="downwind", landing_t=lead + 80.0)
+    deps = [[lead + 400.0], 0, -1e9]
+    assert c._departure_floor(900.0, p, lead, deps) is None and deps[1] == 0
+    # off: the planner knows nothing of departures
+    assert RulesController(egkk.load(), "26L").departure_gaps is False

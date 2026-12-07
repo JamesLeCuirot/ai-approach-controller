@@ -111,6 +111,13 @@ WEATHER_MARGIN_NM, WEATHER_HOLD_NM, WEATHER_STACK_S, WEATHER_FINAL_NM = 1.5, 2.0
 # closures: no landing is planned from CLOSED_BEFORE_S before the runway closes until CLOSED_AFTER_S after it opens
 # again (an aircraft within 2 NM of a closed runway goes around: World.runway_closed)
 CLOSED_BEFORE_S, CLOSED_AFTER_S = 30.0, 60.0
+# departure_gaps (stage 3): a departure goes when the last landing is DEP_GAP_AFTER_LANDING_S behind it and the last
+# departure DEP_GAP_AFTER_DEPARTURE_S, with the next arrival still DEP_GAP_CLEAR_S from the threshold (the world's
+# rule, approach.sim.world, measured from the real departures); the planner keeps DEP_GAP_BUFFER_S more, as its
+# landing times are not exact. It makes a gap for a departure only if the departure will be ready within
+# DEP_GAP_SLACK_S of the soonest it could go behind the landing ahead: one ready later waits for the next gap.
+DEP_GAP_AFTER_LANDING_S, DEP_GAP_AFTER_DEPARTURE_S, DEP_GAP_CLEAR_S = 95.0, 60.0, 20.0
+DEP_GAP_BUFFER_S, DEP_GAP_SLACK_S = 20.0, 30.0
 # priority="room": an aircraft that lands its gap ahead of the emergency anyway, or within URGENT_WAIT_S of that,
 # stays ahead of it; one already released moves back behind it only if it can still land that late with
 # URGENT_SPARE_S to spare.
@@ -250,7 +257,8 @@ class RulesController(Controller):
                  absorb_s: float | None = None, eta: str = "legs", release_absorb_s: float | None = None,
                  release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
                  descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading",
-                 priority: bool | str = False, closures: bool = False, weather: bool = False):
+                 priority: bool | str = False, closures: bool = False, weather: bool = False,
+                 departure_gaps: bool = False):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -631,6 +639,14 @@ class RulesController(Controller):
         # Off, the planner knows nothing of the weather (every result before 6 December 2026).
         self.weather = weather
         self.storms: list[dict] = []
+        # ``departure_gaps`` (stage 3): the planner leaves a gap between two landings for each departure as it
+        # becomes ready (``departures_list``: the world's departures, each {"ready_s", "gone_s", ...}; the session
+        # sets it). Walking the landing order, a departure goes in the first gap it fits as planned; where it does
+        # not fit and the aircraft behind the gap is not yet on base, that aircraft lands later, its gap made
+        # (_departure_floor). One gap made is for one departure. Off, the planner knows nothing of departures
+        # (every result before 7 December 2026).
+        self.departure_gaps = departure_gaps
+        self.departures_list: list[dict] | None = None
         self.adopting_until = -1e9  # until then, aircraft joining a stack are queued by height (see decide)
         self.closed: list[dict] = []
         self.sequence = sequence
@@ -1375,6 +1391,11 @@ class RulesController(Controller):
                 kept = [self._open_at(t + self._eta(vu, probe, D_JOIN_FIXED_NM if self.fixed_paths
                                                     else D_JOIN_MIN_NM)), u, vu, None]
         prev_t, prev_type = None, None
+        deps = None  # departure_gaps: [departure ready times not yet gone, index of the next to place, its last go]
+        if self.departure_gaps and self.departures_list:
+            gone = [d["gone_s"] for d in self.departures_list if d.get("gone_s") is not None]
+            deps = [sorted(d["ready_s"] for d in self.departures_list if d.get("gone_s") is None), 0,
+                    max(gone, default=-1e9)]
         stacks_seen: set[str] = set()
         waiting_ahead = 0  # aircraft on their way in or holding, not released in this replan, ahead of this one
         line: list[list] = []  # fill: the landing order laid out so far, each [time, type, plan, released, room]
@@ -1408,6 +1429,13 @@ class RulesController(Controller):
                     prev_t, prev_type = (line[place - 1][0], line[place - 1][1]) if place else (None, None)
                     nobody_waiting = all(e[3] for e in line[:place])
                 placed = (p, place)
+            if deps is not None and deps[1] < len(deps[0]):
+                floor = self._departure_floor(t, p, prev_t, deps)
+                if floor is not None:  # as if an aircraft landed ahead of it with its gap ending there
+                    lead = prev_type or p.actype
+                    floor -= self._gap_s(lead, p, v)
+                    if prev_t is None or floor > prev_t:
+                        prev_t, prev_type = floor, lead
             if p.stage == "inbound":
                 # Off the hold only when inside the RMA and the slot can be made with a downwind inside it.
                 side = self._side(v)
@@ -1629,6 +1657,30 @@ class RulesController(Controller):
             else:
                 hi = mid
         return hi
+
+    def _departure_floor(self, t: float, p: Plan, prev_t: float | None, deps: list) -> float | None:
+        """departure_gaps: the departures that go in the gap ahead of this aircraft (moving deps on past them), and
+        the soonest it may land to leave them that gap; None when it need not wait for one. The gap is behind the
+        landing ahead (prev_t; none: the runway free now). A departure goes in it if the aircraft lands late enough
+        as planned at the last look; if not, the gap is made for it when the aircraft can still be moved back (not
+        yet released, or on its downwind) and the departure is ready soon enough (DEP_GAP_SLACK_S)."""
+        ready, i, last = deps
+        lead_t = prev_t if prev_t is not None else t - DEP_GAP_AFTER_LANDING_S
+        movable = p.stage in ("inbound", "downwind") and not p.ai_turn_d
+        lands = max(p.slot_t, p.landing_t)  # as planned at the last look
+        floor = None
+        while i < len(ready):
+            go = max(ready[i], lead_t + DEP_GAP_AFTER_LANDING_S, last + DEP_GAP_AFTER_DEPARTURE_S, t)
+            fits = lands >= go + DEP_GAP_CLEAR_S + DEP_GAP_BUFFER_S
+            if not fits and not (movable and go - lead_t <= DEP_GAP_AFTER_LANDING_S + DEP_GAP_SLACK_S):
+                break
+            last, i = go, i + 1
+            if movable:
+                floor = go + DEP_GAP_CLEAR_S + DEP_GAP_BUFFER_S
+            if not fits:
+                break  # a gap made: one departure
+        deps[1], deps[2] = i, last
+        return floor
 
     def _gap_s(self, lead_type: str, p: Plan, v) -> float:
         """Seconds an aircraft must land behind one of that type: the spacing and the margin, at its speed on final."""
