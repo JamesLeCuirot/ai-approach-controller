@@ -3023,14 +3023,14 @@ The stall is gone wherever it was a stall. In the storm session it is the weathe
 
 No loss of separation and no go-around in any of the six flights, and the minutes per arrival of the whole session within 0.4 either way. Where the emergency was waiting in a stack with room to take it out (session 35) it lands two minutes sooner, as the planner's priority has it; where it was not, nothing changes. Three sessions; the other busy sessions are to be flown.
 
-Three more sessions since (7, 10 and 17), six in all:
+The other five busy sessions since, eight in all (the kept network's rows are `runs/pupil/emergency/session_<n>_pick_0.9_baseline.csv` on `wip/together`):
 
-| Minutes from declaring to landing | 35 | 20 | 6 | 7 | 10 | 17 | Mean |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| The network kept | 16.3 | 13.2 | 17.0 | 16.4 | 23.4 | 16.8 | 17.2 |
-| With the look | 14.2 | 13.0 | 17.7 | 15.8 | 18.6 | 16.7 | 16.0 |
+| Minutes from declaring to landing | 35 | 20 | 6 | 7 | 10 | 17 | 24 | 28 | Mean |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| The network kept | 16.3 | 13.2 | 17.0 | 16.4 | 23.4 | 16.8 | 16.9 | 14.8 | 16.9 |
+| With the look | 14.2 | 13.0 | 17.7 | 15.8 | 18.6 | 16.7 | 16.9 | 14.8 | 16.0 |
 
-No loss of separation in any of the twelve flights, and no more go-arounds with the look than without (two in session 10 either way, none against one in session 17).
+No loss of separation in any of the sixteen flights; two go-arounds with the look against three without; 18.2 minutes an arrival either way. An aircraft with further to fly landed ahead of the emergency once with the look (session 7) and three times without (sessions 7 and 10). The gain is where the emergency waits in a stack (sessions 35 and 10); where it is already on its way in, the look has nothing to try, and it lands three to five minutes later than the least it could (sessions 6, 20 and 35). A way straight in for an emergency already off its stack is the next thing tried (`fly --emergency-way-in`, off).
 
 **The stack rule on a hard hour.** The first hard hours' record has one loss of separation in twelve hours (its session 6). Flown again with one level to one aircraft in a stack: 36 landed, no loss of separation, no go-around, half a minute an arrival more (19.2 against 18.7). The other eleven hours are being flown; the rule is switched on only by the user's decision.
 
