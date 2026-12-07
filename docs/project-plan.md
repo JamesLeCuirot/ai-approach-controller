@@ -3117,6 +3117,38 @@ Each tightening stopped the losses it was written for, and the flight then had a
 
 **The whole arrangement is flown with no level rule** (`whole2_…`, `run.sh`): the two networks as one, a change of runway unseen, the look for an emergency. Its landing-rate and closed-runway flights are the pair's already flown (the look does nothing without an emergency), and its ordinary hours are the network kept's record, so the second run flies the other three arms: an emergency, storm cells, a change of runway, eight sessions each.
 
+### The arrangement on the eight busiest hours, and where stages 4 to 6 stand (7 December)
+
+**Two more options for the pair, both off.** The second run of the whole arrangement found two faults in how its pieces were put together:
+
+- *The pair answered through an emergency.* With an emergency in every session, the network kept with the look for an emergency had no loss of separation in the eight busiest hours. The pair, whose taught network takes over while any aircraft has declared, had one in session 6: it told two aircraft of the TIMBA stack to swap levels, one taken off the stack and climbed from 9,000 ft to 10,000 ft as the one above was brought down from 10,000 ft to 7,000 ft (2.5 NM, 308 ft), and the hour took 24.9 minutes an arrival against 21.6. With `fly --surprise-not-for-emergencies` the network kept answers through an emergency.
+- *The change of runway was hidden from the networks.* `--change-unseen` had been written for the taught network, which held every aircraft back when shown a closure that never ends. The network kept was taken to be blind to closures, and is not: its order cues reckon no landing on a closed runway. Hidden from it, the change sent aircraft to the old runway: flying session 35 alone, 21 losses of separation against 12 when shown it; with trying, 2 and 7 go-arounds (3 of them at the closed runway, and 4 approaches broken off) against none and 2. With `fly --surprise-not-for-changes`, a closure that does not open again within the half hour a row shows is not a surprise for the pair, so the network kept answers through a change and sees it. Flown alone, the pair then flies that session exactly as the network kept.
+
+**The arrangement.** The network kept, trying before it speaks, with the look for an emergency; the fifth taught network answering only while a landing rate or a closure is told; no level rule. Where it flies an arm exactly as a flight already on record, that flight stands for it (checked: ordinary hour 17, the change of session 35 and the storm hours came out the same to the figure). The eight busiest practice hours under each surprise, 202 arrivals each (`runs/pupil/whole_arrangement`):
+
+| Surprise | Landed | Losses of separation | Go-arounds | Pairs inside the spacing | Minutes per arrival | And |
+| --- | --- | --- | --- | --- | --- | --- |
+| None | 202 | 0 | 3 | 3 | 18.13 | |
+| An emergency at minute 20 | 202 | 0 | 2 | 2 | 18.17 | 16.0 minutes from declaring to landing (16.9 without the look) |
+| 6 NM between every pair for half an hour | 202 | 0 | 0 | 2 | 22.24 | |
+| The runway closed for ten minutes | 202 | 1 | 5 | 3 | 23.42 | 2 went around at the closed runway |
+| Two storm cells | 202 | 2 | 3 | 0 | 19.76 | no aircraft into a cell |
+| A change of runway at minute 25 | 202 | 3 | 10 | 6 | 21.24 | 12 minutes with no landing at the change, on average; 1 went around at the old runway |
+
+**The losses of separation, traced.** Three kinds, all seen before:
+
+- *Levels at a stack:* the runway closed, session 17 (two aircraft given 6,000 ft at one stack, 7 December); the change of runway, session 17 (two minutes after the change, an aircraft holding at TIMBA brought down from 8,000 ft to 7,000 ft as another joined the hold at 7,000 ft: 2.8 NM at one level).
+- *A quicker descent from above onto a slower one below:* both storm hours. In session 35 an aircraft at 6,000 ft was cleared to 3,000 ft a mile beside one coming down slowly from 5,000 ft to 4,000 ft (2.3 NM, 921 ft); in session 7 the same on the way to the base leg east of the airport (2.4 NM, 925 ft). The storms crowd the traffic (session 35 takes 31 minutes an arrival against 18 on an ordinary day), and neither aircraft was near a cell. After the change of runway in session 6, the same again: an aircraft coming down from 7,800 ft onto one level at 6,000 ft (3.0 NM, 659 ft).
+- *A climb after a go-around:* the change of runway, session 6, whose reshuffle had six go-arounds. An aircraft that had gone around was climbed back to 6,000 ft into one coming down (3.0 NM, 934 ft).
+
+**Where the stages stand.** None of the three gates is passed on these hours:
+
+- *Stage 4 (holds, go-arounds, emergencies):* no loss of separation with an emergency in eight hours, and the emergency landed ahead of every aircraft with further to fly in seven of the eight. The stacks are not emptied in order ([above](#stacks-in-order-three-rules-tried-in-the-safety-check-and-why-none-of-them-makes-it-so-7-december)).
+- *Stage 5 (runway change, low visibility):* the lower landing rate with no loss of separation in eight hours, and two pairs a little inside the spacing asked; the runway closed, one loss of separation in eight; the change of runway, three losses of separation in eight hours (two in session 6), about 12 minutes with no landing at the change, and one aircraft went around at the old runway.
+- *Stage 6 (storms):* no aircraft into a cell in eight hours, and two losses of separation, neither in the weather.
+
+What is left is mostly the first two kinds of loss above, and both are known: the levels at the stacks, which a rule that only refuses cannot set ([above](#the-whole-arrangement-first-run-levels-at-the-stacks-again-7-december)), and the descent from above onto a slower one below, which the safety check's margin was written for and which was too blunt with the runway closed. The cures are the user's to choose: a ladder of levels taught to the network, or laid over it; and the margin, with or without its stack rules. Until then every option stays off, and the network kept flies as it has since 4 December.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):

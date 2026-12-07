@@ -100,8 +100,10 @@ The comparison with the real controllers needs care. Theirs are real hours with 
 - **An emergency:** with the look for an emergency on, the aircraft that declares lands about a minute sooner (16.0 minutes from declaring, against 16.9), with no loss of separation.
 - **A lower landing rate** (6 NM between every pair for half an hour): kept with no loss of separation in all eight.
 - **A runway closed for ten minutes:** 1 loss of separation in eight hours; two aircraft went around at the closed runway.
-- **A change of runway:** flown once so far, with no loss of separation.
-- **Storm cells:** no aircraft has flown into one.
+- **A change of runway:** 3 losses of separation in eight hours, two of them in one hour whose reshuffle after the change had six go-arounds; about 12 minutes with no landing while the traffic is turned round.
+- **Storm cells:** no aircraft flew into one; 2 losses of separation in eight hours, neither near the weather.
+
+So none of stages 4 to 6 is passed yet: each asks for no loss of separation at all. The losses that are left are of a few kinds seen before, mostly levels at the holding stacks and an aircraft cleared down onto a slower one below ([the plan has them traced](project-plan.md#the-arrangement-on-the-eight-busiest-hours-and-where-stages-4-to-6-stand-7-december)).
 
 ## What it can't do yet
 
