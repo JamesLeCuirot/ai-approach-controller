@@ -971,7 +971,7 @@ class World:
     def _departure_alt(self, d: dict, dt: float, real: float) -> float:
         """departure_control: a departure's height dt after its take-off, its real one being ``real``: no higher than
         SID_ALT_FT until it is climbed, then no higher than DEP_CLIMB_FPM takes it from where it was then."""
-        if not self.departure_control:
+        if not getattr(self, "departure_control", False):
             return real
         if d.get("climbed_s") is None:
             return min(real, SID_ALT_FT)
@@ -1003,7 +1003,7 @@ class World:
 
     def _departures_tick(self, views: dict) -> list[dict]:
         """Stage 3: the departure that has waited longest takes off when it may (_may_depart), one at a time."""
-        if self.departure_control:
+        if getattr(self, "departure_control", False):
             self._departure_control_tick(views)
         waiting = [d for d in self.departures if d["gone_s"] is None and d["ready_s"] <= self.t]
         if not waiting or not self._may_depart(views):
