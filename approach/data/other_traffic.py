@@ -182,6 +182,26 @@ def departures_for(day: str, airport, start: float, end: float, runway: str) -> 
 AIRLINE_CS = re.compile(r"^[A-Z]{3}[0-9]")
 
 
+FINAL_GHOST_FT, FINAL_GHOST_NM = 4000.0, 15.0  # others_for: below this, within this of a threshold on its final
+
+
+def on_a_final(o: dict, airport) -> bool:
+    """Whether a saved aircraft comes down one of the airport's final approaches (below FINAL_GHOST_FT, within
+    FINAL_GHOST_NM of the threshold and 2 NM of the centreline). Such an aircraft is one of the airport's own arrivals
+    (part of a track the arrivals were not given), which the simulated world flies already: replayed too, it would be
+    a second copy of an arrival on the final (7 December 2026: one in practice session 3 came within 0.2 NM and
+    97 ft of the simulated arrival). About 3% of the airline traffic saved as other traffic is so."""
+    for p in o["track"]:
+        alt = _alt(p[3]) if len(p) > 3 else None
+        if p[1] is None or alt is None or alt > FINAL_GHOST_FT:
+            continue
+        x, y = airport.grid.to_xy(p[1], p[2])
+        if any(0.0 < al < FINAL_GHOST_NM and abs(la) < 2.0
+               for al, la in (airport.runway_frame(r, x, y) for r in airport.runways)):
+            return True
+    return False
+
+
 @functools.lru_cache(maxsize=8)
 def _day_others(icao: str, day: str) -> tuple:
     path = other_path(icao, date.fromisoformat(day))
@@ -201,7 +221,7 @@ def others_for(day: str, airport, start: float, end: float) -> list[dict]:
     out = []
     for o in _day_others(airport.icao, day):
         cs = (o.get("callsign") or "").strip()
-        if not AIRLINE_CS.match(cs):
+        if not AIRLINE_CS.match(cs) or on_a_final(o, airport):
             continue
         track = []
         for p in o["track"]:

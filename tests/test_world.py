@@ -663,3 +663,20 @@ def test_with_departure_control_a_departure_is_stopped_under_an_arrival_in_its_w
         free.t = float(t)
         free._departure_control_tick({})
     assert free.departures[0]["held_s"] == 0.0 and free.departed_positions(150.0)[0][3] == pytest.approx(7500.0)
+
+
+def test_an_aircraft_coming_down_a_gatwick_final_is_not_replayed_as_other_traffic():
+    """Stage 3: a saved aircraft below 4,000 ft on one of Gatwick's final approaches is one of its arrivals (part of
+    a track the arrivals were not given): left out of the other traffic, which the simulated arrivals would
+    otherwise meet as a copy of themselves. An overflight is kept."""
+    from approach.airports import egkk
+    from approach.data.other_traffic import on_a_final
+
+    ap = egkk.load()
+    def lat_lon(along, lateral):
+        p = ap.grid.to_latlon(*ap.centreline_point("26L", along, lateral))
+        return p.lat, p.lon
+    final = {"track": [[0.0, *lat_lon(8.0, 0.2), 2600.0], [15.0, *lat_lon(7.4, 0.1), 2400.0]]}
+    over = {"track": [[0.0, *lat_lon(8.0, 0.2), 9000.0], [15.0, *lat_lon(7.4, 0.1), 9100.0]]}
+    beside = {"track": [[0.0, *lat_lon(8.0, 6.0), 3000.0]]}
+    assert on_a_final(final, ap) and not on_a_final(over, ap) and not on_a_final(beside, ap)
