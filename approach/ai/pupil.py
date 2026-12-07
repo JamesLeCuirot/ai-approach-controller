@@ -846,10 +846,26 @@ class Flight:
                 return
             if id(instr) in self.mine:
                 self.blocked += 1
+                self._free_level(instr, event.get("reason", ""))
                 return  # the pupil's own: nothing for the teacher to know
             if id(instr) in self.marked:
                 self.want.take_back(instr.callsign, self.marked.pop(id(instr)))
         self.teacher.on_event(event)
+
+    def _free_level(self, instr: Instruction, reason: str) -> None:
+        """Where the safety check gives free levels (APPROACH_STACK_LEVELS=free) and has refused the pupil's hold or
+        direct because the aircraft's level is another's at that stack: the pupil's level for it is held for
+        FREE_LEVEL_S at the lowest free level above (SafetyCheck.free_level), so that it is given that and has its
+        place to wait. Left alone, the pupil asked again for the level that was taken, and the arrival flew on to
+        the stack at it (the whole arrangement, practice session 17 with the runway closed, 7 December)."""
+        safety = getattr(self.session, "safety", None)
+        if (not getattr(safety, "free_levels", False) or instr.kind not in ("hold", "direct")
+                or "level at" not in reason):
+            return
+        level = safety.free_level(instr.callsign, str(instr.value), self.session.views)
+        if level is not None:
+            self.force(instr.callsign, 2, alt_class(level), self.session.world.t + FREE_LEVEL_S)
+            self.freed = getattr(self, "freed", 0) + 1
 
     def _disturb(self, t: float, v) -> Instruction | None:
         """Noise: perhaps a disturbance for this aircraft now. With a pupil aboard (the teacher controlling every
@@ -1450,6 +1466,7 @@ def _near(views: list, start: dict, margin_nm: float) -> set:
     return out
 
 
+FREE_LEVEL_S = 240.0  # a free level given after a refused hold or direct is the pupil's answer for this long (_free_level)
 CLIMB_FT = 300.0  # no_climbs: a level this far or more above where an aircraft is is a climb (less: a descent stopped)
 CLIMB_FROM_FT = 2700.0  # no_climbs: below this an aircraft may be climbed (an approach broken off low down)
 
@@ -3071,6 +3088,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      # change of runway, those of the second part)
                      **({"kept_back_for_stack_order": getattr(env.session.safety, "order_blocks", 0)}
                         if stack_order and getattr(env.session.safety, "stack_order", "") else {}),
+                     # (with free levels: how often the pupil was given one after a refused hold or direct)
+                     **({"free_levels_given": getattr(ctl, "freed", 0)}
+                        if getattr(env.session.safety, "free_levels", False) else {}),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),

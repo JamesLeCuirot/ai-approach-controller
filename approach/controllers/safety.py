@@ -134,7 +134,11 @@ class SafetyCheck:
         # with its stack rules stops that and 400 instructions more.
         # "left" (APPROACH_STACK_LEVELS=left): and a level is an aircraft's until it has left it behind (_one_level);
         # ``of_stack`` is which stack each aircraft that has held is still counted of, kept by see().
-        self.stack_levels = {"1": "1", "left": "left"}.get(os.environ.get("APPROACH_STACK_LEVELS", ""), "")
+        # "free" (APPROACH_STACK_LEVELS=free): as "left", and ``free_levels`` tells a controller it may ask for a level
+        # that is free (free_level) when its hold or direct is refused for the level: a refusal alone left an arrival
+        # with no place to wait, flying on to the stack at the level that was taken.
+        self.stack_levels = {"1": "1", "left": "left", "free": "left"}.get(os.environ.get("APPROACH_STACK_LEVELS", ""), "")
+        self.free_levels = os.environ.get("APPROACH_STACK_LEVELS", "") == "free"
         self.of_stack: dict[str, str] = {}
         # stack_order (off; the environment variable APPROACH_STACK_ORDER set to "first", "bottom" or "built"): a
         # stack is emptied in order (_in_turn). "first": no aircraft is taken off a stack while one that began to
@@ -321,24 +325,48 @@ class SafetyCheck:
         of separation were of this kind: an aircraft stepped down to 8,000 ft while the one leaving that level
         was 700 ft below it, and one taken off the stack a minute and a half after another, given the same
         6,000 ft, that turned inside it (2.9 NM)."""
-        left = getattr(self, "stack_levels", "") == "left"
-        of = lambda v: getattr(v, "fix", None) or (self.of_stack.get(v.cs) if left else None)  # noqa: E731
         if instr.kind == "altitude":
-            fix, level = of(me), float(instr.value)
+            fix, level = self._of(me), float(instr.value)
         elif instr.kind in ("hold", "direct"):
             fix, level = str(instr.value), float(me.target_alt)
         else:
             return True, ""
         if not fix:
             return True, ""
-        for v in by_cs.values():
-            if v.cs == me.cs or of(v) != fix:
+        taken = self._taken(fix, level, by_cs.values(), me.cs)
+        return (False, taken) if taken else (True, "")
+
+    def _of(self, v):
+        """The stack an aircraft is of: the fix it holds at or is on its way to; with "left", the one it was taken
+        out of, while see() still counts it of it."""
+        left = getattr(self, "stack_levels", "") == "left"
+        return getattr(v, "fix", None) or (self.of_stack.get(v.cs) if left else None)
+
+    def _taken(self, fix: str, level: float, views, but: str) -> str:
+        """Why a level at a stack is not free for the aircraft ``but``: the reason, or "" where it is free."""
+        left = getattr(self, "stack_levels", "") == "left"
+        for v in views:
+            if v.cs == but or self._of(v) != fix:
                 continue
             if abs(float(v.target_alt) - level) < 500.0:
-                return False, f"{v.cs} has that level at {fix}"
+                return f"{v.cs} has that level at {fix}"
             if left and abs(float(v.alt_ft) - level) < STACK_VACATED_FT:
-                return False, f"{v.cs} has not left that level at {fix}"
-        return True, ""
+                return f"{v.cs} has not left that level at {fix}"
+        return ""
+
+    def free_level(self, cs: str, fix: str, views) -> float | None:
+        """stack_levels "free": the level an aircraft refused its hold or direct to ``fix`` may be given instead:
+        the lowest whole thousand feet above the level it has been given that is free there and is no climb from
+        where it is; None where there is none (it is not sent down through the others, and not up)."""
+        me = next((v for v in views if v.cs == cs), None)
+        if me is None:
+            return None
+        level = (math.floor(float(me.target_alt) / 1000.0) + 1) * 1000.0
+        while level <= float(me.alt_ft) + 300.0:
+            if not self._taken(fix, level, views, cs):
+                return level
+            level += 1000.0
+        return None
 
     def _path(self, me, target_hdg: float, seconds: int = LOOKAHEAD_S) -> list[tuple[float, float]]:
         """Where one aircraft goes over the look-ahead on a heading, turning at the standard rate, in the wind."""

@@ -250,6 +250,33 @@ def test_with_stack_levels_left_a_level_is_an_aircrafts_until_it_has_left_it_beh
     assert check.of_stack == {"B": "WILLO"}
 
 
+def test_a_free_level_is_the_lowest_above_that_is_no_climb_and_nobody_elses():
+    """stack_levels "free": an aircraft refused its hold or direct for its level may be given the lowest whole
+    thousand feet above the level it has that is free at that stack and no climb from where it is; none where there
+    is none."""
+    from types import SimpleNamespace
+
+    from approach.controllers.safety import SafetyCheck
+
+    def view(cs, fix, level, alt=None, phase="holding"):
+        return SimpleNamespace(cs=cs, fix=fix, target_alt=level, alt_ft=level if alt is None else alt, phase=phase)
+
+    check = SafetyCheck.__new__(SafetyCheck)
+    check.stack_levels, check.of_stack = "left", {}
+    p, r = view("P", "TIMBA", 9000.0), view("R", "TIMBA", 8000.0, alt=9700.0)  # R is coming down through 10,000 ft
+    q = view("Q", None, 9000.0, alt=12700.0, phase="vectoring")  # an arrival cleared to 9,000 ft, to be sent there
+    views = [p, r, q]
+    assert check._taken("TIMBA", 9000.0, views, "Q") == "P has that level at TIMBA"
+    assert check.free_level("Q", "TIMBA", views) == 11000.0  # 10,000 ft is not left behind by R yet
+    r.alt_ft = 8900.0
+    assert check.free_level("Q", "TIMBA", views) == 10000.0
+    q.alt_ft = 9100.0  # level at 9,000 ft already: anything free would be a climb
+    assert check.free_level("Q", "TIMBA", views) is None
+    q.alt_ft = 12700.0
+    assert check.free_level("Q", "WILLO", views) == 10000.0  # another stack: its own levels, and nobody is there
+    assert check.free_level("Z", "TIMBA", views) is None  # no such aircraft
+
+
 def test_with_stack_order_a_stack_is_emptied_in_order(monkeypatch):
     """stack_order (APPROACH_STACK_ORDER): "first": an aircraft is not taken out of its hold while one that began to
     hold at that fix before it is still holding there; "bottom": not while another is holding there more than 300 ft
