@@ -1589,6 +1589,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     t_end, minutes, done, told_spd, told_mode = env.session.t + horizon_s, 0.0, False, None, None
     urgent = 0.0  # the minutes aircraft in an emergency are in the air in this copy, and still have to fly at its end
+    dep_minutes = 0.0  # stage 3: the minutes departures wait in this copy beyond when they really took off
     out_of_cells = {v.cs for v in first if not getattr(v, "in_cell", False)}
     cells: set[str] = set()  # the aircraft that go into a storm cell in this copy, having been outside
     while not done and env.session.t < t_end:
@@ -1603,6 +1604,9 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
         if catch_ft:
             near |= _catching(views, catch_ft)
         minutes += len(views) * (env.session.t - t0) / 60.0
+        if getattr(world, "departures", None):  # (stage 3: departures waiting their turn, beyond when they really went)
+            dep_minutes += sum(1 for d in world.departures if d["gone_s"] is None and d["ready_s"] <= env.session.t
+                               ) * (env.session.t - t0) / 60.0
         urgent += sum(1 for v in views if getattr(v, "emergency", False)) * (env.session.t - t0) / 60.0
         if getattr(world, "storms", None):
             cells |= {v.cs for v in views if v.in_cell and v.cs in out_of_cells}
@@ -1633,7 +1637,8 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             urgent += (max(v.along, 0.0) / URGENT_FINAL_KT * 60.0 if v.loc else
                        math.hypot(v.along - URGENT_FINAL_NM, v.lateral) / URGENT_KT * 60.0
                        + URGENT_FINAL_NM / URGENT_FINAL_KT * 60.0)
-    return {"aircraft_minutes": minutes, "urgent_minutes": urgent, "cells": sorted(cells), "left_area": sorted(left),
+    return {"aircraft_minutes": minutes, "urgent_minutes": urgent, "departure_minutes": dep_minutes,
+            "cells": sorted(cells), "left_area": sorted(left),
             "late": unsettled,
             "minutes_to_go": minutes_to_go(flight, world, env.session.t), "told_spd": told_spd or {},
             "told_mode": told_mode or {}, **log}
@@ -1970,7 +1975,9 @@ class Trying:
                  + (getattr(self, "urgent_weight", 0.0) or (URGENT_WEIGHT if getattr(self, "priority", False) else 0.0))
                  * copy.get("urgent_minutes", 0.0)
                  + self.time_weight * (copy["aircraft_minutes"]
-                                       + (copy.get("minutes_to_go", 0.0) if self.to_go else 0.0)))
+                                       + (copy.get("minutes_to_go", 0.0) if self.to_go else 0.0)
+                                       # (stage 3: a departure's minute of waiting counts as an arrival's in the air)
+                                       + copy.get("departure_minutes", 0.0)))
 
     def alternatives(self, cs: str, going_around: bool = False, losing: bool = False,
                      weather: bool = False) -> list[tuple]:

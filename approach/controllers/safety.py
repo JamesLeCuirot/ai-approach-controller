@@ -43,6 +43,7 @@ V_SEP_FT = 1000.0
 # With lookahead="model": two aircraft holding this close to each other are in the same stack. The hold takes each
 # anywhere around the racetrack, so only height keeps them apart, and the check counts them as one above the other.
 SAME_STACK_NM = 10.0  # WILLO and TIMBA are 17 NM apart; a hold reaches up to about 8 NM from its fix
+DEP_TOWER_FT = 1500.0  # stage 3: a departure below this above the airfield is still the tower's
 STACK_BELOW_FT = 300.0  # stack_order "bottom": another holding more than this below it is below it
 STACK_VACATED_FT = 900.0  # stack_levels "left": a level is left behind once its aircraft is this far from it
 SEEN_FPM = 200.0  # stack_seen: an aircraft changing height at this rate or more is taken to go on at the rate seen
@@ -120,6 +121,11 @@ class SafetyCheck:
         # take an aircraft into a cell within the look-ahead, sooner than the heading it has, is kept back (_rules).
         self.storms: list[dict] = []
         self.now = 0.0
+        # Stage 3: where the departures on their climb-outs will be (a function of the session's time giving
+        # (cs, x, y, alt_ft) for each; World.departed_positions), set by the session when it has departures: an
+        # instruction that brings an arrival sooner within the minimum of one is kept back as of any other aircraft
+        # (_separation_model), once the departure is DEP_TOWER_FT above the airfield (below it the tower's).
+        self.others = None
         self.lookahead = lookahead
         self.speed_check = speed_check and lookahead == "model"
         if level_margin_ft is None:
@@ -504,13 +510,26 @@ class SafetyCheck:
             mine = a[1] if a is not None and a[0] == fix else self._from_step(tracks[instr.callsign], fix)
             return k >= mine and k >= b[1]
 
+        floor = self.runway.elevation_ft + DEP_TOWER_FT
+        others_at = None  # (stage 3: the departures on their climb-outs at each step, from the session's replay)
+
         def conflicts(pred, mates: set[str] = mates, heights=None, fix=None) -> tuple[int, str, float, float] | None:
             """The first loss of separation in a prediction. ``heights`` (stack_seen): each aircraft's height at
-            each step with the rate it is seen changing height at (_seen), used for pairs at one stack."""
+            each step with the rate it is seen changing height at (_seen), used for pairs at one stack. And with
+            departures (self.others), the first with a departure above DEP_TOWER_FT."""
+            nonlocal others_at
             me = pred[i]
             if fix is None and instr.callsign in tracks:
                 fix = tracks[instr.callsign].fix or tracks[instr.callsign].left
+            if self.others is not None and others_at is None:
+                others_at = [self.others(self.now + (k + 1) * STEP_S) for k in range(pred.shape[1])]
             for k in range(pred.shape[1]):
+                for cs, x, y, alt in (others_at[k] if others_at else ()):
+                    if alt < floor:
+                        continue
+                    h, v = math.hypot(x - me[k, 0], y - me[k, 1]), abs(alt - me[k, 2])
+                    if h < H_SEP_NM and v < V_SEP_FT:
+                        return k, "departure " + cs, h, v
                 for j, other in enumerate(names):
                     if j == i:
                         continue

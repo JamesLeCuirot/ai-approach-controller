@@ -363,9 +363,11 @@ def _instrument(env: VectorEnv, log: dict) -> None:
     gap_at_landing = type(env)._gap_at_landing.__get__(env)
 
     def _conflicts():
-        old = set(env.in_conflict)
+        old, old_dep = set(env.in_conflict), set(getattr(env, "dep_conflict", ()))
         r = conflicts()
         log["losses"] += [list(pair) for pair in sorted(env.in_conflict - old)]
+        # (stage 3: an arrival and a departure on its climb-out, the departure named as no aircraft under control)
+        log["losses"] += [[a, "departure " + d] for a, d in sorted(set(getattr(env, "dep_conflict", ())) - old_dep)]
         return r
 
     def _advance(seconds):
