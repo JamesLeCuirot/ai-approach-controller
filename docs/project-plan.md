@@ -2914,6 +2914,59 @@ What is left of an emergency's delay is the planner's own way in, not the order.
 
 **Stacks emptied in order: a count.** Stage 4's gate asks for it, and nothing counted it. A session now counts every aircraft that stops holding at a fix, and those that do so while an aircraft that began to hold there before them is still holding (out of turn; an emergency's leaving is in turn). `fly --stack-order` adds the two columns to a flight's scores. The planner alone, 48 practice sessions with an emergency in each: 88 aircraft left a stack, one out of turn.
 
+### The second round and after: what each lesson is worth, and the way out of a stall (6 and 7 December)
+
+**The second network** was taught every surprise together: emergencies, landing rates, closures from the teacher that gives a waiting level, and storm cells (five passes from the network kept; [`runs/pupil/teaching_round_2`](../runs/pupil/teaching_round_2/)). Alone on the eight busiest practice sessions (202 arrivals), beside the network kept flown the same way:
+
+| Alone, eight busy practice sessions | The network kept | The second network |
+| --- | --- | --- |
+| Ordinary hours: losses of separation, go-arounds, minutes per arrival | 27, 11, 18.56 | 17, 13, 18.75 |
+| An emergency: minutes from declaring to landing | 16.7 | 19.1 |
+| The runway closed for ten minutes: landed, go-arounds at the closed runway, losses of separation | 202, 31, 26 | 169, 4, 59 |
+| 6 NM asked for half an hour: landed, pairs inside the spacing asked, losses of separation | 202, 50, 15 | 185, 35, 23 |
+| Two storm cells, crews going round them: landed, aircraft into a cell, losses of separation | 202, 0, 24 | 175, 0, 52 |
+| A change of runway: landed, losses of separation | 200, 151 | 174, 209 |
+
+It does what each lesson showed and then, in the busiest hours, stalls: with its stacks full after the surprise it takes no more aircraft off them (4 of 30 landed in one closure session; none of 27 in one storm session, waiting for a way in that stayed wet). It gives an emergency priority, taking it off its way to the stack at once, then brings it in too short for its height or too close behind the one ahead, and the emergency itself goes around. The network kept, alone, never stalls: it flies to the closed runway and goes around.
+
+**With trying before it speaks**, the flights that count (one session an arm so far; each takes most of an hour beside the rest):
+
+| With trying | The network kept | The second network |
+| --- | --- | --- |
+| 6 NM asked for half an hour, the busiest session (28 arrivals) | 28 landed, 0 losses of separation, 1 pair inside the spacing, 29.5 min | 28 landed, 0 losses of separation, 0 pairs inside, 32.3 min |
+| The runway closed for ten minutes, session 35 (27 arrivals) | 27 landed, 6 go-arounds at the closed runway, 22.8 min | 27 landed, no go-around, 0 losses of separation, 24.3 min |
+| Two storm cells, crews going round them, session 17 (30 arrivals) | 30 landed, none into a cell, 0 losses of separation, 0 go-arounds, 19.7 min | 30 landed, none into a cell, 1 loss of separation, 1 go-around, 24.4 min |
+
+Trying catches the stall, as it catches most of what a network alone gets wrong. The closure lesson is a clear gain: no aircraft is flown to a closed runway. The rate lesson keeps the spacing, at three minutes an arrival more. The weather lesson is a loss.
+
+**The weather needs no lesson.** With crews that go round a cell by themselves, leave a hold a cell comes to, and cells drawn clear of the stacks, the network kept has no aircraft into a cell: none alone in the eight sessions, none with trying, and no loss of separation with it. What the planner adds, and the network learnt from it, is waiting while every way in is wet; that costs minutes, fills the stacks, and gave a loss of separation and a go-around the network kept does not have. So the next network is taught everything but the weather. Its weather inputs stay, unused.
+
+**An emergency.** The third fit gave the emergency lesson more weight (260 emergency hours from the back of the queue, every answer for the aircraft that has declared counting five times). Alone it is no better: the emergency still goes around in the busiest sessions. With trying, the minutes from declaring to landing:
+
+| Trying before it speaks | Session 35 | Session 20 |
+| --- | --- | --- |
+| The network kept | 16.3 | 13.2 |
+| The network kept, the emergency's minutes weighed (`--weigh-emergency 1`) | 17.0 | 13.0 |
+| The first network taught | 16.8 | 12.5 |
+| The first network taught, weighed | 14.8 (a go-around elsewhere) | 12.5 |
+| The second network taught, weighed | 16.9 | 9.6 |
+| The planner alone with priority (it loses separation; for the time only) | 14.4 | 10.0 |
+
+No loss of separation in any of them. Weighing the emergency's minutes does nothing for a network that was never shown priority, and brings a taught network to the planner's own time in one session of two. Not settled; more sessions are flying.
+
+**The way out of a stall: takeover hours.** The teacher's own hours never show a stall, so nothing in them shows the way out. The network's own flights cannot be learnt from as they are: the teacher's marks in them come from a plan that ran on as if it had been obeyed, and in a stalled flight they mark five aircraft that are still holding as released. So hours were recorded where a taught network flies alone to a minute drawn between 20 and 45, and the teacher then takes the traffic as it stands, every aircraft handed over again where it is, and flies the rest (`teach --pupil <network> --takeover 20 45`; [`runs/pupil/teaching_round_3`](../runs/pupil/teaching_round_3/)). Only the teacher's part is kept: it is really flying, so its marks are sound, and it begins from wherever the network had got to. 170 such hours (busy hours with closures and rates, hard hours, hours with storm cells), fitted with a quarter of the earlier sets, gave the fourth network. Alone on the same eight sessions:
+
+| Alone: landed of 202 | The second network | The fourth (with takeover hours) |
+| --- | --- | --- |
+| The runway closed for ten minutes | 169 | 202 |
+| 6 NM asked for half an hour | 185 | 202 |
+| A change of runway | 174 | 202 |
+| Two storm cells | 175 | 181 |
+
+The stall is gone wherever it was a stall. In the storm session it is the weather wait, which the teacher has too.
+
+**Stacks in order, the taught networks.** Alone, the fourth network takes about one aircraft in eight off a stack out of turn (19 of 134 with a closure, 11 of 114 at a landing rate), and half of those from above an aircraft still holding below. The planner alone: one in 88. With trying the counts so far are small (2 of 18 for the network kept in the storm session, none in three emergency sessions). To be measured on the network that comes out of this.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
