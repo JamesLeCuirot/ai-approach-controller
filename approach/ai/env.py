@@ -466,6 +466,16 @@ class SpeedEnv(gym.Env if gym else object):
         getattr(self.controller, "rules", self.controller).departures_list = (self.session.world.departures
                                                                               if self.departures_on else None)
         self.dep_conflict: set[tuple[str, str]] = set()
+        # others (stage 3, off): the other real traffic near Gatwick with an airline's call sign, replayed where it
+        # really was (World.others); "others_list" gives it ready-made (a session carried on after a change of runway)
+        self.others_on = bool(options.get("others") or options.get("others_list") is not None)
+        if options.get("others_list") is not None:
+            self.session.world.others = [dict(o) for o in options["others_list"]]
+        elif options.get("others"):
+            from approach.data.other_traffic import others_for
+
+            self.session.world.others = others_for(d, self.airport, start, start + self.window_s)
+        self.other_conflict: set[tuple[str, str]] = set()
         # storms: storm cells for the session (approach.sim.storms): a list of cells, or how many to draw (by the
         # crews' seed, so that a session flown again has the same weather). The world says of each aircraft whether
         # it is inside one, the safety check keeps back a heading into one, and the aircraft that go into one
@@ -747,6 +757,19 @@ class SpeedEnv(gym.Env if gym else object):
             self.dep_conflict = dnow
             if fresh:
                 self.counts["losses_with_departures"] = self.counts.get("losses_with_departures", 0) + len(fresh)
+        if getattr(self, "others_on", False):  # an arrival and the other traffic, replayed (stage 3)
+            elev = self.session.world.runway.elevation_ft
+            onow = set()
+            for cs, x, y, alt, _ in self.session.world.other_positions():
+                if alt < elev + DEP_TOWER_FT:
+                    continue
+                for a in views:
+                    if abs(a.alt_ft - alt) < 900 and distance_xy(a.x, a.y, x, y) < 3.0 - 0.1:
+                        onow.add((a.cs, cs))
+            fresh = onow - self.other_conflict
+            self.other_conflict = onow
+            if fresh:
+                self.counts["losses_with_others"] = self.counts.get("losses_with_others", 0) + len(fresh)
         new = now - self.in_conflict
         self.in_conflict = now
         if new:

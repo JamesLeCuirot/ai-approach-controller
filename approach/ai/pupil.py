@@ -2964,7 +2964,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         closed: list[dict] | None = None, storms: int | list | None = None,
         crews_avoid: bool = False, change: dict | None = None,
         stack_order: bool = False, takeover: tuple[float, float] | None = None,
-        change_unseen: bool = False, change_cutoff: bool = False, departures: bool = False) -> tuple[list[dict], dict]:
+        change_unseen: bool = False, change_cutoff: bool = False, departures: bool = False,
+        others: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -3028,7 +3029,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                            **({"closed": shut} if shut else {}),
                            **({"storms": s.get("storms") or storms} if s.get("storms") or storms else {}),
                            **({"crews_avoid": True} if crews_avoid else {}),
-                           **({"departures": True} if departures else {})})
+                           **({"departures": True} if departures else {}),
+                           **({"others": True} if others else {})})
 
         def aboard(k: int = 0):
             ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
@@ -3111,7 +3113,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                    # (departures: those still to go, from the other runway's end, on their own times)
                                    **({"departures_list": [{**d, "ready_s": d["ready_s"] - at} for d in
                                                            env.session.world.departures if d["gone_s"] is None]}
-                                      if departures else {})})
+                                      if departures else {}),
+                                   # (the other traffic: the rest of its tracks, on the new clock)
+                                   **({"others_list": [{"cs": o["cs"], "track": [(p[0] - at, *p[1:]) for p in o["track"]]}
+                                                       for o in env.session.world.others]}
+                                      if others else {})})
                 # (its planner takes the aircraft already in the stacks in the order of their heights)
                 getattr(env.controller, "rules", env.controller).adopting_until = ADOPT_S
                 ctl, tries = aboard(1)
@@ -3194,6 +3200,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **({**(info.get("departures") or {}),
                          "losses_with_departures": info["counts"].get("losses_with_departures", 0)}
                         if departures else {}),
+                     # the other traffic (stage 3): losses of separation between an arrival and one of them
+                     **({"losses_with_others": info["counts"].get("losses_with_others", 0)} if others else {}),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
@@ -3953,6 +3961,10 @@ def main() -> None:
                    help="stage 3: the hour's real Gatwick departures from the runway in use, each taking off when "
                         "the runway allows from when it really took off (World.departures); the rows say how long "
                         "they waited and any loss of separation with one")
+    a.add_argument("--others", action="store_true",
+                   help="stage 3: the other real traffic near Gatwick with an airline's call sign (Heathrow's, other "
+                        "airports', overflights), replayed where it really was (World.others); the safety check and "
+                        "trying see it, and the rows count any loss of separation with it")
     a.add_argument("--change-cutoff", action="store_true",
                    help="with --change: the change takes effect when the last aircraft chosen for the old runway, "
                         "chosen five minutes before while the aircraft are being vectored, has landed (fly: "
@@ -4115,7 +4127,7 @@ def main() -> None:
                                     for a, b in args.closed or []],
                             storms=args.storms, crews_avoid=args.crews_avoid, stack_order=args.stack_order,
                             change_unseen=args.change_unseen, change_cutoff=args.change_cutoff,
-                            departures=args.departures,
+                            departures=args.departures, others=args.others,
                             change={"at_s": args.change * 60.0} if args.change is not None else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)

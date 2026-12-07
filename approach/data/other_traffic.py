@@ -26,6 +26,7 @@ import functools
 import gzip
 import json
 import math
+import re
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -173,6 +174,45 @@ def departures_for(day: str, airport, start: float, end: float, runway: str) -> 
             out.append({"cs": o.get("callsign") or o["hex"], "ready_s": round(t0 - start, 1), "track": track,
                         "gone_s": None})
     return sorted(out, key=lambda d: d["ready_s"])
+
+
+# Other traffic replayed in the simulated world (stage 3): only aircraft with an airline's call sign (three letters
+# and a number), which fly by instruments and are separated from Gatwick's arrivals; a private aircraft or a
+# helicopter flying by sight in Gatwick's airspace is given traffic information, not separation.
+AIRLINE_CS = re.compile(r"^[A-Z]{3}[0-9]")
+
+
+@functools.lru_cache(maxsize=8)
+def _day_others(icao: str, day: str) -> tuple:
+    path = other_path(icao, date.fromisoformat(day))
+    if not path.is_file():
+        return ()
+    with gzip.open(path, "rt") as f:
+        other = json.load(f)
+    return tuple(o for o in other["aircraft"] if o["kind"] == "other")
+
+
+def others_for(day: str, airport, start: float, end: float) -> list[dict]:
+    """Stage 3: the other traffic near Gatwick between ``start`` and ``end`` (seconds since 1970) with an airline's
+    call sign (AIRLINE_CS): Heathrow's departures and arrivals, other airports' traffic and overflights, as the
+    simulated world replays them (World.others): each {"cs", "track": [(seconds from ``start``, x, y, alt_ft)]},
+    from a minute before ``start`` to a minute after ``end``. The saved points are 15 s apart, and only near the
+    RMAs (OTHER_STEP_S, NEAR_RMA_NM)."""
+    out = []
+    for o in _day_others(airport.icao, day):
+        cs = (o.get("callsign") or "").strip()
+        if not AIRLINE_CS.match(cs):
+            continue
+        track = []
+        for p in o["track"]:
+            alt = _alt(p[3]) if len(p) > 3 else None
+            if p[1] is None or alt is None or not start - 60 <= p[0] <= end + 60:
+                continue
+            x, y = airport.grid.to_xy(p[1], p[2])
+            track.append((round(p[0] - start, 1), x, y, alt))
+        if len(track) >= 2:
+            out.append({"cs": cs, "track": sorted(track)})
+    return out
 
 
 def releases(icao: str = "EGKK") -> list[dict]:

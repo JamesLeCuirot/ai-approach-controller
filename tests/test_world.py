@@ -616,3 +616,19 @@ def test_a_departure_takes_off_only_when_the_runway_allows_as_real_ones_did():
     cs, x, y, alt = W.World.departed_positions(w, 1080.0)[0]
     assert cs == "A" and abs(x + 1.5) < 1e-9 and abs(alt - 1300.0) < 1e-9
     assert all(c != "A" for c, *_ in W.World.departed_positions(w, 1050.0 + 61.0))  # its track has ended
+
+
+def test_other_traffic_is_where_it_really_was_between_points_close_enough_together():
+    """Stage 3: a replayed aircraft is placed along its real track between two of its points (15 s apart in the
+    saved files), not where two points are more than a minute apart, and not before its first or after its last;
+    with the departures, the safety check is given both, the others marked as traffic."""
+    from approach.sim.world import World
+
+    w = World.__new__(World)
+    w.t, w.departures = 30.0, []
+    w.others = [{"cs": "BAW1", "track": [(0.0, 0.0, 0.0, 6000.0), (15.0, 1.5, 0.0, 6300.0), (120.0, 9.0, 0.0, 9000.0)]}]
+    (cs, x, y, alt, kind), = w.other_positions(7.5)
+    assert (cs, kind) == ("BAW1", "traffic") and x == pytest.approx(0.75) and alt == pytest.approx(6150.0)
+    assert w.other_positions(60.0) == []  # between points 105 s apart: not shown
+    assert w.other_positions(-1.0) == [] and w.other_positions(121.0) == []
+    assert [p[0] for p in w.traffic_positions(7.5)] == ["BAW1"]

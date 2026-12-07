@@ -36,6 +36,7 @@ depend on ``pilots``:
 
 from __future__ import annotations
 
+import bisect
 import contextlib
 import functools
 import io
@@ -73,6 +74,7 @@ DEP_AFTER_DEPARTURE_S = 60.0
 DEP_ARRIVAL_CLEAR_S = 20.0
 # (A departure lines up and rolls only when it can be airborne by these rules, so no arrival meets it on the runway:
 # the landing before is long clear, and the next arrival is still at least DEP_ARRIVAL_CLEAR_S out when it lifts.)
+OTHER_GAP_S = 60.0  # others: a replayed aircraft is shown only between two of its points no further apart than this
 # Crews that go round weather by themselves (World.avoid_weather): a crew looks AVOID_AHEAD_S of flying or
 # AVOID_AHEAD_NM along its way, whichever is further, for a storm cell (or AVOID_MARGIN_NM from one), and turns
 # the least that clears it, in steps of AVOID_STEP_DEG up to AVOID_MOST_DEG, to the side that needs the smaller
@@ -563,6 +565,10 @@ class World:
         # [(seconds after take-off, x, y, alt_ft)], "gone_s" (when it took off here; None while it waits)}; none
         # unless a session gives them (_departures_tick)
         self.departures: list[dict] = []
+        # others (stage 3, off): the other real traffic near Gatwick, replayed along its real tracks at its real
+        # times (approach.data.other_traffic.others_for): each {"cs", "track": [(t, x, y, alt_ft)]}. It does not
+        # answer to the controller: it is where it really was.
+        self.others: list[dict] = []
         self.last_departure_t = -1e9
         self.storms: list[dict] = []  # storm cells drifting across the sector (approach.sim.storms); none unless a session sets them
         # avoid_weather: crews turn away from a storm cell by themselves (see AVOID_AHEAD_S); off, they fly into one
@@ -985,6 +991,32 @@ class World:
                     out.append((d["cs"], a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f))
                     break
         return out
+
+    def other_positions(self, t: float | None = None) -> list[tuple[str, float, float, float, str]]:
+        """Where each of the other traffic is (cs, x, y, alt_ft, "traffic"), between two of its real points no more
+        than OTHER_GAP_S apart; none where it has no such points."""
+        t = self.t if t is None else t
+        out = []
+        for o in self.others:
+            tr = o["track"]
+            ts = o.get("ts")
+            if ts is None:
+                ts = o["ts"] = [p[0] for p in tr]
+            k = bisect.bisect_right(ts, t)
+            if k == 0 or k == len(tr):
+                continue
+            a, b = tr[k - 1], tr[k]
+            if b[0] - a[0] > OTHER_GAP_S:
+                continue
+            f = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0.0
+            out.append((o["cs"], a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f,
+                        "traffic"))
+        return out
+
+    def traffic_positions(self, t: float | None = None) -> list[tuple]:
+        """The departures on their climb-outs and the other traffic (stage 3), for the safety check: (cs, x, y,
+        alt_ft) for a departure, (cs, x, y, alt_ft, "traffic") for the rest."""
+        return self.departed_positions(t) + self.other_positions(t)
 
     def _speed_factor(self, alt_ft: float, cas_kt: float) -> float:
         """descents="by_speed": the descent rate's factor for the aircraft's airspeed; 1 otherwise."""

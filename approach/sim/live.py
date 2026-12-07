@@ -117,7 +117,8 @@ class LiveSession:
                               self.airport.transition_altitude_ft)
         if self.safety:
             self.safety.now = self.t  # (for cells that move)
-            self.safety.others = self.world.departed_positions if self.world.departures else None
+            self.safety.others = (self.world.traffic_positions if (self.world.departures or self.world.others)
+                                  else None)
         ok, reason = self.safety.review(instr, self.views) if self.safety else (True, "")
         if ok:
             self.world.instruct(instr)

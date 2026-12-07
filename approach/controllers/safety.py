@@ -553,12 +553,13 @@ class SafetyCheck:
             if self.others is not None and others_at is None:
                 others_at = [self.others(self.now + (k + 1) * STEP_S) for k in range(pred.shape[1])]
             for k in range(pred.shape[1]):
-                for cs, x, y, alt in (others_at[k] if others_at else ()):
+                for o in (others_at[k] if others_at else ()):
+                    cs, x, y, alt = o[:4]
                     if alt < floor:
                         continue
                     h, v = math.hypot(x - me[k, 0], y - me[k, 1]), abs(alt - me[k, 2])
                     if h < H_SEP_NM and v < V_SEP_FT:
-                        return k, "departure " + cs, h, v
+                        return k, (o[4] if len(o) > 4 else "departure") + " " + cs, h, v
                 for j, other in enumerate(names):
                     if j == i:
                         continue
