@@ -1637,7 +1637,7 @@ def test_the_weathers_columns_say_where_a_cell_is_and_which_way_round():
     cells = [{"x": 0.0, "y": 13.0, "r": 3.0, "vx": 0.0, "vy": 0.0}]  # its edge 10 NM ahead, due north
     day = {"rate_nm": 0.0, "closes_s": None, "opens_s": None, "storms": cells, "course": 258.0, "dry_join": 14.0}
     row = P.features(a, 100.0, geo, [1, 30, 5, 7], day)
-    wx = row[P.WX:]
+    wx = row[P.WX:P.DEP]
     assert len(row) == P.N_FEATURES and len(wx) == 8
     assert wx[0] == pytest.approx(1.0 - 160.0 / 600.0)  # 10 NM at 240 kt: just over two and a half minutes
     assert wx[1] != 0.0 and abs(wx[1]) <= 1.0  # a turn clears it
@@ -1645,10 +1645,10 @@ def test_the_weathers_columns_say_where_a_cell_is_and_which_way_round():
     b = math.radians(0.0 - 258.0)
     assert wx[4] == pytest.approx(math.sin(b)) and wx[5] == pytest.approx(math.cos(b))  # due north, from the course
     assert wx[6] == pytest.approx(0.3) and wx[7] == 0.0  # the base leg clear from a 14 NM final
-    away = P.features({**a, "hdg": 180.0, "around": True}, 100.0, geo, [1, 30, 5, 7], {**day, "dry_join": None})[P.WX:]
+    away = P.features({**a, "hdg": 180.0, "around": True}, 100.0, geo, [1, 30, 5, 7], {**day, "dry_join": None})[P.WX:P.DEP]
     assert away[0] == 0.0 and away[1] == 0.0 and away[2] == 1.0 and away[3] == pytest.approx(0.5)
     assert away[6] == 1.0 and away[7] == 1.0  # no base leg clear
-    on_final = P.features({**a, "loc": True}, 100.0, geo, [6, 0, 2, 3], day)[P.WX:]
+    on_final = P.features({**a, "loc": True}, 100.0, geo, [6, 0, 2, 3], day)[P.WX:P.DEP]
     assert on_final[:6] == [0.0] * 6 and on_final[6] == pytest.approx(0.3)
     assert storms.turn_round(cells, 0.0, 0.0, 0.0, 240.0, 0.0, 0.0, 100.0) in (20.0, 30.0, 40.0)  # right before left
     assert storms.turn_round(cells, 0.0, 0.0, 180.0, 240.0, 0.0, 0.0, 100.0) == 0.0
@@ -1874,3 +1874,22 @@ def test_the_ladder_lesson_counts_the_answers_for_aircraft_of_a_stack_more():
     assert P.at_a_stack(x).tolist() == [[True, True, True, False]]
     assert P.lesson_weights(x, changed).tolist() == [[1.0, 10.0, 1.0, 10.0]]
     assert P.lesson_weights(x, changed, stack_weight=5.0).tolist() == [[5.0, 50.0, 5.0, 10.0]]
+
+
+def test_with_traffic_turns_an_aircraft_losing_separation_with_traffic_is_tried_on_turns_away():
+    """Stage 3: with traffic_turns, an aircraft going direct to its stack that a copy shows losing separation with
+    a departure or the other traffic is also tried on 30 and 60 degrees either way, held as long as the copies fly;
+    forced so (kind 12), it flies that heading whatever it was doing. Off, or for a loss with another arrival, not."""
+    tries, _ = _trying({"BBB2": [2, 0, 6, 1]}, {}, None)
+    tries.flight.geo = P.geometry("26L")
+    plain = tries.alternatives("BBB2", losing=True, traffic=True)
+    assert not [c for c in plain if c[1] == 12]
+    tries.traffic_turns = True
+    turns = [c for c in tries.alternatives("BBB2", losing=True, traffic=True) if c[1] == 12]
+    assert len(turns) == 4 and all(len(c) == 4 and c[3] == tries.horizon_s for c in turns)
+    assert len({c[2] for c in turns}) == 4
+    assert not [c for c in tries.alternatives("BBB2", losing=True) if c[1] == 12]
+    flight = object.__new__(P.Flight)
+    flight.forced = {}
+    flight.force("BBB2", 12, turns[0][2], 1e9)
+    assert flight.forced["BBB2"][0] == (1, 1e9) and flight.forced["BBB2"][1] == (turns[0][2], 1e9)

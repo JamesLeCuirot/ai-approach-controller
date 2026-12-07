@@ -985,7 +985,12 @@ class Flight:
         aircraft on a way straight in: only if it is low enough there to come onto the glide path; if it is not,
         the way in is given up (_closing). ``kind`` 11: until then, and for as long as the aircraft ``answer`` (a
         callsign) is flying and not yet on the localiser, it stays on the heading it has (_waits): room made for an
-        aircraft on a way straight in."""
+        aircraft on a way straight in. ``kind`` 12: until then it flies the heading ``answer`` (a heading class),
+        whatever it was doing (a turn away from traffic for one going direct to a fix or holding: traffic_turns)."""
+        if kind == 12:
+            held = self.forced.setdefault(cs, {})
+            held[0], held[1] = (1, until), (answer, until)
+            return
         if kind == 9:
             self.way_plan[cs] = until
             return
@@ -1931,7 +1936,7 @@ class Trying:
                  level_holds: bool = True, second: bool = False, record: bool = False,
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
                  way_in: bool = False, shorter: bool = False, priority: bool = False, urgent_weight: float = 0.0,
-                 urgent_way: bool = False):
+                 urgent_way: bool = False, traffic_turns: bool = False):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1940,6 +1945,13 @@ class Trying:
         self.gaps, self.idle, self.turn_ins, self.to_go = gaps, idle, turn_ins, to_go
         self.margin_nm, self.level_holds, self.second = margin_nm, level_holds, second
         self.catch_ft = catch_ft
+        # traffic_turns (stage 3, off): an aircraft a copy shows losing separation with a departure or the other
+        # traffic is tried on turns of 30 and 60 degrees either way from its track, held for as long as the copies
+        # fly, whatever it was doing (kind 12): a climbing aircraft passes through every level, and one going
+        # direct to its stack or holding had only its descent stopped at the thousand above or below to try
+        # (practice sessions 15 and 41, 7 December 2026: an arrival coming down north-west of the field through a
+        # Heathrow departure)
+        self.traffic_turns = traffic_turns
         self.way_slowed = way_slowed
         self.final_levels = final_levels
         # priority: an aircraft in an emergency (its view says so) is given priority (_priority): off its stack at
@@ -1995,7 +2007,7 @@ class Trying:
                                        + copy.get("departure_minutes", 0.0)))
 
     def alternatives(self, cs: str, going_around: bool = False, losing: bool = False,
-                     weather: bool = False) -> list[tuple]:
+                     weather: bool = False, traffic: bool = False) -> list[tuple]:
         """The changes to try for an aircraft, from what it has been told: (aircraft, kind of answer, answer), and
         for one that is to be held longer than the rest, for how long. ``going_around``: the copy showed this
         aircraft going around. ``losing``: it showed it in a loss of separation. ``weather``: it showed it going
@@ -2042,6 +2054,11 @@ class Trying:
             # going direct to a fix or holding at one, and a copy shows it going into a storm cell: on a heading
             # instead (the pupil's own), for as long as the copies fly
             out.append((cs, 0, 1, self.horizon_s))
+        if traffic and getattr(self, "traffic_turns", False) and v is not None and not on_final:
+            # losing separation with a departure or the other traffic: turned 30 or 60 degrees either way from
+            # where it is going, for as long as the copies fly (see the class's traffic_turns)
+            k = hdg_class(getattr(v, "trk", None) or getattr(v, "hdg", 0.0), self.flight.geo)
+            out += [(cs, 12, (k - 1 + d) % 72 + 1, self.horizon_s) for d in (-6, 6, -12, 12)]
         if getattr(self.flight, "no_climbs", False) and v is not None and v.alt_ft >= CLIMB_FROM_FT:
             out = [c for c in out if not (c[1] == 2 and is_climb(c[2], v.alt_ft))]  # no climb is tried
         return out
@@ -2151,7 +2168,10 @@ class Trying:
         losing = {cs for b in base for pair in b["losses"] for cs in pair}
         going = {cs for b in base for cs in b["go_arounds"]}
         wet = {cs for b in base for cs in b.get("cells", ())}
-        cands = [c for cs in sorted(involved) for c in self.alternatives(cs, cs in going, cs in losing, cs in wet)]
+        with_traffic = {cs for b in base for pair in b["losses"]
+                        if any(str(p).startswith(("departure ", "traffic ")) for p in pair) for cs in pair}
+        cands = [c for cs in sorted(involved)
+                 for c in self.alternatives(cs, cs in going, cs in losing, cs in wet, cs in with_traffic)]
         if not cands:
             return
         n, kept = len(seeds), None
@@ -2955,7 +2975,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_catch_ft: float = 0.0,
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
-        trying_way_in: bool = False, trying_shorter: bool = False,
+        trying_way_in: bool = False, trying_shorter: bool = False, trying_traffic_turns: bool = False,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
@@ -3041,6 +3061,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             level_holds=trying_level_holds, second=trying_second, record=looks is not None,
                             judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                             quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
+                            traffic_turns=trying_traffic_turns,
                             way_slowed=trying_way_slowed, final_levels=trying_final_levels,
                             priority=trying_priority, urgent_weight=trying_urgent_weight,
                             urgent_way=trying_urgent_way)
@@ -4014,6 +4035,10 @@ def main() -> None:
     a.add_argument("--sift", action="store_true",
                    help="with --trying: try each change with the first set of crews alone, and fly the other sets "
                         "only for the six that helped most there")
+    a.add_argument("--traffic-turns", action="store_true",
+                   help="with --trying and --departures or --others: an aircraft a copy shows losing separation with "
+                        "a departure or the other traffic is tried on turns of 30 and 60 degrees either way, held for "
+                        "as long as the copies fly (Trying traffic_turns, off)")
     a.add_argument("--way-in", action="store_true",
                    help="with --trying: a look for a way straight in. Where a look shows no trouble, an arrival on "
                         "its way to a stack from the approach side is tried straight towards the final approach, "
@@ -4120,6 +4145,7 @@ def main() -> None:
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
+                            trying_traffic_turns=args.traffic_turns,
                             trying_shorter=args.shorter, level_margin_ft=args.level_margin,
                             trying_way_slowed=args.way_slowed,
                             stack_seen=True if args.stack_seen else None, trying_final_levels=args.final_levels,
