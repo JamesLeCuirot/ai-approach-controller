@@ -1791,3 +1791,21 @@ def test_the_look_for_an_emergency_takes_it_off_its_stack_only_where_the_copies_
     assert tries._urgent_look(900.0, {"AAA1"}, [1, 2]) is False and len(asked) == 2  # on a way in already
     assert forced == []
 
+
+
+def test_the_network_kept_flies_with_its_pair_as_standard():
+    """From 7 December (the user's decision) the network kept is flown with the fifth taught network as its pair,
+    answering only while a landing rate or a closure is told; any other network flies alone. And the look for an
+    emergency is on in fly as standard."""
+    from approach.live.shadow import KEPT_NETWORK
+
+    if not (KEPT_NETWORK.exists() and P.KEPT_SURPRISE.exists()):
+        import pytest
+
+        pytest.skip("the networks are not here")
+    m = P.kept_arrangement(KEPT_NETWORK)
+    assert isinstance(m, P.Pair) and m.first == P.DAY + 1 and m.changes is False
+    other = Path(__file__).resolve().parents[1] / "runs" / "pupil" / "pupil_24_realistic_world_direct_routes.pt"
+    if other.exists():
+        assert not isinstance(P.kept_arrangement(other), P.Pair)
+    assert P.EMERGENCY_LOOK_WEIGHT == 1.0

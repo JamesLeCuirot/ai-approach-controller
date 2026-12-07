@@ -1487,6 +1487,27 @@ def _near(views: list, start: dict, margin_nm: float) -> set:
     return out
 
 
+# The standard from 7 December 2026 (the user's decision): the network kept flies with trying's look for an emergency
+# (--weigh-emergency) and with KEPT_SURPRISE, the fifth taught network, answering while a landing rate or a closure is
+# told, but not through an emergency or a change of runway (Pair emergencies=False, changes=False). On the eight
+# busiest practice hours: an emergency landed 16.0 minutes after declaring against 16.9; with a landing rate, no loss
+# of separation against 1 and 2 pairs inside the spacing against 8; with the runway closed, 1 aircraft went around at
+# the closed runway against 19 on four of the hours (and one loss of separation against none there). Ordinary hours
+# are flown exactly as by the network kept alone.
+EMERGENCY_LOOK_WEIGHT = 1.0
+KEPT_SURPRISE = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_54_surprises_no_weather.pt"
+
+
+def kept_arrangement(path) -> nn.Module:
+    """The network to fly from a file: the network kept (approach.live.shadow.KEPT_NETWORK) with KEPT_SURPRISE as its
+    pair, as standard; any other file alone."""
+    from approach.live.shadow import KEPT_NETWORK
+
+    if Path(path).resolve() == KEPT_NETWORK.resolve() and KEPT_SURPRISE.exists():
+        return Pair(load_model(path), load_model(KEPT_SURPRISE), emergencies=False, changes=False)
+    return load_model(path)
+
+
 FREE_LEVEL_S = 240.0  # a free level given after a refused hold or direct is the pupil's answer for this long (_free_level)
 CLIMB_FT = 300.0  # no_climbs: a level this far or more above where an aircraft is is a climb (less: a descent stopped)
 CLIMB_FROM_FT = 2700.0  # no_climbs: below this an aircraft may be climbed (an approach broken off low down)
@@ -3785,11 +3806,12 @@ def main() -> None:
                         "two, each at a drawn minute and place in the queue (with_surprises)")
     a.add_argument("--emergency-picks", type=float, nargs=2, default=(0.0, 1.0), metavar=("FROM", "TO"),
                    help="with --emergencies: how far down the queue the aircraft that declares is drawn from")
-    a.add_argument("--weigh-emergency", type=float, default=0.0, metavar="WEIGHT",
+    a.add_argument("--weigh-emergency", type=float, default=EMERGENCY_LOOK_WEIGHT, metavar="WEIGHT",
                    help="with --trying: in every copy's score each minute an aircraft in an emergency still has to "
                         "fly counts this much (an aircraft-minute of any other counts 0.1), with nothing forced; and "
                         "an emergency still holding or on its way to its stack is tried taken off it, and is where "
-                        "the copies come out better for it (--priority weighs 2 and forces the rest)")
+                        "the copies come out better for it (--priority weighs 2 and forces the rest). On (1) as "
+                        "standard from 7 December, the user's decision; 0 for off")
     a.add_argument("--emergency-way-in", action="store_true",
                    help="with --weigh-emergency: an emergency already on a heading is also looked for a way straight "
                         "in, made where the copies have it as safe and sooner")
@@ -3806,10 +3828,17 @@ def main() -> None:
                         "do, and turn back onto their way once it is clear; each time one does is counted")
     a.add_argument("--surprise-model", type=Path, default=None,
                    help="a second network that answers while something is out of the ordinary (an emergency "
-                        "declared, a landing rate or a closure told); --model answers the rest (Pair)")
+                        "declared, a landing rate or a closure told); --model answers the rest (Pair). With --model "
+                        "kept and none given, KEPT_SURPRISE (the standard from 7 December, the user's decision)")
+    a.add_argument("--no-surprise-model", action="store_true",
+                   help="--model alone, with no second network for surprises")
+    a.add_argument("--surprise-for-emergencies", action="store_true",
+                   help="the second network answers through an emergency too (off as standard: Pair emergencies)")
+    a.add_argument("--surprise-for-changes", action="store_true",
+                   help="the second network answers through a change of runway too (off as standard: Pair changes)")
     a.add_argument("--surprise-not-for-emergencies", action="store_true",
                    help="with --surprise-model: an emergency is not out of the ordinary for the pair, so --model "
-                        "answers through one (Pair emergencies=False)")
+                        "answers through one (Pair emergencies=False; the standard, so this changes nothing now)")
     a.add_argument("--surprise-not-for-changes", action="store_true",
                    help="with --surprise-model: a closure that does not open within half an hour (a change of runway) "
                         "is not out of the ordinary for the pair, so --model answers through it and sees it "
@@ -3932,10 +3961,12 @@ def main() -> None:
 
         model_file = network(args.model)
         looks = [] if args.trying and not args.test else None
-        rows, samples = fly(load_model(model_file) if args.surprise_model is None
-                            else Pair(load_model(model_file), load_model(args.surprise_model),
-                                      emergencies=not args.surprise_not_for_emergencies,
-                                      changes=not args.surprise_not_for_changes),
+        surprise = (None if args.no_surprise_model
+                    else args.surprise_model or (KEPT_SURPRISE if str(args.model) == "kept" else None))
+        rows, samples = fly(load_model(model_file) if surprise is None
+                            else Pair(load_model(model_file), load_model(surprise),
+                                      emergencies=args.surprise_for_emergencies and not args.surprise_not_for_emergencies,
+                                      changes=args.surprise_for_changes and not args.surprise_not_for_changes),
                             with_surprises(
                                 sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
                                             hard=tuple(args.hard) if args.hard else None, splits=args.splits),

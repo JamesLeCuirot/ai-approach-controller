@@ -285,13 +285,14 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     else:  # the network gives every instruction; the world is stepped with no choices of its own
         from approach.ai import pupil as pupil_module
 
-        flight = pupil_module.take_over(env, pupil_module.load_model(pupil), rng=random.Random(seed),
+        flight = pupil_module.take_over(env, pupil_module.kept_arrangement(pupil), rng=random.Random(seed),
                                         steady=pupil_module.STEADY, no_climbs=no_climbs)
         if trying:
             tries = pupil_module.Trying(env, flight, workers=trying, seed=seed, idle=idle, turn_ins=turn_ins,
                                         gaps=gaps, to_go=to_go, level_holds=level_holds, quicker=quicker,
                                         way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft,
-                                        way_slowed=way_slowed, final_levels=final_levels)
+                                        way_slowed=way_slowed, final_levels=final_levels,
+                                        urgent_weight=pupil_module.EMERGENCY_LOOK_WEIGHT)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     log(f"{title}; runway {runway}; winds {wind.source}; planner {json.dumps(planner)}"
         + (f"; trained network {pupil}" + ("; trying before speaking" if tries is not None else "")
@@ -437,13 +438,14 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     if pupil is not None:
         from approach.ai import pupil as pupil_module
 
-        flight = pupil_module.take_over(env, pupil_module.load_model(pupil), rng=random.Random(seed),
+        flight = pupil_module.take_over(env, pupil_module.kept_arrangement(pupil), rng=random.Random(seed),
                                         steady=pupil_module.STEADY, no_climbs=no_climbs)
         if trying:
             tries = pupil_module.Trying(env, flight, workers=trying, seed=seed, idle=idle, turn_ins=turn_ins,
                                         gaps=gaps, to_go=to_go, level_holds=level_holds, quicker=quicker,
                                         way_in=way_in, sift=sift, shorter=shorter, catch_ft=catch_ft,
-                                        way_slowed=way_slowed, final_levels=final_levels)
+                                        way_slowed=way_slowed, final_levels=final_levels,
+                                        urgent_weight=pupil_module.EMERGENCY_LOOK_WEIGHT)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     todo, handed = list(judged), {r["sim_callsign"]: r["t"] - t0 for r in judged}
     while True:
