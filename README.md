@@ -60,6 +60,7 @@ The [November 2026 status report](https://www.lecuirot.je/projects/approach-cont
 
 ## Documents
 
+- [How it works](docs/how-it-works.md): what the AI is, how it learnt, what it can do and how it gets better, in plain English with notes for machine-learning readers
 - [Project diary](diary/README.md): one entry per milestone, each with radar replays, videos, screenshots and scores
 - [Status report, November 2026](https://www.lecuirot.je/projects/approach-controller/): where the project is, with pictures and a video (the text and pictures are also in [`docs/status-report-2026-11/`](docs/status-report-2026-11/))
 - [Project plan](docs/project-plan.md): the vision, prior work, how it works, roadmap, risks and team
@@ -76,7 +77,7 @@ flowchart LR
     W -- live positions --> R["Radar screen"]
 ```
 
-Real Gatwick arrivals are replayed from ADS-B data until each is within 40 NM of Gatwick and at or below FL150, wherever it is: heading for a hold, on a direct or on a heading from the previous controller. From there the AI controls each aircraft until it is established on the ILS for 26L or 08R. A fixed safety check blocks any unsafe instruction. Every controller, including the real Gatwick controllers scored from the same traffic, is measured the same way.
+Real Gatwick arrivals are replayed from ADS-B data until each is within 40 NM of Gatwick and at or below FL150, wherever it is: heading for a hold, on a direct or on a heading from the previous controller. From there the AI controls each aircraft until it is established on the ILS for 26L or 08R. A fixed safety check blocks any unsafe instruction. Every controller, including the real Gatwick controllers scored from the same traffic, is measured the same way. [How it works](docs/how-it-works.md) explains the trained network inside the AI controller, how it was taught and how it looks ahead.
 
 ## Repo layout
 
@@ -88,7 +89,7 @@ Real Gatwick arrivals are replayed from ADS-B data until each is within 40 NM of
 | `diary/` | The project diary: one folder per milestone |
 | `approach/airports/` | Airports as data. `egkk/` is Gatwick |
 | `approach/controllers/` | The controllers (the interface in `base.py`, the rules controller) and the safety check |
-| `approach/ai/` | The learned controller, from stage 1 (empty so far) |
+| `approach/ai/` | The learned controller: the trained network (`pupil.py`), its look-ahead and the stage 1 work |
 | `approach/data/` | Pipelines for real traffic (adsb.lol ADS-B), real winds (NOAA GFS), weather reports, real arrivals and the real-controller scores |
 | `data/real/` | Every real Gatwick arrival on the chosen days, the other traffic near Gatwick, and the real controllers' scores, from adsb.lol (ODbL) |
 | `approach/live/` | Shadow mode: a live ADS-B feed (adsb.lol or adsb.fi), picking out Gatwick arrivals as they come, and the AI flying them in real time |
