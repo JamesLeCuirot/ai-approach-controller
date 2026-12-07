@@ -1746,6 +1746,17 @@ def test_a_pair_of_networks_answers_ordinary_pictures_with_one_and_surprises_wit
             z = y.clone()
             z[0, 1, P.DAY + column] = 0.5
             assert pair.out_of_the_ordinary(z, m) and same(pair(z, m), b(z, m))
+    # --surprise-not-for-changes: a closure that does not open within the half hour shown is a change, not a surprise
+    pair = P.Pair(a, b, emergencies=False, changes=False)
+    with torch.no_grad():
+        z = x.clone()
+        z[0, :3, P.DAY + 2], z[0, :3, P.DAY + 3], z[0, :3, P.DAY + 4] = 1.0, 0.0, 3.0  # closed, opens beyond 30 min
+        assert not pair.out_of_the_ordinary(z, m) and same(pair(z, m), a(z, m))
+        z[0, :3, P.DAY + 4] = 1.5  # opens in 15 minutes: a closure
+        assert pair.out_of_the_ordinary(z, m)
+        z[0, :3, P.DAY + 4] = 3.0
+        z[0, :3, P.DAY + 1] = 0.2  # a landing rate told during a change still is a surprise
+        assert pair.out_of_the_ordinary(z, m)
 
 
 def test_the_look_for_an_emergency_takes_it_off_its_stack_only_where_the_copies_come_out_better():

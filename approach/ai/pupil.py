@@ -214,6 +214,9 @@ def instructions(want: list[int], expedite: bool, s: list[int], v, geo: dict) ->
     return out
 
 
+CLOSURE_SHOWN_S = 1800.0  # a closure's opening is shown no further ahead than this (features)
+
+
 def slot_of(seconds) -> float:
     """The time to an aircraft's landing slot in the teacher's plan, as the pupil is asked to guess it: in tens of
     minutes, up to 30 minutes; -1 where it is not known."""
@@ -288,7 +291,7 @@ def features(a: dict, t: float, geo: dict, s: list[int], day: dict | None = None
     closes, opens = day.get("closes_s"), day.get("opens_s")
     out += [float(bool(a.get("emergency"))), min(rate, 5.0) / 5.0, float(opens is not None),
             min(closes or 0.0, 1800.0) / 600.0 if opens is not None else 0.0,
-            min(opens, 1800.0) / 600.0 if opens is not None else 0.0]
+            min(opens, CLOSURE_SHOWN_S) / 600.0 if opens is not None else 0.0]
     wx = [0.0] * 8
     cells = day.get("storms")
     if cells:
@@ -663,10 +666,16 @@ class Pair(nn.Module):
     no loss of separation in eight busy hours, and the pair one, with ten minutes an arrival more in session 6 where
     ``surprise`` told two aircraft of one stack to swap levels (7 December)."""
 
-    def __init__(self, ordinary: nn.Module, surprise: nn.Module, emergencies: bool = True):
+    def __init__(self, ordinary: nn.Module, surprise: nn.Module, emergencies: bool = True, changes: bool = True):
         super().__init__()
         self.ordinary, self.surprise = ordinary, surprise
         self.first = DAY if emergencies else DAY + 1  # the first of the day's columns looked at
+        # changes False: a closure that does not open again within the half hour the row shows (the old runway's end
+        # at a change of runway) is not one of them either, so ``ordinary`` answers through a change and still sees
+        # it: its order cues reckon no landing on the closed runway. Shown nothing (--change-unseen), the network
+        # kept had 21 losses of separation flying session 35 alone with a change, against 12 shown it; with trying,
+        # 2 losses and 7 go-arounds against none and 2 (7 December).
+        self.changes = changes
         self.seq, self.judges = ordinary.seq, False
         self.eval()
 
@@ -679,7 +688,13 @@ class Pair(nn.Module):
         self.ordinary.nearer = self.surprise.nearer = value
 
     def out_of_the_ordinary(self, x: torch.Tensor, mask: torch.Tensor) -> bool:
-        return bool((x[..., getattr(self, "first", DAY):DAY + 5].abs().sum(-1) * mask).sum() > 0)
+        cols = x[..., getattr(self, "first", DAY):DAY + 5].abs()
+        if not getattr(self, "changes", True):  # (a closure that never opens again in the row's half hour: a change)
+            lasting = (x[..., DAY + 4] >= CLOSURE_SHOWN_S / 600.0 - 1e-6).unsqueeze(-1)
+            keep = torch.ones_like(cols)
+            keep[..., DAY + 2 - getattr(self, "first", DAY):] = 0.0
+            cols = torch.where(lasting, cols * keep, cols)
+        return bool((cols.sum(-1) * mask).sum() > 0)
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
         return (self.surprise if self.out_of_the_ordinary(x, mask) else self.ordinary)(x, mask)
@@ -3795,6 +3810,10 @@ def main() -> None:
     a.add_argument("--surprise-not-for-emergencies", action="store_true",
                    help="with --surprise-model: an emergency is not out of the ordinary for the pair, so --model "
                         "answers through one (Pair emergencies=False)")
+    a.add_argument("--surprise-not-for-changes", action="store_true",
+                   help="with --surprise-model: a closure that does not open within half an hour (a change of runway) "
+                        "is not out of the ordinary for the pair, so --model answers through it and sees it "
+                        "(Pair changes=False)")
     a.add_argument("--change-unseen", action="store_true",
                    help="with --change: the old runway's end is not shown to the network as a closure (the world, "
                         "the copies flown when trying and the planner still have it)")
@@ -3915,7 +3934,8 @@ def main() -> None:
         looks = [] if args.trying and not args.test else None
         rows, samples = fly(load_model(model_file) if args.surprise_model is None
                             else Pair(load_model(model_file), load_model(args.surprise_model),
-                                      emergencies=not args.surprise_not_for_emergencies),
+                                      emergencies=not args.surprise_not_for_emergencies,
+                                      changes=not args.surprise_not_for_changes),
                             with_surprises(
                                 sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
                                             hard=tuple(args.hard) if args.hard else None, splits=args.splits),
