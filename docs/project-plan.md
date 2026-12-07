@@ -2967,6 +2967,30 @@ The stall is gone wherever it was a stall. In the storm session it is the weathe
 
 **Stacks in order, the taught networks.** Alone, the fourth network takes about one aircraft in eight off a stack out of turn (19 of 134 with a closure, 11 of 114 at a landing rate), and half of those from above an aircraft still holding below. The planner alone: one in 88. With trying the counts so far are small (2 of 18 for the network kept in the storm session, none in three emergency sessions). To be measured on the network that comes out of this.
 
+### The fifth network: everything but the weather, and where it stands beside the network kept (7 December)
+
+**How it was made.** Five passes from the network kept over emergencies and landing rates, closures with waiting levels, the emergency hours and the takeover hours that have no storm cells in them, every answer for an aircraft that has declared counting five times; no hour with storm cells ([`runs/pupil/teaching_round_3`](../runs/pupil/teaching_round_3/), `fit5.sh`). Alone on the eight busy sessions it lands every arrival with the runway closed, at a landing rate and in ordinary hours, and 201 of 202 with storm cells (no aircraft into a cell): the stall is gone and the weather wait with it. Alone after a change of runway one session still stalls.
+
+**With trying before it speaks**, session by session (losses of separation / go-arounds / pairs inside the spacing, minutes per arrival):
+
+| | The network kept | The fifth network |
+| --- | --- | --- |
+| Ordinary busy hours, sessions 6, 7, 10, 17, 20, 28, 35 | 0 / 3 / 3 in all | 1 / 2 / 3 in all (the loss in session 6); minutes within 0.7 either way |
+| An emergency, session 20: minutes from declaring to landing | 13.2 | 9.9 |
+| An emergency, session 35 | 16.3 | 17.1 |
+| 6 NM asked for half an hour, session 6 | 0 / 0 / 1, 29.5 | 0 / 1 / 0, 31.9 |
+| The runway closed ten minutes, session 35 | 0 / 6 / 1, all six at the closed runway, 22.8 | 0 / 0 / 1, 24.1 |
+| The runway closed ten minutes, session 17 | 0 / 7 / 0, six at the closed runway, 25.4 | 2 / 2 / 0, two at the closed runway, 27.0 |
+| A change of runway at minute 25, session 35 | 0 / 2 / 2, 12.6 min with no landing, 22.0 | 7 / 0 / 0, 20.3 min with no landing, 35.7 |
+| Two storm cells, session 17 | 0 / 0 / 0, none into a cell, 19.7 | 0 / 0 / 0, none into a cell, 20.3 |
+| Two storm cells, session 35 | 1 / 1 / 0, none into a cell, 31.2 | 0 / 0 / 0, none into a cell, 26.4 |
+
+**What it shows.** The lessons do what they are for: twelve go-arounds at a closed runway become two, every pair keeps the spacing asked, an emergency that was waiting its turn lands three minutes sooner, and without the weather lesson the storm sessions are as the network kept flies them or better. And it is not yet a network to put in the other's place: it has a loss of separation in an ordinary busy hour, two with the runway closed in the busiest session, and seven after a change of runway, where the network kept has none (the network kept has one of its own, in a storm session). By the rule for switching things on, it stays a candidate. These are one session an arm in the busiest hours; the losses are to be traced one by one, as every loss of the network kept was.
+
+**The change of runway.** Both taught networks do the same thing there: shown the old runway's end as a closure that never opens, they hold every aircraft back before the change, have thirteen in the air at it where the network kept has nine, and twenty minutes without a landing where it has twelve and a half. A change of runway is not a closure: the other end opens as this one shuts. `fly --change-unseen` (branch `wip/change-unseen`, off) leaves the old runway's end out of the network's picture, as it is out of the network kept's by its never having learnt it; trying's copies still have the closed runway in them, so an aircraft that would arrive after the change is still held back. Being flown.
+
+**Stacks in order, with trying.** In ordinary hours the fifth network takes 4 of 48 aircraft off a stack out of turn and the network kept 3 of 25 in the two sessions counted; with a closure 11 of 46, after a change of runway 14 of 32. Stage 4 asks for stacks emptied in order: neither network does it strictly, and the taught one less so when the stacks are full. A rule in the safety check (no aircraft leaves a stack while one that was in it first is still holding) is the obvious next thing to try, off until measured.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
