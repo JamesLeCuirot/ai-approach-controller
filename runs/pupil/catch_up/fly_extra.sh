@@ -1,0 +1,27 @@
+#!/bin/bash
+# THE ARRANGEMENT (7 December, 10:10 UTC), trying before it speaks, from the frozen worktree /home/user/aac-arr-fly:
+# the network kept; the fifth taught network answering only while a landing rate or a closure is told
+# (--surprise-not-for-emergencies --surprise-not-for-changes); the look for an emergency; no level rule.
+# EXTRA="--catch-up 300" bash fly_extra.sh <tag> <practice|emergency|closed|rate|storms|change> <sessions...>
+cd /home/user/aac-arr-fly || exit 1
+SC=/tmp/claude-0/s/673045013810/scratchpad
+E=${OUT:-$SC/catch}
+export PYTHONWARNINGS=ignore
+unset APPROACH_EXPEDITES APPROACH_LEVEL_MARGIN_FT APPROACH_STACK_SEEN APPROACH_STACK_LEVELS APPROACH_STACK_ORDER
+tag=$1; arm=$2; shift 2
+case $arm in
+  practice) more="" ;;
+  emergency) more="--emergency 20 0.9" ;;
+  rate) more="--rate 10 40 6" ;;
+  closed) more="--closed 20 30" ;;
+  storms) more="--storms 2 --crews-avoid" ;;
+  change) more="--change 25" ;;
+  *) echo "which arm?"; exit 1 ;;
+esac
+for a in "$@"; do
+  out=$E/${tag}_session_${a}_${arm}
+  [ -f $out.csv ] && continue
+  .venv/bin/python -m approach.ai.pupil fly --model kept --sessions 48 --trying 2 --descents by_speed --slowing needed --stack-order --surprise-model $SC/teach/fit/pupil_54_no_weather.pt --surprise-not-for-emergencies --surprise-not-for-changes --weigh-emergency 1 $EXTRA $more --part $a $((a + 1)) --out $out > $out.log 2>&1
+  echo "$(date -u '+%F %T') $tag $arm session $a: $(grep TOTAL $out.log | cut -c7-220)" >> $E/eval.log
+done
+echo "$(date -u '+%F %T') $tag $arm done: $*" >> $E/eval.log
