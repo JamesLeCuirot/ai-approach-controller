@@ -3023,9 +3023,58 @@ The stall is gone wherever it was a stall. In the storm session it is the weathe
 
 No loss of separation and no go-around in any of the six flights, and the minutes per arrival of the whole session within 0.4 either way. Where the emergency was waiting in a stack with room to take it out (session 35) it lands two minutes sooner, as the planner's priority has it; where it was not, nothing changes. Three sessions; the other busy sessions are to be flown.
 
+Three more sessions since (7, 10 and 17), six in all:
+
+| Minutes from declaring to landing | 35 | 20 | 6 | 7 | 10 | 17 | Mean |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The network kept | 16.3 | 13.2 | 17.0 | 16.4 | 23.4 | 16.8 | 17.2 |
+| With the look | 14.2 | 13.0 | 17.7 | 15.8 | 18.6 | 16.7 | 16.0 |
+
+No loss of separation in any of the twelve flights, and no more go-arounds with the look than without (two in session 10 either way, none against one in session 17).
+
 **The stack rule on a hard hour.** The first hard hours' record has one loss of separation in twelve hours (its session 6). Flown again with one level to one aircraft in a stack: 36 landed, no loss of separation, no go-around, half a minute an arrival more (19.2 against 18.7). The other eleven hours are being flown; the rule is switched on only by the user's decision.
 
 **The pair, more sessions.** With the runway closed for ten minutes, sessions 10, 20 and 28 as well: no loss of separation and no go-around in any (seven sessions now: one loss of separation, no aircraft flown to the closed runway). At a landing rate, session 7 as well: no loss of separation, every pair at the spacing asked (four sessions, none with a loss).
+
+Sessions 10 and 20 since, and session 24 with the runway closed. At a landing rate, six sessions (158 arrivals): no loss of separation, one pair inside the spacing asked (the network kept: one loss of separation and eight pairs inside), at 23.4 minutes an arrival against 22.2. With the runway closed, eight sessions (202 arrivals): one loss of separation, two aircraft flown to the closed runway (sessions 6 and 24, one each).
+
+### Stacks in order: three rules tried in the safety check, and why none of them makes it so (7 December)
+
+Stage 4 asks for stacks built and emptied in order. The count is in every flight flown with `fly --stack-order`: an aircraft that stops holding at a fix while one that began to hold there before it is still holding has left out of turn (an emergency's leaving is in turn), and one that leaves while another is holding more than 300 ft below it has left from above. The planner alone takes 1 aircraft in 88 off a stack out of turn. The networks do not keep the order by themselves.
+
+**Three rules, as options of the safety check, off** (branch `wip/stack-order`; the environment variable `APPROACH_STACK_ORDER`; the first two are on the main branch). Each keeps an instruction back; none changes one. An aircraft that has declared an emergency is never kept back.
+
+- `first`: no aircraft is taken out of its hold while one that began to hold at that fix before it is still holding there.
+- `bottom`: none is taken out while another is holding there more than 300 ft below it.
+- `built`: as `bottom`, and no aircraft of a stack is given a level at or below that of one ahead of it there (one that began to hold there before it; for one still on its way, every aircraft holding there).
+
+**A quick look, the networks alone** (no trying, a minute a flight: more losses of separation than a flight that counts, and the same for every rule, so it shows what a rule does to the stacks and little else). The network kept on the eight busy practice sessions (202 arrivals); the pair of networks on four of them with the runway closed for ten minutes, and on the same four at a landing rate of 6 NM (112 arrivals each). `runs/pupil/stack_order/alone.sh` flies them and `tally.py` adds them up.
+
+| | Rule | Landed | Losses of separation | Minutes per arrival | Left a stack | Out of turn | From above | Instructions kept back |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Ordinary hours, the network kept | off | 202 | 27 | 18.6 | 56 | 7 | 5 | |
+| | `first` | 202 | 26 | 18.6 | 56 | 0 | 4 | 36 |
+| | `bottom` | 202 | 23 | 18.5 | 56 | 3 | 0 | 27 |
+| Runway closed, the pair | off | 86 | 54 | 37.3 | 76 | 20 | 18 | |
+| | `first` | 62 | 45 | 45.4 | 47 | 0 | 11 | 226 |
+| | `bottom` | 84 | 57 | 39.5 | 68 | 14 | 1 | 192 |
+| | `built` | 82 | 32 | 36.9 | 76 | 26 | 0 | 809 |
+| Landing rate, the pair | off | 97 | 15 | 27.8 | 63 | 6 | 2 | |
+| | `first` | 95 | 17 | 29.1 | 61 | 0 | 3 | 72 |
+| | `bottom` | 96 | 27 | 28.5 | 61 | 4 | 0 | 3 |
+| | `built` | 100 | 13 | 26.9 | 64 | 5 | 0 | 139 |
+
+What each does:
+
+- *`first` holds the order and stops the flow.* Nothing leaves out of turn, but the network does not then take the first one instead. It goes on asking for the aircraft it wanted and is refused each time: with the runway closed, 62 of 112 landed in the hour against 86. And the first one in is not always the lowest, so it leaves from above the others, which is where losses of separation at a stack come from. Put aside.
+- *`bottom` ends the exits from above* (18 to 1 with the runway closed, 5 to 0 in ordinary hours) and costs little, but aircraft still leave out of turn: fewer, not none.
+- *`built` does not make the order either.* With the runway closed 26 of 76 left out of turn, more than with no rule.
+
+**Why.** One session with the runway closed was flown with every out-of-turn exit written out (`runs/pupil/stack_order/why.py`). With no rule, all five were a later arrival holding below an earlier one and leaving first; none left from above. The stack had been built out of order: two aircraft at one level, an arrival put under one that had come half a minute before it, an aircraft passed by two later ones that went out under it, one that held for seconds on its way through. With `built` on, the nine that were left came in ways a refusal cannot reach: an aircraft that arrives already lower than those holding and is told to hold where it is; one sent back from the approach that holds low for a few minutes and goes again; one that holds for ten seconds on its way through. To refuse those a hold would leave an aircraft with nowhere to wait.
+
+**With trying.** Trying's look for an idle runway already takes the lowest aircraft of a stack, so exits from above are rare in the flights that count (1 of 25 for the pair at a landing rate, session 6). `bottom` with the network kept, practice session 6: 28 landed, no loss of separation, no go-around, 21.3 minutes an arrival (21.2 without), 2 of 19 out of turn (3 of 18 without), none from above. The pair with the runway closed is being flown with it.
+
+**What order would take.** The planner keeps its stacks in order because it runs them as a ladder: a level for each aircraft in the order they came, each stepped down as the one below leaves, the lowest out first. A stack is in order only if it is built that way, and the building is in the levels the network gives, which a rule that only refuses cannot set. A ladder that set them was tried on 5 December ([above](#how-the-losses-of-separation-at-the-stacks-come-about-and-a-ladder-5-december)): no loss of separation, and three to six minutes an arrival slower, because the network then flies a picture it has not learnt. So order in the stacks is one of two things: a ladder the network is taught with from the start (the planner's levels in its lessons, and a network that gives them), or a ladder laid over it at a cost in minutes. Which, or whether leaving from the bottom is order enough, is the user's decision; `bottom` is the part that costs nothing so far, and stays off until then.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
