@@ -62,6 +62,17 @@ _BS_READY = False
 TURN_RATE_REF_DEG_S = 2.0  # BlueSky airliner turn rate at the reference speed below
 TURN_RATE_REF_TAS_KT = 247.0
 RUNWAY_OCCUPANCY_S = 50.0
+# Gatwick's departures (stage 3; World.departures, none unless a session gives them). A departure is airborne no sooner
+# than these after the last landing and the last departure, and only with the next arrival on the final at least
+# DEP_ARRIVAL_CLEAR_S from the threshold, as measured from 37,176 real departures on 106 days (approach.data.
+# other_traffic --releases, 7 December 2026): airborne a median 120 s after the landing before (5% of them by 96 s,
+# 1% by 77 s), the next arrival then a median 2.1 NM out (5% within 0.7 NM, about 18 s at 140 kt), and a median 141 s
+# after the departure before (5% within 57 s). Each waits its turn from the time it really took off.
+DEP_AFTER_LANDING_S = 95.0
+DEP_AFTER_DEPARTURE_S = 60.0
+DEP_ARRIVAL_CLEAR_S = 20.0
+# (A departure lines up and rolls only when it can be airborne by these rules, so no arrival meets it on the runway:
+# the landing before is long clear, and the next arrival is still at least DEP_ARRIVAL_CLEAR_S out when it lifts.)
 # Crews that go round weather by themselves (World.avoid_weather): a crew looks AVOID_AHEAD_S of flying or
 # AVOID_AHEAD_NM along its way, whichever is further, for a storm cell (or AVOID_MARGIN_NM from one), and turns
 # the least that clears it, in steps of AVOID_STEP_DEG up to AVOID_MOST_DEG, to the side that needs the smaller
@@ -548,6 +559,11 @@ class World:
         self.slowing = slowing
         self.pressed = pressed
         self.closed: list[dict] = []  # spells with the runway closed (runway_closed); none unless a session sets them
+        # Gatwick's departures (stage 3): each {"cs", "ready_s" (the session's second it really took off), "track"
+        # [(seconds after take-off, x, y, alt_ft)], "gone_s" (when it took off here; None while it waits)}; none
+        # unless a session gives them (_departures_tick)
+        self.departures: list[dict] = []
+        self.last_departure_t = -1e9
         self.storms: list[dict] = []  # storm cells drifting across the sector (approach.sim.storms); none unless a session sets them
         # avoid_weather: crews turn away from a storm cell by themselves (see AVOID_AHEAD_S); off, they fly into one
         # if they are told to, or if it drifts over their way (every result before 6 December 2026, evening)
@@ -916,12 +932,59 @@ class World:
         if self._weather_said:
             events += self._weather_said
             self._weather_said = []
+        if self.departures:
+            events += self._departures_tick(views)
         # Tower: send a follower around if it closes within 2 NM of the aircraft ahead on final.
         finals = sorted((v for v in self.views() if self.pilots[v.cs].gs), key=lambda v: v.along)
         for lead, follow in zip(finals, finals[1:]):
             if follow.along - lead.along < MIN_FINAL_GAP_NM:
                 events += self._start_go_around(self.pilots[follow.cs], follow, "too close to the aircraft ahead")
         return events
+
+    def _may_depart(self, views: dict) -> bool:
+        """Whether a departure may be airborne now: the runway open, the last landing DEP_AFTER_LANDING_S ago and
+        the last departure DEP_AFTER_DEPARTURE_S ago, and no arrival on the final within DEP_ARRIVAL_CLEAR_S of the
+        threshold at its speed over the ground."""
+        if self.runway_closed() or self.t - self.last_landing_t < DEP_AFTER_LANDING_S \
+                or self.t - self.last_departure_t < DEP_AFTER_DEPARTURE_S:
+            return False
+        for cs, v in views.items():
+            p = self.pilots.get(cs)
+            if p is None or not (p.loc or p.gs) or v.along < -0.5:
+                continue
+            if v.along / max(v.gs_kt, 60.0) * 3600.0 < DEP_ARRIVAL_CLEAR_S:
+                return False
+        return True
+
+    def _departures_tick(self, views: dict) -> list[dict]:
+        """Stage 3: the departure that has waited longest takes off when it may (_may_depart), one at a time."""
+        waiting = [d for d in self.departures if d["gone_s"] is None and d["ready_s"] <= self.t]
+        if not waiting or not self._may_depart(views):
+            return []
+        d = min(waiting, key=lambda d: d["ready_s"])
+        d["gone_s"], self.last_departure_t = self.t, self.t
+        return [{"kind": "departed", "cs": d["cs"], "delay_s": round(self.t - d["ready_s"], 1),
+                 "text": f"{d['cs']} departed runway {self.runway.name}"
+                         + (f", {(self.t - d['ready_s']) / 60.0:.1f} min after it really took off"
+                            if self.t - d["ready_s"] >= 30 else "")}]
+
+    def departed_positions(self, t: float | None = None) -> list[tuple[str, float, float, float]]:
+        """Where each departure that has taken off is (cs, x, y, alt_ft), along its real climb-out from its own
+        take-off; none once its track ends."""
+        t = self.t if t is None else t
+        out = []
+        for d in self.departures:
+            if d["gone_s"] is None:
+                continue
+            dt, tr = t - d["gone_s"], d["track"]
+            if not tr or dt < tr[0][0] or dt > tr[-1][0]:
+                continue
+            for a, b in zip(tr, tr[1:]):
+                if a[0] <= dt <= b[0]:
+                    f = (dt - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0.0
+                    out.append((d["cs"], a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f))
+                    break
+        return out
 
     def _speed_factor(self, alt_ft: float, cas_kt: float) -> float:
         """descents="by_speed": the descent rate's factor for the aircraft's airspeed; 1 otherwise."""

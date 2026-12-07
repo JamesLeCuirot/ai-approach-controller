@@ -107,6 +107,7 @@ REWARD = {
     "wake_infringement": 3.0,  # a pair on final coming inside the wake minimum
 }
 IN_REACH = ("downwind", "base", "cleared")  # the plan stages whose aircraft stage 2's AI can adjust
+DEP_TOWER_FT = 1500.0  # stage 3: a departure below this above the airfield is still the tower's (runway rules, not radar)
 
 
 def training_hours(split: str = "train", min_arrivals: int = 3) -> list[tuple[str, int]]:
@@ -450,6 +451,18 @@ class SpeedEnv(gym.Env if gym else object):
         self.closed = [{**c, "told_s": c.get("told_s", c["from_s"] - CLOSED_TOLD_S)} for c in options.get("closed") or []]
         self.session.world.closed = self.closed
         getattr(self.controller, "rules", self.controller).closed = self.closed  # (a planner with closures=True)
+        # departures (stage 3, off): the hour's real Gatwick departures from the runway in use, each waiting its turn
+        # from when it really took off (World.departures); "departures_list" gives them ready-made (a session carried
+        # on after a change of runway)
+        self.departures_on = bool(options.get("departures") or options.get("departures_list") is not None)
+        if options.get("departures_list") is not None:
+            self.session.world.departures = [dict(d, gone_s=None) for d in options["departures_list"]]
+        elif options.get("departures"):
+            from approach.data.other_traffic import departures_for
+
+            self.session.world.departures = departures_for(d, self.airport, start, start + self.window_s,
+                                                           scenario.runway)
+        self.dep_conflict: set[tuple[str, str]] = set()
         # storms: storm cells for the session (approach.sim.storms): a list of cells, or how many to draw (by the
         # crews' seed, so that a session flown again has the same weather). The world says of each aircraft whether
         # it is inside one, the safety check keeps back a heading into one, and the aircraft that go into one
@@ -573,6 +586,8 @@ class SpeedEnv(gym.Env if gym else object):
                 if e["kind"] == "landed":
                     self.counts["landed"] += 1
                     r += w["landing"] + self._gap_at_landing(e["cs"], before)
+                elif e["kind"] == "departed":
+                    self.counts["departures"] = self.counts.get("departures", 0) + 1
                 elif e["kind"] == "go_around":
                     self.counts["go_arounds"] += 1
                     if e.get("reason") == "runway closed":
@@ -662,6 +677,18 @@ class SpeedEnv(gym.Env if gym else object):
         for cs, fix in now.items():
             holders.setdefault(cs, (fix, float(self.session.t)))
 
+    def departures_done(self) -> dict:
+        """Stage 3: how the session's departures went: how many had their turn (really took off before now), how
+        many took off here and how many were still waiting, and their minutes of waiting beyond when they really
+        took off (those still waiting counted to now)."""
+        w = self.session.world
+        ready = [d for d in w.departures if d["ready_s"] <= w.t]
+        waits = [((d["gone_s"] if d["gone_s"] is not None else w.t) - d["ready_s"]) / 60.0 for d in ready]
+        return {"departures_due": len(ready), "departures_gone": sum(1 for d in ready if d["gone_s"] is not None),
+                "departures_waiting": sum(1 for d in ready if d["gone_s"] is None),
+                "departure_wait_min": round(sum(waits) / len(waits), 2) if waits else 0.0,
+                "departure_wait_max_min": round(max(waits), 1) if waits else 0.0}
+
     def results(self) -> dict:
         """The session's results as they stand: what step() gives at its end, or for a session stopped before its
         end to be carried on in another (a change of runway)."""
@@ -671,6 +698,7 @@ class SpeedEnv(gym.Env if gym else object):
         return {"scores": log.scores, "counts": dict(self.counts), "gaps": list(self.gaps),
                 "scenario": log.meta["scenario"], "wind": self.wind_hour,
                 "stacks": {**self.stacks, "who": list(self.stacks["who"])} if hasattr(self, "stacks") else None,
+                **({"departures": self.departures_done()} if getattr(self, "departures_on", False) else {}),
                 **({"emergencies": [dict(e) for e in self.emergencies.values()]}
                    if getattr(self, "emergencies", None) else {})}
 
@@ -703,6 +731,19 @@ class SpeedEnv(gym.Env if gym else object):
                 minimum = 2.5 if (a.loc and b.loc and max(a.along, b.along) < 10.0) else 3.0
                 if distance_xy(a.x, a.y, b.x, b.y) < minimum - 0.1:
                     now.add(tuple(sorted((a.cs, b.cs))))
+        if getattr(self, "departures_on", False):  # an arrival and a departure on its climb-out (stage 3)
+            elev = self.session.world.runway.elevation_ft
+            dnow = set()
+            for cs, x, y, alt in self.session.world.departed_positions():
+                if alt < elev + DEP_TOWER_FT:
+                    continue  # (still the tower's, by the runway's rules)
+                for a in views:
+                    if abs(a.alt_ft - alt) < 900 and distance_xy(a.x, a.y, x, y) < 3.0 - 0.1:
+                        dnow.add((a.cs, cs))
+            fresh = dnow - self.dep_conflict
+            self.dep_conflict = dnow
+            if fresh:
+                self.counts["losses_with_departures"] = self.counts.get("losses_with_departures", 0) + len(fresh)
         new = now - self.in_conflict
         self.in_conflict = now
         if new:

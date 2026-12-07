@@ -577,3 +577,42 @@ def test_drawn_cells_keep_clear_of_the_stacks_when_asked(airport):
         for t in range(0, 5401, 300):
             assert not any(storms.over_hold(cells, airport, fix, t, storms.STACK_CLEAR_NM) for fix in ("WILLO", "TIMBA"))
     assert storms.draw(7, 3, airport, "26L") == storms.draw(7, 3, airport, "26L", stacks=())  # as first drawn
+
+
+def test_a_departure_takes_off_only_when_the_runway_allows_as_real_ones_did():
+    """Stage 3 (World.departures): the departure that has waited longest takes off once the last landing is
+    DEP_AFTER_LANDING_S behind, the last departure DEP_AFTER_DEPARTURE_S behind and no arrival on the final is within
+    DEP_ARRIVAL_CLEAR_S of the threshold; one at a time, never before it really took off; and its climb-out is followed
+    from its own take-off."""
+    from types import SimpleNamespace
+
+    from approach.sim import world as W
+
+    w = W.World.__new__(W.World)
+    w.t, w.last_landing_t, w.last_departure_t, w.closed = 1000.0, 950.0, -1e9, []
+    w.runway = SimpleNamespace(name="26L")
+    track = [(0.0, 0.0, 0.0, 300.0), (60.0, -3.0, 0.5, 2300.0)]
+    w.departures = [{"cs": "A", "ready_s": 990.0, "track": track, "gone_s": None},
+                    {"cs": "B", "ready_s": 995.0, "track": track, "gone_s": None},
+                    {"cs": "C", "ready_s": 5000.0, "track": track, "gone_s": None}]
+    w.pilots = {"ARR": SimpleNamespace(loc=True, gs=True)}
+    far = {"ARR": SimpleNamespace(along=6.0, gs_kt=140.0)}
+    assert w._departures_tick(far) == []  # the landing was 50 s ago
+    w.t = 1050.0
+    ev = w._departures_tick(far)
+    assert [e["cs"] for e in ev] == ["A"] and ev[0]["delay_s"] == 60.0 and w.departures[0]["gone_s"] == 1050.0
+    w.t = 1080.0
+    assert w._departures_tick(far) == []  # the last departure 30 s ago
+    w.t = 1120.0
+    near = {"ARR": SimpleNamespace(along=0.6, gs_kt=140.0)}  # 15 s from the threshold
+    assert w._departures_tick(near) == []
+    assert [e["cs"] for e in w._departures_tick(far)] == ["B"]
+    w.t = 1500.0
+    assert w._departures_tick(far) == []  # C has not had its turn yet: it really took off at 5000
+    w.closed = [{"from_s": 0.0, "to_s": 1e9}]
+    w.t, w.departures[2]["ready_s"] = 6000.0, 5000.0
+    assert w._departures_tick(far) == []  # the runway is closed
+    # A, gone at 1050, 30 s into its climb-out at 1080
+    cs, x, y, alt = W.World.departed_positions(w, 1080.0)[0]
+    assert cs == "A" and abs(x + 1.5) < 1e-9 and abs(alt - 1300.0) < 1e-9
+    assert all(c != "A" for c, *_ in W.World.departed_positions(w, 1050.0 + 61.0))  # its track has ended

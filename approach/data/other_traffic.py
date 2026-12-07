@@ -14,6 +14,7 @@ went between them, and how far apart the two arrivals were.
 
     python -m approach.data.other_traffic 2025-06-27
     python -m approach.data.other_traffic --gaps          (summary over every day saved)
+    python -m approach.data.other_traffic --releases      (when departures took off between landings)
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import csv
+import functools
 import gzip
 import json
 import math
@@ -138,6 +140,87 @@ def _departure(v: list[list], airport, dist, elev: float) -> dict | None:
     return None
 
 
+DEPARTURE_TRACK_S = 600.0  # a simulated departure flies its real climb-out for this long after take-off
+
+
+@functools.lru_cache(maxsize=8)
+def _day_departures(icao: str, day: str) -> tuple:
+    path = other_path(icao, date.fromisoformat(day))
+    if not path.is_file():
+        return ()
+    with gzip.open(path, "rt") as f:
+        other = json.load(f)
+    return tuple(o for o in other["aircraft"] if o["kind"] == "gatwick_departure")
+
+
+def departures_for(day: str, airport, start: float, end: float, runway: str) -> list[dict]:
+    """Stage 3: the real Gatwick departures from ``runway`` that took off between ``start`` and ``end`` (seconds since
+    1970), as the simulated world has them (World.departures): each {"cs", "ready_s": when it really took off, in the
+    session's seconds from ``start``, "track": its real climb-out for DEPARTURE_TRACK_S as (seconds after take-off,
+    x, y, alt_ft), "gone_s": None}."""
+    out = []
+    for o in _day_departures(airport.icao, day):
+        if o["runway"] != runway or not start <= o["takeoff_t"] < end:
+            continue
+        t0 = o["takeoff_t"]
+        track = []
+        for p in o["track"]:
+            if p[0] < t0 - 1 or p[0] > t0 + DEPARTURE_TRACK_S or p[1] is None:
+                continue
+            x, y = airport.grid.to_xy(p[1], p[2])
+            track.append((round(p[0] - t0, 1), x, y, _alt(p[3]) or 0.0))
+        if len(track) >= 2:
+            out.append({"cs": o.get("callsign") or o["hex"], "ready_s": round(t0 - start, 1), "track": track,
+                        "gone_s": None})
+    return sorted(out, key=lambda d: d["ready_s"])
+
+
+def releases(icao: str = "EGKK") -> list[dict]:
+    """For each Gatwick departure: how long after the last landing on its runway it took off, how long before the
+    next, where the next arrival was then (its distance to the threshold along the final, if it was on it), and how
+    long after the departure before it on the same runway. What the simulator's departures are released by (stage 3:
+    departures between the arrivals)."""
+    from approach.airports import egkk
+
+    airport = egkk.load()
+    rows = []
+    for path in sorted((REAL_DIR / icao.lower() / "other").glob("*.json.gz")):
+        day = date.fromisoformat(path.name[:10])
+        with gzip.open(path, "rt") as f:
+            other = json.load(f)
+        arrivals = sorted(load_day(day, icao)["arrivals"], key=lambda a: a["landed_t"])
+        by_rwy = defaultdict(list)
+        for a in arrivals:
+            by_rwy[a["runway"]].append(a)
+        deps = sorted((o for o in other["aircraft"] if o["kind"] == "gatwick_departure"), key=lambda o: o["takeoff_t"])
+        last_dep: dict[str, float] = {}
+        for d in deps:
+            r, t = d["runway"], d["takeoff_t"]
+            lands = by_rwy.get(r, [])
+            k = bisect.bisect_left([a["landed_t"] for a in lands], t)
+            before = lands[k - 1] if k > 0 else None
+            after = lands[k] if k < len(lands) else None
+            nxt_nm = None
+            if after is not None:
+                ts = [p[0] for p in after["track"]]
+                i = bisect.bisect_right(ts, t)
+                if 0 < i < len(ts):
+                    p, q = after["track"][i - 1], after["track"][i]
+                    fr = (t - p[0]) / (q[0] - p[0]) if q[0] > p[0] else 0.0
+                    x, y = airport.grid.to_xy(p[1] + (q[1] - p[1]) * fr, p[2] + (q[2] - p[2]) * fr)
+                    along, lateral = airport.runway_frame(r, x, y)
+                    if 0 < along < 20 and abs(lateral) < 1.0:
+                        nxt_nm = round(along, 2)
+            rows.append({"day": day.isoformat(), "runway": r, "callsign": d.get("callsign", ""), "type": d.get("type", ""),
+                         "takeoff_t": t,
+                         "after_landing_s": None if before is None else round(t - before["landed_t"], 1),
+                         "before_landing_s": None if after is None else round(after["landed_t"] - t, 1),
+                         "next_arrival_nm": nxt_nm,
+                         "after_departure_s": None if r not in last_dep else round(t - last_dep[r], 1)})
+            last_dep[r] = t
+    return rows
+
+
 def gaps(icao: str = "EGKK") -> list[dict]:
     """For each pair of landings on the same runway within ten minutes: departures between them and the spacing."""
     from approach.airports import egkk
@@ -179,6 +262,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("days", nargs="*")
     ap.add_argument("--gaps", action="store_true", help="summarise landing gaps against departures between them")
+    ap.add_argument("--releases", action="store_true",
+                    help="when each departure took off between the landings (departure_releases.csv)")
     args = ap.parse_args()
     from approach.airports import egkk
 
@@ -189,6 +274,20 @@ def main() -> None:
         for a in out["aircraft"]:
             kinds[a["kind"]] += 1
         print(f"{d}: {dict(kinds)}", flush=True)
+    if args.releases:
+        rows = releases(airport.icao)
+        path = REAL_DIR / airport.icao.lower() / "departure_releases.csv"
+        with path.open("w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+            w.writeheader()
+            w.writerows(rows)
+        q = lambda xs, f: xs[min(len(xs) - 1, int(f * len(xs)))] if xs else float("nan")  # noqa: E731
+        print(f"Wrote {path}: {len(rows)} departures")
+        for key, cap in (("after_landing_s", 600), ("before_landing_s", 600), ("next_arrival_nm", 20),
+                         ("after_departure_s", 600)):
+            xs = sorted(r[key] for r in rows if r[key] is not None and r[key] <= cap)
+            print(f"  {key}: {len(xs)} within {cap}; lowest 1% {q(xs, .01):.1f}, 5% {q(xs, .05):.1f}, "
+                  f"quarter {q(xs, .25):.1f}, median {q(xs, .5):.1f}, three quarters {q(xs, .75):.1f}")
     if args.gaps:
         rows = gaps(airport.icao)
         path = REAL_DIR / airport.icao.lower() / "landing_gaps.csv"
