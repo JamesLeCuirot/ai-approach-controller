@@ -3149,6 +3149,18 @@ Each tightening stopped the losses it was written for, and the flight then had a
 
 What is left is mostly the first two kinds of loss above, and both are known: the levels at the stacks, which a rule that only refuses cannot set ([above](#the-whole-arrangement-first-run-levels-at-the-stacks-again-7-december)), and the descent from above onto a slower one below, which the safety check's margin was written for and which was too blunt with the runway closed. The cures are the user's to choose: a ladder of levels taught to the network, or laid over it; and the margin, with or without its stack rules. Until then every option stays off, and the network kept flies as it has since 4 December.
 
+### Catch-ups from above counted in trying's copies, with the arrangement (7 December)
+
+Three of the arrangement's six losses of separation on the busiest hours were a quicker descent from above onto a slower one below. Trying has an option for exactly that (`--catch-up 300`, 5 December, off): in a copy, an aircraft coming down faster onto another within three miles and less than 1,300 ft apart, cleared down through its level, counts as a loss of separation, so trying looks for a change that removes it. It had been measured only with the safety check's margin, and alone on one hard hour. Flown now with the arrangement (`runs/pupil/catch_up`):
+
+| Hours flown | Losses of separation | Go-arounds | Minutes per arrival |
+| --- | --- | --- | --- |
+| Storm cells, all eight | 0 (2 without) | 5 (3) | 19.61 (19.76) |
+| No surprise, six of the eight | 1 (none) | 5 (3) | 19.12 (18.43) |
+| Change of runway, session 6 | 7 (2) | 12 (6) | 34.90 (28.30) |
+
+It cleared both storm losses, and session 35 of the storms was five minutes an arrival quicker with it. But it added a loss of separation in an ordinary hour (session 17: an aircraft taken off the stack coming down slowly through 7,000 ft as an arrival joining the stack was brought down to 7,000 ft), and in the reshuffle after a change of runway it made trying change far more (117 changes in the hour) and the hour went badly wrong: aircraft at one level side by side, climbs after go-arounds into others. Counting near misses as losses makes trying act more often, and where the picture is already in disorder that is worse, not better. The run was stopped there, as it could no longer meet the rule for a change, and the option stays off.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
