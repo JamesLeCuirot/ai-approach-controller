@@ -3011,6 +3011,22 @@ The stall is gone wherever it was a stall. In the storm session it is the weathe
 
 **Where stages 4 to 6 stand, with trying, on the busiest practice sessions.** Storm cells (stage 6): no aircraft into a cell in any flight; one loss of separation in two sessions for the network kept. Landing rate (stage 5): the spacing kept and no loss of separation, with the pair. Change of runway (stage 5): completed with no loss of separation and nothing flown to the closed runway, the network kept, one session. Closed runway: nothing flown to it, one loss of separation in three sessions, the pair. Emergency (stage 4): never passed by an aircraft with further to fly; lands when its turn comes, not sooner. Stacks: not emptied strictly in order by either network. Each of these is one to three sessions; none is yet a gate passed.
 
+### A look for an emergency, and the stack rule on hard hours (7 December)
+
+**The look** (branch `wip/urgent-look`; `fly --weigh-emergency 1`, off). Weighing the emergency's minutes in trying changed nothing by itself, because trying only compares answers where it sees trouble. So trying now looks for the emergency as it looks for an idle runway: an aircraft that has declared and is still holding, or on its way to its stack, is tried taken off it; the copies are flown ten minutes with each minute it still has to fly counting ten times an ordinary one, and it is taken off where they come out better: sooner on its way, and no loss of separation or go-around for it. Nothing is forced. The network kept, trying, the last aircraft in the queue declaring at minute 20:
+
+| Minutes from declaring to landing | Session 35 | Session 20 | Session 6 |
+| --- | --- | --- | --- |
+| The network kept | 16.3 | 13.2 | 17.0 |
+| With the look | 14.2 | 13.0 | 17.7 |
+| The planner alone with priority | 14.4 | 10.0 | 18.6 |
+
+No loss of separation and no go-around in any of the six flights, and the minutes per arrival of the whole session within 0.4 either way. Where the emergency was waiting in a stack with room to take it out (session 35) it lands two minutes sooner, as the planner's priority has it; where it was not, nothing changes. Three sessions; the other busy sessions are to be flown.
+
+**The stack rule on a hard hour.** The first hard hours' record has one loss of separation in twelve hours (its session 6). Flown again with one level to one aircraft in a stack: 36 landed, no loss of separation, no go-around, half a minute an arrival more (19.2 against 18.7). The other eleven hours are being flown; the rule is switched on only by the user's decision.
+
+**The pair, more sessions.** With the runway closed for ten minutes, sessions 10, 20 and 28 as well: no loss of separation and no go-around in any (seven sessions now: one loss of separation, no aircraft flown to the closed runway). At a landing rate, session 7 as well: no loss of separation, every pair at the spacing asked (four sessions, none with a loss).
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
