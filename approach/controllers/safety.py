@@ -44,6 +44,7 @@ V_SEP_FT = 1000.0
 # anywhere around the racetrack, so only height keeps them apart, and the check counts them as one above the other.
 SAME_STACK_NM = 10.0  # WILLO and TIMBA are 17 NM apart; a hold reaches up to about 8 NM from its fix
 STACK_BELOW_FT = 300.0  # stack_order "bottom": another holding more than this below it is below it
+STACK_VACATED_FT = 900.0  # stack_levels "left": a level is left behind once its aircraft is this far from it
 SEEN_FPM = 200.0  # stack_seen: an aircraft changing height at this rate or more is taken to go on at the rate seen
 TURN_RATE_DEG_S = 2.0
 CLIMB_FT_S = 25.0
@@ -131,7 +132,10 @@ class SafetyCheck:
         # aircraft in a stack (_one_level). Two aircraft sent back for a closed runway were both given 6,000 ft at
         # one stack and held there 2 NM apart (the pair of networks, practice session 17, 7 December); the margin
         # with its stack rules stops that and 400 instructions more.
-        self.stack_levels = os.environ.get("APPROACH_STACK_LEVELS", "") == "1"
+        # "left" (APPROACH_STACK_LEVELS=left): and a level is an aircraft's until it has left it behind (_one_level);
+        # ``of_stack`` is which stack each aircraft that has held is still counted of, kept by see().
+        self.stack_levels = {"1": "1", "left": "left"}.get(os.environ.get("APPROACH_STACK_LEVELS", ""), "")
+        self.of_stack: dict[str, str] = {}
         # stack_order (off; the environment variable APPROACH_STACK_ORDER set to "first", "bottom" or "built"): a
         # stack is emptied in order (_in_turn). "first": no aircraft is taken off a stack while one that began to
         # hold there before it is still holding there. "bottom": none while another is holding more than
@@ -222,7 +226,9 @@ class SafetyCheck:
         if me is None:
             return False, "no such aircraft"
         ok, reason = self._rules(instr, me)
-        if ok and getattr(self, "stack_levels", False):
+        if ok and getattr(self, "stack_levels", ""):
+            if self.stack_levels == "left":
+                self.see(views, self.now)
             ok, reason = self._one_level(instr, me, by_cs)
         if ok and getattr(self, "stack_order", ""):
             self.see(views, self.now)
@@ -239,8 +245,26 @@ class SafetyCheck:
 
     def see(self, views, now: float) -> None:
         """stack_order: note who is holding at which fix, and since when (the session's second it was first seen
-        holding there; one no longer holding there is forgotten)."""
+        holding there; one no longer holding there is forgotten). stack_levels "left": note which stack each
+        aircraft that has held is still of: the one it holds at, and after it is taken out, that one still, until
+        it is on the localiser, more than SAME_STACK_NM from the fix, or sent to another fix."""
         holding = {v.cs: v.fix for v in views if getattr(v, "phase", "") == "holding" and getattr(v, "fix", None)}
+        if getattr(self, "stack_levels", "") == "left":
+            flying = set()
+            for v in views:
+                flying.add(v.cs)
+                if v.cs in holding:
+                    self.of_stack[v.cs] = holding[v.cs]
+                elif v.cs in self.of_stack:
+                    fix = self.of_stack[v.cs]
+                    fx, fy = self.airport.xy(self._fix(fix))
+                    if (getattr(v, "loc", False) or getattr(v, "fix", None) not in (None, fix)
+                            or math.hypot(v.x - fx, v.y - fy) > SAME_STACK_NM):
+                        del self.of_stack[v.cs]
+            for cs in [c for c in self.of_stack if c not in flying]:
+                del self.of_stack[cs]
+        if not getattr(self, "stack_order", ""):
+            return
         for cs in [c for c, (fix, _) in self.held_since.items() if holding.get(c) != fix]:
             del self.held_since[cs]
         for cs, fix in holding.items():
@@ -282,14 +306,25 @@ class SafetyCheck:
                 return False, f"{v.cs} was at {me.fix} before it: a stack is emptied in order"
         return True, ""
 
-    @staticmethod
-    def _one_level(instr: Instruction, me, by_cs: dict) -> tuple[bool, str]:
+    def _one_level(self, instr: Instruction, me, by_cs: dict) -> tuple[bool, str]:
         """stack_levels: one level to one aircraft in a stack. Refused: a level, for an aircraft holding at a fix or
         on its way to it, that another aircraft holding at that fix or on its way to it has been given (within
         500 ft); and a hold at a fix, or a direct to it, for an aircraft whose own level another there has. An
-        aircraft taken off its stack is no longer of it, so the one above may then be given its level."""
+        aircraft taken off its stack is no longer of it, so the one above may then be given its level.
+
+        "left" (APPROACH_STACK_LEVELS=left): a level is an aircraft's until it has left it behind. As above, and:
+        a level is also refused while another aircraft of the stack is still within STACK_VACATED_FT of it in
+        height, whatever level that one has been given since; and an aircraft taken out of its hold still counts
+        as of the stack (see: until it is on the localiser, or SAME_STACK_NM from the fix), both ways: its level
+        is not given to the next one, and it is not given the level of one still there or out just before it. In
+        the first flight of the whole arrangement at a landing rate (practice session 17, 7 December) both losses
+        of separation were of this kind: an aircraft stepped down to 8,000 ft while the one leaving that level
+        was 700 ft below it, and one taken off the stack a minute and a half after another, given the same
+        6,000 ft, that turned inside it (2.9 NM)."""
+        left = getattr(self, "stack_levels", "") == "left"
+        of = lambda v: getattr(v, "fix", None) or (self.of_stack.get(v.cs) if left else None)  # noqa: E731
         if instr.kind == "altitude":
-            fix, level = getattr(me, "fix", None), float(instr.value)
+            fix, level = of(me), float(instr.value)
         elif instr.kind in ("hold", "direct"):
             fix, level = str(instr.value), float(me.target_alt)
         else:
@@ -297,8 +332,12 @@ class SafetyCheck:
         if not fix:
             return True, ""
         for v in by_cs.values():
-            if v.cs != me.cs and getattr(v, "fix", None) == fix and abs(float(v.target_alt) - level) < 500.0:
+            if v.cs == me.cs or of(v) != fix:
+                continue
+            if abs(float(v.target_alt) - level) < 500.0:
                 return False, f"{v.cs} has that level at {fix}"
+            if left and abs(float(v.alt_ft) - level) < STACK_VACATED_FT:
+                return False, f"{v.cs} has not left that level at {fix}"
         return True, ""
 
     def _path(self, me, target_hdg: float, seconds: int = LOOKAHEAD_S) -> list[tuple[float, float]]:

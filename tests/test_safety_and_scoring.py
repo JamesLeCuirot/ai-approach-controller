@@ -180,10 +180,12 @@ def test_with_stack_levels_one_level_goes_to_one_aircraft_in_a_stack():
     from approach.controllers.base import Instruction
     from approach.controllers.safety import SafetyCheck
 
-    view = lambda cs, fix, level: SimpleNamespace(cs=cs, fix=fix, target_alt=level)  # noqa: E731
+    view = lambda cs, fix, level: SimpleNamespace(cs=cs, fix=fix, target_alt=level, alt_ft=level)  # noqa: E731
     by_cs = {v.cs: v for v in (view("A", "WILLO", 7000.0), view("B", "WILLO", 8000.0), view("C", None, 6000.0),
                                view("T", "TIMBA", 7000.0))}
-    rule = SafetyCheck._one_level
+    check = SafetyCheck.__new__(SafetyCheck)
+    check.stack_levels, check.of_stack = "1", {}
+    rule = check._one_level
     assert rule(Instruction("B", "altitude", 7000), by_cs["B"], by_cs)[0] is False  # A has 7,000 ft at WILLO
     assert rule(Instruction("B", "altitude", 9000), by_cs["B"], by_cs)[0] is True
     assert rule(Instruction("T", "altitude", 8000), by_cs["T"], by_cs)[0] is True  # the other stack's levels are its own
@@ -195,6 +197,57 @@ def test_with_stack_levels_one_level_goes_to_one_aircraft_in_a_stack():
     assert rule(Instruction("B", "heading", 90), by_cs["B"], by_cs)[0] is True
     by_cs["A"].fix = None  # A is taken off the stack: B may be stepped down to its level
     assert rule(Instruction("B", "altitude", 7000), by_cs["B"], by_cs)[0] is True
+
+
+def test_with_stack_levels_left_a_level_is_an_aircrafts_until_it_has_left_it_behind():
+    """stack_levels "left" (APPROACH_STACK_LEVELS=left): a level is refused while another aircraft of the stack is
+    still within 900 ft of it, whatever it has been given since; and an aircraft taken out of its hold still counts
+    as of the stack until it is on the localiser, 10 NM from the fix or sent to another fix: its level is not given
+    to the next one, and it is not given the level of one still there."""
+    from types import SimpleNamespace
+
+    from approach.controllers.base import Instruction
+    from approach.controllers.safety import SafetyCheck
+
+    def view(cs, fix, level, alt=None, phase="holding", x=0.0, y=0.0, loc=False):
+        return SimpleNamespace(cs=cs, fix=fix, target_alt=level, alt_ft=level if alt is None else alt, phase=phase,
+                               x=x, y=y, loc=loc)
+
+    check = SafetyCheck.__new__(SafetyCheck)
+    check.stack_levels, check.stack_order, check.of_stack, check.held_since = "left", "", {}, {}
+    check.airport = SimpleNamespace(xy=lambda fix: fix)
+    check._fix = lambda name: (0.0, 0.0)
+    a, b = view("A", "WILLO", 7000.0, alt=7700.0), view("B", "WILLO", 9000.0)  # A is leaving 8,000 ft for 7,000
+    views = [a, b]
+    by_cs = {v.cs: v for v in views}
+    check.see(views, 100.0)
+    assert check.of_stack == {"A": "WILLO", "B": "WILLO"}
+    assert check._one_level(Instruction("B", "altitude", 8000), b, by_cs)[0] is False  # A is 300 ft below it still
+    a.alt_ft = 7050.0
+    assert check._one_level(Instruction("B", "altitude", 8000), b, by_cs)[0] is True  # left behind
+    b.target_alt = b.alt_ft = 8000.0
+    a.target_alt = a.alt_ft = 7000.0
+    a.fix, a.phase, a.x = None, "vectoring", 3.0  # A is taken out on a heading, at 7,000 ft, 3 NM from the fix
+    check.see(views, 160.0)
+    assert check.of_stack["A"] == "WILLO"
+    assert check._one_level(Instruction("B", "altitude", 7000), b, by_cs)[0] is False  # A has it and is still near
+    assert check._one_level(Instruction("A", "altitude", 8000), a, by_cs)[0] is False  # and A is not given B's
+    a.target_alt, a.alt_ft = 5000.0, 6500.0  # A cleared down, 500 ft below its old level
+    assert check._one_level(Instruction("B", "altitude", 7000), b, by_cs)[0] is False
+    a.alt_ft = 6000.0
+    assert check._one_level(Instruction("B", "altitude", 7000), b, by_cs)[0] is True
+    a.target_alt = a.alt_ft = 7000.0
+    a.x = 11.0  # A has flown 11 NM from the fix: no longer of the stack
+    check.see(views, 300.0)
+    assert "A" not in check.of_stack
+    assert check._one_level(Instruction("B", "altitude", 7000), b, by_cs)[0] is True
+    a.x, a.phase, a.fix = 3.0, "holding", "WILLO"
+    check.see(views, 400.0)
+    a.fix, a.phase, a.loc = None, "established", True  # on the localiser: no longer of the stack
+    check.see(views, 460.0)
+    assert "A" not in check.of_stack
+    check.see([b], 500.0)  # A has landed
+    assert check.of_stack == {"B": "WILLO"}
 
 
 def test_with_stack_order_a_stack_is_emptied_in_order(monkeypatch):

@@ -133,8 +133,8 @@ class LiveSession:
         """One second: release arrivals, ask the controller (every 5 s), log a frame (every 4 s), move the world."""
         self._release()
         self.views = self.world.views()
-        if self.safety and getattr(self.safety, "stack_order", ""):
-            self.safety.see(self.views, self.t)  # (who is holding where, and since when)
+        if self.safety and (getattr(self.safety, "stack_order", "") or getattr(self.safety, "stack_levels", "") == "left"):
+            self.safety.see(self.views, self.t)  # (who is holding where, and since when; who is still of a stack)
         if self.t % DECISION_INTERVAL_S == 0:
             for instr in self.controller.decide(self.t, self.views):
                 self.instruct(instr)
