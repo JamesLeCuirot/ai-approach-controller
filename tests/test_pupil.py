@@ -450,13 +450,23 @@ def test_the_days_columns_say_what_is_out_of_the_ordinary():
     row = P.features({**a, "emergency": True}, 400.0, geo, [1, 30, 5, 7], day)
     assert row[:P.DAY] == plain[:P.DAY]
     assert row[P.DAY:P.WX] == pytest.approx([1.0, 0.6, 1.0, 0.5, 1.5])  # 3 NM above the minimum; 5 and 15 minutes
-    assert row[P.WX:] == [0.0] * 8  # no weather
+    assert row[P.WX:P.DEP] == [0.0] * 8  # no weather
+    assert row[P.DEP:] == [0.0] * 3  # no departures
     assert P.features(a, 400.0, geo, [1, 30, 5, 7], {"rate_nm": 0.0, "closes_s": None, "opens_s": None}) == plain
     world = SimpleNamespace(closed=[{"from_s": 1200.0, "to_s": 1800.0, "told_s": 900.0}])
     assert P.day_of(world, 600.0)["opens_s"] is None  # not told yet
     assert P.day_of(world, 1000.0) == {"rate_nm": 0.0, "closes_s": 200.0, "opens_s": 800.0}
     assert P.day_of(world, 1500.0) == {"rate_nm": 0.0, "closes_s": 0.0, "opens_s": 300.0}  # closed now
     assert P.day_of(world, 1800.0)["opens_s"] is None  # open again
+    # departures (stage 3): two waiting, the longer for 4 minutes; one ready later; one gone
+    deps = [{"ready_s": 160.0, "gone_s": None}, {"ready_s": 300.0, "gone_s": None},
+            {"ready_s": 700.0, "gone_s": None}, {"ready_s": 0.0, "gone_s": 90.0}]
+    day = P.day_of(SimpleNamespace(departures=deps), 400.0)
+    assert (day["departures_waiting"], day["departure_wait_s"], day["departure_next_s"]) == (2, 240.0, 0.0)
+    assert P.features(a, 400.0, geo, [1, 30, 5, 7], day)[P.DEP:] == pytest.approx([0.4, 1.0, 0.4])
+    day = P.day_of(SimpleNamespace(departures=deps[2:]), 400.0)  # none waiting; the next ready in 5 minutes
+    assert P.features(a, 400.0, geo, [1, 30, 5, 7], day)[P.DEP:] == pytest.approx([0.0, 0.5, 0.0])
+    assert "departure_next_s" not in P.day_of(SimpleNamespace(departures=deps[3:]), 400.0)  # all gone: as ordinary
 
 
 def test_with_a_landing_rate_told_the_pupil_is_shown_each_gap_smaller_by_what_it_asks():

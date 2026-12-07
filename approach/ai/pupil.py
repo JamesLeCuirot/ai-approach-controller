@@ -99,8 +99,11 @@ HEADS = (("mode", N_MODE), ("hdg", N_HDG), ("alt", N_ALT), ("spd", N_SPD))
 STAGES = (None, "inbound", "downwind", "base", "cleared")  # the teacher's stage for an aircraft: an extra thing to predict
 N_SEEN = 34
 DAY = N_SEEN + N_MODE + 6  # where the day's columns start: after what is seen of the aircraft and what it has been told
-N_DAY = 13  # the day's columns (features): what is out of the ordinary just now (5 until the weather's 8 were added)
+N_DAY = 16  # the day's columns (features): what is out of the ordinary just now (5 until the weather's 8 were added;
+#             13 until the departures' 3, 7 December 2026)
 WX = DAY + 5  # where the weather's columns start among them
+DEP = DAY + 13  # where the departures' columns start (stage 3)
+DEP_SHOWN_S = 600.0  # departures: how far ahead the next to be ready is shown, and the longest wait shown
 N_FEATURES = DAY + N_DAY
 PRACTICE_SEED = 2028
 STEADY = 2.0  # flying alone: how many times as likely a small change must be as what stands (Flight._pick)
@@ -243,6 +246,11 @@ def day_of(world, t: float) -> dict:
         south = -1.0 if ap.centreline_point(rwy, 10.0, -1.0)[1] < ap.centreline_point(rwy, 10.0, 1.0)[1] else 1.0
         out.update(storms=cells, course=world.runway.course_true,
                    dry_join=storms.shortest_dry_join(cells, ap, rwy, south, t))
+    deps = [d for d in getattr(world, "departures", None) or () if d.get("gone_s") is None]
+    if deps:  # stage 3: the departures still to go: how many wait now, how soon the next is ready, the longest wait
+        waiting = [t - d["ready_s"] for d in deps if d["ready_s"] <= t]
+        out.update(departures_waiting=len(waiting), departure_wait_s=max(waiting, default=0.0),
+                   departure_next_s=0.0 if waiting else min(d["ready_s"] for d in deps) - t)
     return out
 
 
@@ -262,7 +270,10 @@ def features(a: dict, t: float, geo: dict, s: list[int], day: dict | None = None
       take if left to it; 1.5 either way: none does); whether its crew is flying a heading of its own round
       weather now; how near the nearest cell's edge is (1: at it; 0: 20 NM or more) and the sine and cosine of
       the bearing to that cell from the runway's course; and, the same in every row, the shortest final whose
-      base leg is clear of weather (0: the usual 11 NM; 1: 21 NM or more) and whether none is.
+      base leg is clear of weather (0: the usual 11 NM; 1: 21 NM or more) and whether none is;
+    - the departures (stage 3; the same in every row), where the world has them: how many wait to go now, in
+      fifths up to 5; how soon the next is ready (1: one waits now; 0: none in DEP_SHOWN_S); and how long the one
+      that has waited longest has waited (1: DEP_SHOWN_S or more).
 
     All are 0 on an ordinary day, and a network saved before they were added takes them as that (load_model)."""
     c = math.radians(geo["course"])
@@ -311,7 +322,11 @@ def features(a: dict, t: float, geo: dict, s: list[int], day: dict | None = None
         dry = day.get("dry_join")
         wx[6] = 1.0 if dry is None else min(max(dry - 11.0, 0.0), 10.0) / 10.0
         wx[7] = float(dry is None)
-    return out + wx
+    dep = [0.0] * 3
+    if day.get("departure_next_s") is not None:
+        dep = [min(day["departures_waiting"], 5) / 5.0, 1.0 - min(day["departure_next_s"], DEP_SHOWN_S) / DEP_SHOWN_S,
+               min(day["departure_wait_s"], DEP_SHOWN_S) / DEP_SHOWN_S]
+    return out + wx + dep
 
 
 TURNS_FROM = 17  # a pupil with this many cues or more speaks to one aircraft at a time
@@ -3775,6 +3790,10 @@ def main() -> None:
                    help="with --pupil and no --noise: the pupil flies each session alone to a minute drawn between "
                         "these; the teacher then takes the traffic as it stands, and its part is what is recorded: "
                         "the way on from wherever the pupil had got to")
+    a.add_argument("--departures", action="store_true",
+                   help="stage 3: the hour's real Gatwick departures from the runway in use, each taking off when the "
+                        "runway allows (as fly --departures); the teacher leaves gaps for them only if its settings "
+                        "say so (--planner with departure_gaps)")
     a.add_argument("--busy", type=int, default=3, help="only hours with at least this many real arrivals")
     a.add_argument("--hard", type=int, nargs=2, default=None, metavar=("LOW", "HIGH"),
                    help="harder hours than any real one (learning and practice only): a second real hour on the same "
@@ -4030,6 +4049,7 @@ def main() -> None:
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
                             world=_world(args), crews_avoid=args.weather > 0,
                             takeover=tuple(args.takeover) if args.takeover else None,
+                            departures=args.departures,
                             **({"steady": 2.0} if args.takeover else {}))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
