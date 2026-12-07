@@ -79,7 +79,10 @@ OTHER_GAP_S = 60.0  # others: a replayed aircraft is shown only between two of i
 # the arrivals. A departure flies its real track and climb, but is stopped where it is (below SID_ALT_FT, the SIDs'
 # first altitude, at no higher than that) while an arrival is within DEP_CLEAR_NM of where it will be in the next
 # DEP_CLEAR_LOOK_S and in the way of its climb; once clear it climbs at DEP_CLIMB_FPM back onto its real climb.
-SID_ALT_FT, DEP_CLEAR_NM, DEP_CLEAR_LOOK_S, DEP_CLIMB_FPM = 4000.0, 5.0, 60.0, 2000.0
+# Run against the real arrivals of the eight busiest practice hours, it would have stopped 3 of their 162 real
+# departures, 4.6 minutes in all (12 with DEP_CLEAR_NM 4 NM; nearly all of them before an unstopped departure was
+# let climb as fast as it really did): it rarely changes what real controllers did.
+SID_ALT_FT, DEP_CLEAR_NM, DEP_CLEAR_LOOK_S, DEP_CLIMB_FPM = 4000.0, 3.0, 60.0, 2000.0
 # Crews that go round weather by themselves (World.avoid_weather): a crew looks AVOID_AHEAD_S of flying or
 # AVOID_AHEAD_NM along its way, whichever is further, for a storm cell (or AVOID_MARGIN_NM from one), and turns
 # the least that clears it, in steps of AVOID_STEP_DEG up to AVOID_MOST_DEG, to the side that needs the smaller
@@ -972,7 +975,7 @@ class World:
         """departure_control: a departure's height dt after its take-off, its real one being ``real``: where the
         departure controller has it (``alt``, at ``alt_t``), and from there on its real climb, or no faster than
         DEP_CLIMB_FPM back to it, unless it has been stopped (``stopped``)."""
-        if not getattr(self, "departure_control", False) or d.get("alt") is None:
+        if not getattr(self, "departure_control", False) or d.get("alt") is None or d.get("on_climb", True):
             return real
         ahead = dt - d["alt_t"]
         if ahead <= 0.0 or d.get("stopped"):
@@ -994,21 +997,32 @@ class World:
             real = next((p[3] + (q[3] - p[3]) * (dt - p[0]) / (q[0] - p[0]) for p, q in zip(tr, tr[1:])
                          if p[0] <= dt <= q[0] and q[0] > p[0]), tr[-1][3])
             if d.get("alt") is None:
-                d["alt"], d["alt_t"], d["held_s"] = real, dt, 0.0
+                d["alt"], d["alt_t"], d["real"], d["held_s"], d["on_climb"] = real, dt, real, 0.0, True
                 continue
             step, alt = dt - d["alt_t"], d["alt"]
-            new = min(real, alt + DEP_CLIMB_FPM * step / 60.0) if alt < real else real
+            # on its real climb it keeps to it; stopped before, it climbs back to it at its real rate or
+            # DEP_CLIMB_FPM, whichever is the quicker
+            new = real if d["on_climb"] else min(real, alt + max(DEP_CLIMB_FPM * step / 60.0, real - d["real"]))
             ahead = [p for p in tr if dt <= p[0] <= dt + DEP_CLEAR_LOOK_S]
             top = min(max([p[3] for p in ahead] + [real]), new + DEP_CLIMB_FPM * DEP_CLEAR_LOOK_S / 60.0)
+            here = [(dt, *self._dep_xy(d, dt))] + ahead
             stopped = top > new + 50.0 and any(
-                alt - 500.0 <= v.alt_ft < top + 1000.0
-                and any(math.hypot(v.x - p[1], v.y - p[2]) < DEP_CLEAR_NM for p in ahead + [(dt, *self._dep_xy(d, dt))])
+                alt - 500.0 <= v.alt_ft < top + 1000.0 and any(math.hypot(*self._ahead_of(v, p[0] - dt, p)) < DEP_CLEAR_NM
+                                                                for p in here)
                 for v in views.values())
             if stopped:
                 new = min(new, max(alt, SID_ALT_FT))
             if real > new + 50.0:
                 d["held_s"] += step
-            d["alt"], d["alt_t"], d["stopped"] = new, dt, stopped
+            d["alt"], d["alt_t"], d["real"], d["stopped"] = new, dt, real, stopped
+            d["on_climb"] = new >= real - 1.0
+
+    @staticmethod
+    def _ahead_of(v, tau: float, p) -> tuple[float, float]:
+        """How far (east, north) a departure's point p is from where arrival v will be in tau seconds, on its track
+        at its speed over the ground (where it is, if they are not known)."""
+        gs, trk = getattr(v, "gs_kt", 0.0) or 0.0, math.radians(getattr(v, "trk", 0.0) or 0.0)
+        return (v.x + gs * math.sin(trk) * tau / 3600.0 - p[1], v.y + gs * math.cos(trk) * tau / 3600.0 - p[2])
 
     @staticmethod
     def _dep_xy(d: dict, dt: float) -> tuple[float, float]:
