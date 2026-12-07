@@ -1805,6 +1805,8 @@ def test_the_network_kept_flies_with_its_pair_as_standard():
         pytest.skip("the networks are not here")
     m = P.kept_arrangement(KEPT_NETWORK)
     assert isinstance(m, P.Pair) and m.first == P.DAY + 1 and m.changes is False
+    from pathlib import Path
+
     other = Path(__file__).resolve().parents[1] / "runs" / "pupil" / "pupil_24_realistic_world_direct_routes.pt"
     if other.exists():
         assert not isinstance(P.kept_arrangement(other), P.Pair)
