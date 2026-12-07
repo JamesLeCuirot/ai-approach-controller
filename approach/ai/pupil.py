@@ -650,6 +650,35 @@ class Pupil(nn.Module):
 
 
 # ---- flying --------------------------------------------------------------------------------------------------
+class Pair(nn.Module):
+    """Two pupils flown as one. ``ordinary`` answers every picture in which nothing is out of the ordinary;
+    ``surprise`` answers every picture in which some aircraft's row says otherwise: an emergency declared, a landing
+    rate told, a closure told (the day's first five columns; the weather's are not looked at). So ordinary traffic is
+    flown exactly as ``ordinary`` flies it alone, and what ``surprise`` was taught is used only while it applies:
+    a network taught the surprises flew them better and ordinary busy hours a little worse than the network it was
+    taught from (7 December)."""
+
+    def __init__(self, ordinary: nn.Module, surprise: nn.Module):
+        super().__init__()
+        self.ordinary, self.surprise = ordinary, surprise
+        self.seq, self.judges = ordinary.seq, False
+        self.eval()
+
+    @property
+    def nearer(self):
+        return self.ordinary.nearer
+
+    @nearer.setter
+    def nearer(self, value) -> None:
+        self.ordinary.nearer = self.surprise.nearer = value
+
+    def out_of_the_ordinary(self, x: torch.Tensor, mask: torch.Tensor) -> bool:
+        return bool((x[..., DAY:DAY + 5].abs().sum(-1) * mask).sum() > 0)
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor):
+        return (self.surprise if self.out_of_the_ordinary(x, mask) else self.ordinary)(x, mask)
+
+
 class Flight:
     """The session's controller: the pupil's instructions for its aircraft, the teacher's for the rest, and for every
     aircraft at every step the mark: what the teacher would have it doing. ``model`` None: the teacher controls every
@@ -3664,6 +3693,9 @@ def main() -> None:
     a.add_argument("--crews-avoid", action="store_true",
                    help="with --storms: the simulated crews turn away from a storm cell by themselves, as real ones "
                         "do, and turn back onto their way once it is clear; each time one does is counted")
+    a.add_argument("--surprise-model", type=Path, default=None,
+                   help="a second network that answers while something is out of the ordinary (an emergency "
+                        "declared, a landing rate or a closure told); --model answers the rest (Pair)")
     a.add_argument("--change-unseen", action="store_true",
                    help="with --change: the old runway's end is not shown to the network as a closure (the world, "
                         "the copies flown when trying and the planner still have it)")
@@ -3782,7 +3814,8 @@ def main() -> None:
 
         model_file = network(args.model)
         looks = [] if args.trying and not args.test else None
-        rows, samples = fly(load_model(model_file),
+        rows, samples = fly(load_model(model_file) if args.surprise_model is None
+                            else Pair(load_model(model_file), load_model(args.surprise_model)),
                             with_surprises(
                                 sessions_of(args.seed, args.sessions, args.first, args.busy, test=args.test,
                                             hard=tuple(args.hard) if args.hard else None, splits=args.splits),

@@ -1712,3 +1712,28 @@ def test_a_closure_marked_unseen_is_left_out_of_the_controllers_picture():
     day = P.day_of(world, 1000.0)
     assert day["closes_s"] == 200.0 and day["opens_s"] == 800.0
 
+
+def test_a_pair_of_networks_answers_ordinary_pictures_with_one_and_surprises_with_the_other():
+    """fly --surprise-model: with nothing out of the ordinary in any aircraft's row the first network answers, as it
+    would alone; with an emergency, a landing rate or a closure in the picture the second does. Storm cells in the
+    picture do not count, and a row that is not an aircraft is not looked at."""
+    torch.manual_seed(0)
+    a, b = P.Pupil(), P.Pupil()
+    pair = P.Pair(a, b)
+    x = torch.zeros(1, P.N_MAX, P.N_FEATURES)
+    x[0, :3, :8] = torch.rand(3, 8)
+    m = torch.zeros(1, P.N_MAX, dtype=torch.bool)
+    m[0, :3] = True
+    same = lambda u, v: all(torch.equal(u[0][k], v[0][k]) for k in ("mode", "hdg", "alt", "spd"))  # noqa: E731
+    with torch.no_grad():
+        assert not pair.out_of_the_ordinary(x, m) and same(pair(x, m), a(x, m))
+        x[0, 0, P.WX] = 1.0  # weather: not a surprise for the pair
+        x[0, 5, P.DAY] = 1.0  # a row that is no aircraft
+        assert not pair.out_of_the_ordinary(x, m) and same(pair(x, m), a(x, m))
+        for column in range(5):
+            y = x.clone()
+            y[0, 1, P.DAY + column] = 0.5
+            assert pair.out_of_the_ordinary(y, m) and same(pair(y, m), b(y, m))
+    pair.nearer = None
+    assert a.nearer is None and b.nearer is None and pair.seq == a.seq
+
