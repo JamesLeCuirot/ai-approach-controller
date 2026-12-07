@@ -1407,6 +1407,7 @@ CELL_WEIGHT = 4.0  # in a copy's score, each aircraft that goes into a storm cel
 CELL_TURNS = (-6, -4, 4, 6)  # the wider turns (in 5 degree steps) tried for an aircraft a copy shows going into one
 URGENT_HELD_S = 1800.0
 URGENT_EVERY_S = 60.0
+URGENT_LOOK_GAIN = 0.5  # the look for an emergency: it is taken off its stack if the copies come out this much better
 URGENT_ALONG_NM, URGENT_BEYOND_NM = 11.0, 14.0
 URGENT_JOIN_NM = 8.0  # the nearest place on the final approach line it is brought straight towards (any other: WAY_JOIN_NM)
 URGENT_LEVEL_FT = 3000.0  # on its way in it is given the level of the glide path where it joins (to the thousand), no lower than this
@@ -2019,6 +2020,9 @@ class Trying:
         self.crews.know(world)
         seeds = [self.rng.randrange(1 << 30) for _ in range(self.draws)]
         if getattr(self, "priority", False) and self._priority(t, here, seeds):
+            return
+        if getattr(self, "urgent_weight", 0.0) and not getattr(self, "priority", False) and self._urgent_look(
+                t, here, seeds):
             return
         if self.idle and self._release(t, here, seeds):
             return
@@ -2700,6 +2704,44 @@ class Trying:
         if on_way > self.idle_room or holding < IDLE_HOLDING:
             return []
         return [v.cs for v in sorted(lowest.values(), key=lambda v: v.alt_ft)]
+
+    def _urgent_look(self, t: float, here: set, seeds: list[int]) -> bool:
+        """The look for an emergency (with urgent_weight, nothing forced): an aircraft that has declared and is
+        still holding, or on its way to its stack, is tried taken off it, as the look for an idle runway takes one
+        off; the copies are flown IDLE_HORIZON_S, each minute it still has to fly then counting urgent_weight, and
+        it is taken off where they come out URGENT_LOOK_GAIN better than leaving things as they are: sooner on its
+        way, and no loss of separation or go-around for it (a loss costs 5, a go-around 3). Once every
+        URGENT_EVERY_S for each. Whether one was taken off."""
+        world, done = self.env.session.world, self.flight.done
+        if not hasattr(self, "urgent_last"):
+            self.urgent_last = {}
+        for v in sorted(world.views(), key=lambda v: v.cs):
+            if not getattr(v, "emergency", False) or v.cs not in here or v.loc:
+                continue
+            if done.get(v.cs)[0] in (1, 6) or v.phase in ("established", "go_around"):
+                continue  # on a heading or cleared for the approach already
+            if t - self.urgent_last.get(v.cs, -1e9) < URGENT_EVERY_S:
+                continue
+            self.urgent_last[v.cs] = t
+            cand = (v.cs, 4, 1, float(IDLE_HOLD_S))
+            res = self._fly([(s, None) for s in seeds] + [(s, cand) for s in seeds], IDLE_HORIZON_S)
+            if any("error" in r for r in res):
+                self.stats["errors"] += 1
+                continue
+            n = len(seeds)
+            gain = round(float(np.mean([self.score(r) for r in res[n:]]) - np.mean([self.score(r) for r in res[:n]])), 2)
+            self.stats["urgent_looks"] += 1
+            if self.looks is not None:
+                self.looks.append({"t": round(t), "urgent": True, "tried": [(cand, gain)],
+                                   "made": cand if gain >= URGENT_LOOK_GAIN else None})
+            if gain < URGENT_LOOK_GAIN:
+                continue
+            self.flight.force(cand[0], cand[1], cand[2], t + cand[3])
+            self.stats["urgent_releases"] += 1
+            self.changes.append({"t": round(t), "aircraft": v.cs, "kind": "emergency off its stack", "answer": 1,
+                                 "gain": gain, "held_s": round(cand[3])})
+            return True
+        return False
 
     def _release(self, t: float, here: set, seeds: list[int]) -> bool:
         """The look for an idle runway (see the class): whether an aircraft was taken off its stack."""
@@ -3680,8 +3722,9 @@ def main() -> None:
                    help="with --emergencies: how far down the queue the aircraft that declares is drawn from")
     a.add_argument("--weigh-emergency", type=float, default=0.0, metavar="WEIGHT",
                    help="with --trying: in every copy's score each minute an aircraft in an emergency still has to "
-                        "fly counts this much (an aircraft-minute of any other counts 0.1), with nothing forced: for "
-                        "a pupil taught the planner's priority (--priority weighs 2 and forces the rest)")
+                        "fly counts this much (an aircraft-minute of any other counts 0.1), with nothing forced; and "
+                        "an emergency still holding or on its way to its stack is tried taken off it, and is where "
+                        "the copies come out better for it (--priority weighs 2 and forces the rest)")
     a.add_argument("--rates", type=float, default=0.0, metavar="SHARE",
                    help="this share of the sessions flown has a spell of a lower landing rate (with_surprises)")
     a.add_argument("--closures", type=float, default=0.0, metavar="SHARE",

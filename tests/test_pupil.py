@@ -1737,3 +1737,26 @@ def test_a_pair_of_networks_answers_ordinary_pictures_with_one_and_surprises_wit
     pair.nearer = None
     assert a.nearer is None and b.nearer is None and pair.seq == a.seq
 
+
+def test_the_look_for_an_emergency_takes_it_off_its_stack_only_where_the_copies_come_out_better():
+    """With the emergency's minutes weighed and nothing forced (urgent_weight), an aircraft that has declared and is
+    still holding is tried taken off its stack: it is where the copies show it sooner on its way and no trouble, and
+    is left where taking it off brings a go-around; one already on a heading is not looked at."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 0.0,
+             "urgent_minutes": 12.0}
+    for outcome, taken in (({**quiet, "urgent_minutes": 9.0}, True),
+                           ({**quiet, "urgent_minutes": 9.0, "go_arounds": ["AAA1"]}, False),
+                           ({**quiet, "urgent_minutes": 11.8}, False)):
+        tries, forced = _trying({"AAA1": [4, 0, 6, 5], "BBB2": [1, 20, 4, 6]}, quiet, lambda change: outcome)
+        tries.urgent_weight, tries.priority, tries.to_go = 1.0, False, False
+        views = [SimpleNamespace(cs="AAA1", emergency=True, loc=False, phase="holding"),
+                 SimpleNamespace(cs="BBB2", emergency=False, loc=False, phase="vectoring")]
+        tries.env.session.world = SimpleNamespace(views=lambda: views)
+        assert tries._urgent_look(600.0, {"AAA1", "BBB2"}, [1, 2]) is taken
+        assert (forced == [("AAA1", 4, 1, 600.0 + P.IDLE_HOLD_S)]) is taken
+        assert tries._urgent_look(610.0, {"AAA1", "BBB2"}, [1, 2]) is False  # not again within a minute
+    tries, forced = _trying({"AAA1": [1, 20, 6, 5], "BBB2": [1, 20, 4, 6]}, quiet, lambda change: {**quiet, "urgent_minutes": 5.0})
+    tries.urgent_weight, tries.priority, tries.to_go = 1.0, False, False
+    tries.env.session.world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="AAA1", emergency=True, loc=False, phase="vectoring")])
+    assert tries._urgent_look(600.0, {"AAA1"}, [1, 2]) is False and forced == []  # on a heading already
+
