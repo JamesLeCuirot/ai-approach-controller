@@ -351,12 +351,77 @@ def gaps(icao: str = "EGKK") -> list[dict]:
     return rows
 
 
+FLOOR_CELL_NM = 2.0  # departure_floors: the map's squares, in the runway's frame (along the final, beside it)
+FLOOR_BAND_FT = (3000.0, 9000.0)  # ... where departures pass through these heights in their first DEPARTURE_TRACK_S
+FLOOR_SHARE = 0.01  # ... a square counts where at least this share of the runway's departures pass through it so
+FLOOR_ARRIVALS_MIN = 30  # ... and the floor is the real arrivals' lowest twentieth there, where it has this many points
+FLOOR_EMPTY_FT = 8000.0  # ... and this where real arrivals are too few: they hardly go there
+
+
+def departure_floors(icao: str = "EGKK") -> dict:
+    """Stage 3: where Gatwick's real departures climb, and how high the real arrivals keep above them there. For
+    each runway, the squares (FLOOR_CELL_NM, in the runway's frame: along the final approach from the threshold,
+    negative beyond it, and beside it) that at least FLOOR_SHARE of its departures pass through between
+    FLOOR_BAND_FT; and for each, the floor: the height (rounded down to a thousand feet) that all but a twentieth
+    of the real arrivals' points there are at or above, or FLOOR_EMPTY_FT where the arrivals have fewer than
+    FLOOR_ARRIVALS_MIN points (they keep away). Squares whose floor is below the band (arrivals under the
+    departures, near the runway) are left out. Returns {runway: {"cell_nm", "squares": [[i, j, floor_ft]], ...}}."""
+    from approach.airports import egkk
+
+    airport = egkk.load()
+    folder = REAL_DIR / icao.lower() / "other"
+    dep_seen: dict = {r: defaultdict(set) for r in airport.runways}
+    n_dep: dict = defaultdict(int)
+    arr_alts: dict = {r: defaultdict(list) for r in airport.runways}
+    cell = lambda rwy, x, y: tuple(int(math.floor(v / FLOOR_CELL_NM)) for v in airport.runway_frame(rwy, x, y))  # noqa: E731
+    for path in sorted(folder.glob("*.json.gz")):
+        day = path.name[:10]
+        with gzip.open(path, "rt") as f:
+            other = json.load(f)
+        for o in other["aircraft"]:
+            if o["kind"] != "gatwick_departure" or o.get("runway") not in airport.runways:
+                continue
+            rwy, t0 = o["runway"], o["takeoff_t"]
+            n_dep[rwy] += 1
+            for p in o["track"]:
+                alt = _alt(p[3]) if len(p) > 3 else None
+                if p[1] is None or alt is None or not 0 <= p[0] - t0 <= DEPARTURE_TRACK_S:
+                    continue
+                if FLOOR_BAND_FT[0] <= alt <= FLOOR_BAND_FT[1]:
+                    dep_seen[rwy][cell(rwy, *airport.grid.to_xy(p[1], p[2]))].add((day, o["hex"], t0))
+        if not arrivals_path(icao, date.fromisoformat(day)).is_file():
+            continue
+        for a in load_day(date.fromisoformat(day), icao)["arrivals"]:
+            rwy = a.get("runway")
+            if rwy not in airport.runways:
+                continue
+            for p in a["track"]:
+                if p[1] is not None and isinstance(p[3], (int, float)):
+                    arr_alts[rwy][cell(rwy, *airport.grid.to_xy(p[1], p[2]))].append(float(p[3]))
+    out = {}
+    for rwy in airport.runways:
+        squares = []
+        for (i, j), seen in sorted(dep_seen[rwy].items()):
+            if len(seen) < FLOOR_SHARE * n_dep[rwy]:
+                continue
+            alts = sorted(arr_alts[rwy].get((i, j), []))
+            floor = (math.floor(alts[len(alts) // 20] / 1000.0) * 1000.0 if len(alts) >= FLOOR_ARRIVALS_MIN
+                     else FLOOR_EMPTY_FT)
+            if floor < FLOOR_BAND_FT[0]:
+                continue  # arrivals pass under the departures here (near the runway): no floor
+            squares.append([i, j, floor])
+        out[rwy] = {"cell_nm": FLOOR_CELL_NM, "departures": n_dep[rwy], "squares": squares}
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("days", nargs="*")
     ap.add_argument("--gaps", action="store_true", help="summarise landing gaps against departures between them")
     ap.add_argument("--releases", action="store_true",
                     help="when each departure took off between the landings (departure_releases.csv)")
+    ap.add_argument("--floors", action="store_true",
+                    help="where departures climb and how high real arrivals keep above them (departure_floors.json)")
     args = ap.parse_args()
     from approach.airports import egkk
 
@@ -381,6 +446,15 @@ def main() -> None:
             xs = sorted(r[key] for r in rows if r[key] is not None and r[key] <= cap)
             print(f"  {key}: {len(xs)} within {cap}; lowest 1% {q(xs, .01):.1f}, 5% {q(xs, .05):.1f}, "
                   f"quarter {q(xs, .25):.1f}, median {q(xs, .5):.1f}, three quarters {q(xs, .75):.1f}")
+    if args.floors:
+        floors = departure_floors(airport.icao)
+        path = REAL_DIR / airport.icao.lower() / "departure_floors.json"
+        path.write_text(json.dumps(floors, indent=1) + "\n")
+        for rwy, v in floors.items():
+            fl = defaultdict(int)
+            for _, _, ft in v["squares"]:
+                fl[int(ft)] += 1
+            print(f"Wrote {path}: {rwy}, {v['departures']} departures, {len(v['squares'])} squares, floors {dict(sorted(fl.items()))}")
     if args.gaps:
         rows = gaps(airport.icao)
         path = REAL_DIR / airport.icao.lower() / "landing_gaps.csv"
