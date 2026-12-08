@@ -3272,6 +3272,8 @@ With trying, the departure network gives the departures little more than the net
 
 Alone it is the better network by some way: half the losses of separation, fewer go-arounds, quicker, and the departures held for less (more pairs inside the spacing, 25 against 17). Trying before it speaks, the network kept already does as well, and the corridor network held more departures and had one loss of separation (session 17: an aircraft holding at WILLO stepped down through one passing the stack, the stacks' kind). As with the departure lesson, what the lesson gives the network alone, trying gives the network kept. It does not replace the network kept, which is in any case the user's to decide. Three things are the user's to decide before the test hours: whether the world has the departure controller, whether the trial world becomes the standard, and which network flies.
 
+**The user's decisions of 8 December, for the 120 test hours.** The world is stage 3's (Gatwick's departures, the departure controller and the other traffic) with the trial world (`--pressed needed`); the network flies every arrival from its handover; trying's turns away from traffic are on, and the `bottom` rule is off; the network kept flies (with its pair and the emergency look). Flown once: `fly --model kept --test --seed 2026 --sessions 120 --trying 2 --stack-order --departures --departure-control --others --traffic-turns --from-handover --pressed needed`.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
