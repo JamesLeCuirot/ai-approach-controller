@@ -20,3 +20,13 @@ Session 15: a turn of 60 degrees made 54 minutes in, and the loss with the traff
 against 15.7). Session 41: unchanged; its loss is marginal (3.0 NM and 997 ft at the nearest ten-second step) and
 no copy showed it, so there was nothing to try. Six of the eight busiest came out the same to the figure; session
 10 was 0.9 minutes an arrival quicker, session 17 0.3 slower. Off unless asked for.
+
+**All 48 practice sessions** (the other 38 flown the same way):
+
+| 48 practice sessions, 753 arrivals | Losses of separation between arrivals | with a departure | with other traffic | Go-arounds | Pairs inside the spacing | Minutes per arrival | Departures held |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Without the turns (`../practice48/kept_session_<n>.csv`) | 0 | 0 | 2 | 3 | 3 | 16.77 | 60, 185 minutes |
+| With the turns | 0 | 0 | 1 | 4 | 4 | 16.87 | 55, 177 minutes |
+
+The turns changed 18 of the 48 sessions (a change tried in a copy changes what follows), a tenth of a minute an
+arrival dearer over all of them.
