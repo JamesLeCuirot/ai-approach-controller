@@ -3902,6 +3902,10 @@ def main() -> None:
                         "the way on from wherever the pupil had got to")
     a.add_argument("--departure-control", action="store_true",
                    help="with --departures: the departure controller in the world (as fly --departure-control)")
+    a.add_argument("--from-handover", action="store_true",
+                   help="the teacher has every arrival from its handover, and the session is kept from then: the "
+                        "openings a network otherwise never sees, the planner having flown them before the first "
+                        "arrival came within reach (fly --from-handover)")
     a.add_argument("--departures", action="store_true",
                    help="stage 3: the hour's real Gatwick departures from the runway in use, each taking off when the "
                         "runway allows (as fly --departures); the teacher leaves gaps for them only if its settings "
@@ -4186,6 +4190,7 @@ def main() -> None:
                             world=_world(args), crews_avoid=args.weather > 0,
                             takeover=tuple(args.takeover) if args.takeover else None,
                             departures=args.departures, departure_control=args.departure_control,
+                            from_handover=args.from_handover,
                             **({"steady": 2.0} if args.takeover else {}))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
