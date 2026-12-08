@@ -880,3 +880,26 @@ def test_departure_gaps_make_a_gap_for_a_ready_departure_only_behind_an_aircraft
     assert c._departure_floor(900.0, p, lead, deps) is None and deps[1] == 0
     # off: the planner knows nothing of departures
     assert RulesController(egkk.load(), "26L").departure_gaps is False
+
+
+def test_corridor_floor_keeps_an_aircraft_crossing_the_departures_way_high_until_it_has_crossed():
+    """Stage 3: with corridor_floor_ft, an aircraft whose way to its stack crosses beyond the end of 26L is given no
+    level below the floor (nor above where it is); one whose way does not cross is given its level. Off, as before."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.controllers.rules import Plan, RulesController
+
+    ap = egkk.load()
+    c = RulesController(ap, "26L", corridor_floor_ft=10000.0)
+    across = SimpleNamespace(**dict(zip(("x", "y"), ap.centreline_point("26L", -12.0, 10.0))), alt_ft=12000.0)
+    p = Plan("T1", "A320", 0.0, 1.0, stage="inbound")
+    p.hold_fix = "WILLO"
+    assert c._to_cross(across, "WILLO")
+    assert c._corridor_level(p, across, 7000.0) == 10000.0
+    low = SimpleNamespace(**{**vars(across), "alt_ft": 8000.0})
+    assert c._corridor_level(p, low, 7000.0) == 8000.0  # never a climb
+    east = SimpleNamespace(**dict(zip(("x", "y"), ap.centreline_point("26L", 15.0, -12.0))), alt_ft=12000.0)
+    p.hold_fix = "TIMBA"
+    assert not c._to_cross(east, "TIMBA") and c._corridor_level(p, east, 7000.0) == 7000.0
+    assert RulesController(ap, "26L")._corridor_level(p, across, 7000.0) == 7000.0

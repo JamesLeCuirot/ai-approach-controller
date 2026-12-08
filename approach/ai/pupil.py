@@ -3823,6 +3823,8 @@ def main() -> None:
                    help="with --pupil and no --noise: the pupil flies each session alone to a minute drawn between "
                         "these; the teacher then takes the traffic as it stands, and its part is what is recorded: "
                         "the way on from wherever the pupil had got to")
+    a.add_argument("--departure-control", action="store_true",
+                   help="with --departures: the departure controller in the world (as fly --departure-control)")
     a.add_argument("--departures", action="store_true",
                    help="stage 3: the hour's real Gatwick departures from the runway in use, each taking off when the "
                         "runway allows (as fly --departures); the teacher leaves gaps for them only if its settings "
@@ -4094,7 +4096,7 @@ def main() -> None:
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
                             world=_world(args), crews_avoid=args.weather > 0,
                             takeover=tuple(args.takeover) if args.takeover else None,
-                            departures=args.departures,
+                            departures=args.departures, departure_control=args.departure_control,
                             **({"steady": 2.0} if args.takeover else {}))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))

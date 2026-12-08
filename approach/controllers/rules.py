@@ -118,6 +118,9 @@ CLOSED_BEFORE_S, CLOSED_AFTER_S = 30.0, 60.0
 # DEP_GAP_SLACK_S of the soonest it could go behind the landing ahead: one ready later waits for the next gap.
 DEP_GAP_AFTER_LANDING_S, DEP_GAP_AFTER_DEPARTURE_S, DEP_GAP_CLEAR_S = 95.0, 60.0, 20.0
 DEP_GAP_BUFFER_S, DEP_GAP_SLACK_S = 20.0, 30.0
+# corridor_floor_ft (stage 3): the departures' way beyond the end of the runway in use (CORRIDOR_NM along beyond its
+# end, CORRIDOR_HALF_NM either side of its line)
+CORRIDOR_NM, CORRIDOR_HALF_NM = (4.0, 20.0), 4.0
 # priority="room": an aircraft that lands its gap ahead of the emergency anyway, or within URGENT_WAIT_S of that,
 # stays ahead of it; one already released moves back behind it only if it can still land that late with
 # URGENT_SPARE_S to spare.
@@ -258,7 +261,7 @@ class RulesController(Controller):
                  release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
                  descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading",
                  priority: bool | str = False, closures: bool = False, weather: bool = False,
-                 departure_gaps: bool = False):
+                 departure_gaps: bool = False, corridor_floor_ft: float = 0.0):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -647,6 +650,12 @@ class RulesController(Controller):
         # (every result before 7 December 2026).
         self.departure_gaps = departure_gaps
         self.departures_list: list[dict] | None = None
+        # ``corridor_floor_ft`` (stage 3; 0: off): an aircraft on its way to its stack whose way there crosses the
+        # departures' way beyond the end of the runway (CORRIDOR_NM, CORRIDOR_HALF_NM) is given no level below this
+        # until it has crossed it, as real controllers keep them above the departures climbing there (on 26L, the
+        # real arrivals crossing it are at 11,500 ft in the middle, 95% of them at 8,000 ft or above). Off, every
+        # result before 8 December 2026.
+        self.corridor_floor_ft = corridor_floor_ft
         self.adopting_until = -1e9  # until then, aircraft joining a stack are queued by height (see decide)
         self.closed: list[dict] = []
         self.sequence = sequence
@@ -2029,7 +2038,7 @@ class RulesController(Controller):
                 if p.park and p.alt_cmd != p.park and t >= p.retry_t:
                     self._say(p, "altitude", p.park)  # (kept back before: asked again)
                 if p.early and not p.holding and t >= p.retry_t:
-                    level = self._free_level(p, v, views, p.early)
+                    level = self._corridor_level(p, v, self._free_level(p, v, views, p.early))
                     if level < STACK_BASE_FT:
                         p.below_stack = True  # out of the stack: it holds below it if it must hold after all
                     if level < v.target_alt and level != p.alt_cmd:
@@ -2039,7 +2048,7 @@ class RulesController(Controller):
                 # level is taken nearby.
                 if p.stack_level and not p.below_stack and t >= p.retry_t:
                     if p.stack_level < v.target_alt:
-                        level = self._free_level(p, v, views, p.stack_level)
+                        level = self._corridor_level(p, v, self._free_level(p, v, views, p.stack_level))
                         if level < v.target_alt and level != p.alt_cmd:
                             self._say(p, "altitude", level)
                     elif (p.stack_level > v.target_alt and p.alt_cmd != p.stack_level and self._level_taken(p, v, views)
@@ -2288,6 +2297,24 @@ class RulesController(Controller):
             if (not zone and q.stage == "inbound" and not q.below_stack) or distance_xy(w.x, w.y, fx, fy) < STACK_ZONE_NM:
                 out[w.cs] = w
         return list(out.values())
+
+    def _to_cross(self, v, fix: str) -> bool:
+        """corridor_floor_ft: whether an aircraft's way straight to its stack still crosses the departures' way
+        beyond the end of the runway (it is in it, or will be on the way)."""
+        fx, fy = self.airport.xy(self.airport.holds[fix].position)
+        for k in range(11):
+            x, y = v.x + (fx - v.x) * k / 10.0, v.y + (fy - v.y) * k / 10.0
+            along, lateral = self.airport.runway_frame(self.rwy, x, y)
+            if CORRIDOR_NM[0] <= -along <= CORRIDOR_NM[1] and abs(lateral) <= CORRIDOR_HALF_NM:
+                return True
+        return False
+
+    def _corridor_level(self, p: Plan, v, level: float) -> float:
+        """corridor_floor_ft: a level for an aircraft on its way to its stack, no lower than the floor while its way
+        there still crosses the departures' way (and no higher than where it is)."""
+        if not self.corridor_floor_ft or not p.hold_fix or not self._to_cross(v, p.hold_fix):
+            return level
+        return max(level, min(self.corridor_floor_ft, round(v.alt_ft / 1000.0) * 1000.0))
 
     def _free_level(self, p: Plan, v, views: dict, want: float) -> float:
         """The lowest level from `want` up to the aircraft's current one that every aircraft below it nearby has left
