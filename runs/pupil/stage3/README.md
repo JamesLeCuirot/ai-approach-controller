@@ -20,4 +20,6 @@ The options (`fly --departures`, `--others`, `--departure-control`, `--traffic-t
 The sessions with a copy of one of Gatwick's arrivals in the other traffic (fixed 7 December, `on_a_final`) were
 flown again without it; the other sessions fly the same either way. The real controllers' figures for the same
 hours come from `approach.data.other_traffic.real_losses_with_traffic`; the departure controller's check against
-the real hours is `scripts/departure_control_check.py`.
+the real hours is `scripts/departure_control_check.py`. The release rules' own wait with the real arrivals (the
+departures' yardstick: 0.68 minutes on average over the 48 practice sessions, 1.07 on the eight busiest) is
+`scripts/release_check.py`.
