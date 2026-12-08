@@ -30,3 +30,9 @@ no copy showed it, so there was nothing to try. Six of the eight busiest came ou
 
 The turns changed 18 of the 48 sessions (a change tried in a copy changes what follows), a tenth of a minute an
 arrival dearer over all of them.
+
+Session 41's loss with the other traffic, left by the turns, came before the network had been given any aircraft
+(990 seconds into the session; trying's first look at 1,020): the planner, alone until then, had brought EZY86HC
+down to 11,000 ft beside BAW2LJ (Heathrow-bound, coming down through 10,000 ft), which had appeared in the world
+86 seconds earlier (the other traffic is saved within 10 NM of the radar manoeuvring areas). The real controllers
+kept EZY86HC at 15,000 ft there. With the turns, the network had no loss of separation of its own in the 48.
