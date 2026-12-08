@@ -57,6 +57,12 @@ RMA_LOOKAHEAD_S = 60  # a heading must keep the aircraft inside for the next min
 # than that and reaches it within LOOKAHEAD_S; nor is one cleared while it flies such a heading and would reach the
 # line within INTERCEPT_CLEAR_S (a clearance given further out, on a base leg, leaves time to turn it in)
 INTERCEPT_CLEAR_S = 60.0
+# departure_side_floor_ft (stage 3, off unless APPROACH_DEPARTURE_SIDE_FLOOR_FT is set): no arrival is told to come
+# down below this over the departure side of the runway in use (DEPARTURE_SIDE_NM beyond its end, within
+# DEPARTURE_SIDE_HALF_NM of its line), where the departures climb: on 26L, 95% of 617 real arrivals that cross there
+# are at 8,000 ft or above (on 3 days in 10 since 28 December 2023; on 08R hardly any cross there at all). Not one
+# on the localiser or going around, and never a level above where it is.
+DEPARTURE_SIDE_NM, DEPARTURE_SIDE_HALF_NM = (4.0, 20.0), 4.0
 
 
 @dataclass
@@ -161,6 +167,7 @@ class SafetyCheck:
         # ``held_since`` is who is holding where and since when, kept by see() (the session calls it every second).
         self.stack_order = os.environ.get("APPROACH_STACK_ORDER", "")
         self.intercept_max_deg = float(os.environ.get("APPROACH_INTERCEPT_MAX_DEG", "0") or 0) or None
+        self.departure_side_floor_ft = float(os.environ.get("APPROACH_DEPARTURE_SIDE_FLOOR_FT", "0") or 0) or None
         if self.stack_order not in ("", "first", "bottom", "built"):
             raise ValueError("APPROACH_STACK_ORDER must be 'first', 'bottom' or 'built'")
         self.held_since: dict[str, tuple[str, float]] = {}
@@ -434,6 +441,12 @@ class SafetyCheck:
                 need = max(self.airport.minimum_altitude_ft(x, y) for x, y in ahead)
                 if alt < need:
                     return False, f"below the minimum altitude of {need:,} ft for where it is going"
+                floor = getattr(self, "departure_side_floor_ft", None)
+                if (floor and alt < floor and alt < me.alt_ft - 100 and getattr(me, "phase", "") != "go_around"
+                        and any(DEPARTURE_SIDE_NM[0] <= -al <= DEPARTURE_SIDE_NM[1] and abs(la) <= DEPARTURE_SIDE_HALF_NM
+                                for al, la in (self.airport.runway_frame(self.runway.name, x, y)
+                                               for x, y in [(me.x, me.y)] + self._path(me, me.target_hdg)))):
+                    return False, f"below {floor:,.0f} ft over the departure side"
         if instr.kind == "speed":
             spd = float(instr.value)
             if spd > 250:

@@ -384,3 +384,24 @@ def test_with_intercept_max_no_aircraft_is_turned_onto_the_final_more_steeply_th
     assert not safety.review(Instruction("A", "cleared_ils", "26L"), [turning])[0]
     monkeypatch.delenv("APPROACH_INTERCEPT_MAX_DEG")
     assert SafetyCheck(airport, "26L").review(Instruction("A", "heading", round((course + 60) % 360)), [me(30)])[0]
+
+
+@needs_sector_file
+def test_with_a_departure_side_floor_no_arrival_comes_down_below_it_beyond_the_runway_end(airport, monkeypatch):
+    """Stage 3: with APPROACH_DEPARTURE_SIDE_FLOOR_FT=8000, an arrival 10 NM beyond the end of 26L is not told
+    7,000 ft, nor one heading there; 9,000 ft is fine, and so is 7,000 ft on the approach side. Off, as before."""
+    from approach.controllers.safety import SafetyCheck
+
+    course = airport.runways["26L"].course_true
+    beyond = view("A", *airport.centreline_point("26L", -10.0, 1.0), 10000, hdg=(course + 90) % 360)
+    beyond.phase = "vectoring"
+    final_side = view("A", *airport.centreline_point("26L", 15.0, -6.0), 10000, hdg=(course + 180) % 360)
+    final_side.phase = "vectoring"
+    monkeypatch.setenv("APPROACH_DEPARTURE_SIDE_FLOOR_FT", "8000")
+    safety = SafetyCheck(airport, "26L")
+    ok, reason = safety.review(Instruction("A", "altitude", 7000), [beyond])
+    assert not ok and "departure side" in reason
+    assert safety.review(Instruction("A", "altitude", 9000), [beyond])[0]
+    assert safety.review(Instruction("A", "altitude", 7000), [final_side])[0]
+    monkeypatch.delenv("APPROACH_DEPARTURE_SIDE_FLOOR_FT")
+    assert SafetyCheck(airport, "26L").review(Instruction("A", "altitude", 7000), [beyond])[0]
