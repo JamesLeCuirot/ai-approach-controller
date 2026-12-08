@@ -1538,6 +1538,45 @@ def is_climb(alt_answer: int, alt_ft: float) -> bool:
     return (alt_answer + 1) * 1000.0 > alt_ft + CLIMB_FT
 
 
+# Stage 3 (both off): hold_weight, a departure stopped below its climb by the departure controller costs, in a copy,
+# this much a minute (a go-around costs 3), and an arrival it is stopped for over HOLD_TROUBLE_S is trouble, tried on
+# changes as one losing separation would be. traffic_margin (TRAFFIC_MARGIN): an arrival that comes within this of a
+# loss of separation with a departure or the other traffic, closing, counts as one (_near_traffic): neither is ours
+# to move, and a copy's crews are not the real ones.
+HOLD_TROUBLE_S = 30.0
+TRAFFIC_MARGIN = (0.5, 300.0)  # (NM beyond 3 less a tenth, ft beyond 900)
+
+
+def _traffic_now(env) -> list[tuple[str, float, float, float]]:
+    """The departures (once the tower's no longer) and the other traffic in a world, as (name, x, y, alt_ft), each
+    named as in a loss of separation with it ("departure X", "traffic X")."""
+    from approach.ai.env import DEP_TOWER_FT
+
+    world = env.session.world
+    floor = world.runway.elevation_ft + DEP_TOWER_FT
+    out = []
+    if getattr(env, "departures_on", False):
+        out += [("departure " + cs, x, y, alt) for cs, x, y, alt in world.departed_positions() if alt >= floor]
+    if getattr(env, "others_on", False):
+        out += [("traffic " + cs, x, y, alt) for cs, x, y, alt, _ in world.other_positions() if alt >= floor]
+    return out
+
+
+def _near_traffic(views: list, traffic: list, start: dict, margin_nm: float, margin_ft: float) -> set:
+    """Pairs of an arrival and a departure or other traffic (_traffic_now) within ``margin_nm`` and ``margin_ft`` of
+    a loss of separation, and closer than when the copy started (``start``: their distances then)."""
+    out = set()
+    for a in views:
+        if a.loc:
+            continue
+        for name, x, y, alt in traffic:
+            d = math.hypot(a.x - x, a.y - y)
+            if (abs(a.alt_ft - alt) < 900.0 + margin_ft and d < wake.RADAR_MINIMUM_NM - 0.1 + margin_nm
+                    and d < start.get((a.cs, name), 1e9) - NEAR_CLOSER_NM):
+                out.add((a.cs, name))
+    return out
+
+
 CATCH_NM = 3.0  # catch_ft: a pair this close over the ground,
 CATCH_FASTER_FPM = 100.0  # the upper one coming down at least this much faster than the lower (and at 200 ft/min or more),
 CATCH_THROUGH_FT = 50.0  # and cleared to a level less than the vertical minimum above where the lower one is, by this much
@@ -1563,7 +1602,8 @@ def _catching(views: list, catch_ft: float) -> set:
 
 
 def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s: float, hold_s: float,
-              late: bool = False, close: bool = False, margin_nm: float = 0.0, catch_ft: float = 0.0) -> dict:
+              late: bool = False, close: bool = False, margin_nm: float = 0.0, catch_ft: float = 0.0,
+              holds: bool = False, traffic_margin: tuple[float, float] | None = None) -> dict:
     """In a forked child: fly on for horizon_s with fresh crews, the pupil flying, with ``change`` (an aircraft, a
     kind of answer and the answer; a fourth item: how long it is held) held for hold_s; what trouble there was, the
     aircraft that left the radar manoeuvring area (as the scoring counts them: more than a mile outside, having been
@@ -1576,7 +1616,10 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     the vertical minimum plus this (_catching) counts as a loss of separation.
     ``margin_nm``: a pair that comes within this of a loss of separation in the copy
     (_near) counts as one: the crews in a copy are not the real ones, and a change that clears a loss by a tenth of
-    a mile has not cleared it."""
+    a mile has not cleared it. ``holds`` (stage 3): the minutes departures are stopped below their climbs in the
+    copy (held_minutes), and each pair of an arrival and a departure stopped for it over HOLD_TROUBLE_S (holds).
+    ``traffic_margin``: a pair of an arrival and a departure or the other traffic within it of a loss of separation
+    counts as one (_near_traffic)."""
     from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
     from approach.scoring import RMA_TOLERANCE_NM
 
@@ -1606,6 +1649,9 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     first = world.views()
     start = {tuple(sorted((a.cs, b.cs))): math.hypot(a.x - b.x, a.y - b.y)
              for i, a in enumerate(first) for b in first[i + 1:]} if margin_nm else {}
+    if traffic_margin:
+        start.update({(a.cs, name): math.hypot(a.x - x, a.y - y) for a in first for name, x, y, _ in _traffic_now(env)})
+    held_minutes, held_by = 0.0, {}  # (holds)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     t_end, minutes, done, told_spd, told_mode = env.session.t + horizon_s, 0.0, False, None, None
     urgent = 0.0  # the minutes aircraft in an emergency are in the air in this copy, and still have to fly at its end
@@ -1623,6 +1669,17 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             near |= _near(views, start, margin_nm)
         if catch_ft:
             near |= _catching(views, catch_ft)
+        if traffic_margin:
+            near |= _near_traffic(views, _traffic_now(env), start, *traffic_margin)
+        if holds and getattr(world, "departure_control", False):
+            for d in world.departures or ():
+                if d["gone_s"] is None or not d.get("stopped") or not d["track"] or (
+                        env.session.t - d["gone_s"] > d["track"][-1][0]):
+                    continue
+                held_minutes += (env.session.t - t0) / 60.0
+                for a in d.get("held_by", ()):
+                    held_by[(a, "departure " + d["cs"])] = held_by.get((a, "departure " + d["cs"]), 0.0) + (
+                        env.session.t - t0)
         minutes += len(views) * (env.session.t - t0) / 60.0
         if getattr(world, "departures", None):  # (stage 3: departures waiting their turn, beyond when they really went)
             dep_minutes += sum(1 for d in world.departures if d["gone_s"] is None and d["ready_s"] <= env.session.t
@@ -1657,6 +1714,9 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             urgent += (max(v.along, 0.0) / URGENT_FINAL_KT * 60.0 if v.loc else
                        math.hypot(v.along - URGENT_FINAL_NM, v.lateral) / URGENT_KT * 60.0
                        + URGENT_FINAL_NM / URGENT_FINAL_KT * 60.0)
+    if holds:
+        log["holds"] = [list(pair) for pair, s in sorted(held_by.items()) if s >= HOLD_TROUBLE_S]
+        log["held_minutes"] = held_minutes
     return {"aircraft_minutes": minutes, "urgent_minutes": urgent, "departure_minutes": dep_minutes,
             "cells": sorted(cells), "left_area": sorted(left),
             "late": unsettled,
@@ -1936,7 +1996,8 @@ class Trying:
                  level_holds: bool = True, second: bool = False, record: bool = False,
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
                  way_in: bool = False, shorter: bool = False, priority: bool = False, urgent_weight: float = 0.0,
-                 urgent_way: bool = False, traffic_turns: bool = False):
+                 urgent_way: bool = False, traffic_turns: bool = False, hold_weight: float = 0.0,
+                 traffic_margin: tuple[float, float] | None = None):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -1952,6 +2013,11 @@ class Trying:
         # (practice sessions 15 and 41, 7 December 2026: an arrival coming down north-west of the field through a
         # Heathrow departure)
         self.traffic_turns = traffic_turns
+        # hold_weight, traffic_margin (stage 3, off): see HOLD_TROUBLE_S and TRAFFIC_MARGIN. Arrivals the departure
+        # controller stops departures for, in the departures' way at 6,000 to 7,000 ft where real arrivals keep to
+        # 9,000 to 14,000 ft (on the 48 practice hours it stopped 60 departures for 185 minutes, the real arrivals
+        # of the eight busiest would have needed it for 3)
+        self.hold_weight, self.traffic_margin = hold_weight, traffic_margin
         self.way_slowed = way_slowed
         self.final_levels = final_levels
         # priority: an aircraft in an emergency (its view says so) is given priority (_priority): off its stack at
@@ -1992,6 +2058,7 @@ class Trying:
     def _ahead(self, copy: dict) -> dict:
         """What a copy showed, for the record of a look."""
         return {"losses": copy["losses"], "go_arounds": copy["go_arounds"], "gaps": copy["gaps"],
+                **({"holds": copy["holds"], "held": round(copy.get("held_minutes", 0.0), 2)} if "holds" in copy else {}),
                 "late": list(copy.get("late", ())), "minutes": round(copy["aircraft_minutes"], 2),
                 "to_go": round(copy.get("minutes_to_go", 0.0), 2), "score": round(self.score(copy), 3)}
 
@@ -2004,7 +2071,8 @@ class Trying:
                  + self.time_weight * (copy["aircraft_minutes"]
                                        + (copy.get("minutes_to_go", 0.0) if self.to_go else 0.0)
                                        # (stage 3: a departure's minute of waiting counts as an arrival's in the air)
-                                       + copy.get("departure_minutes", 0.0)))
+                                       + copy.get("departure_minutes", 0.0))
+                 + getattr(self, "hold_weight", 0.0) * copy.get("held_minutes", 0.0))
 
     def alternatives(self, cs: str, going_around: bool = False, losing: bool = False,
                      weather: bool = False, traffic: bool = False) -> list[tuple]:
@@ -2076,7 +2144,8 @@ class Trying:
                     os.close(r)
                     try:
                         res = _try_copy(self.env, self.flight, seed, change, horizon_s, self.hold_s, self.turn_ins,
-                                        self.gaps, self.margin_nm, getattr(self, "catch_ft", 0.0))
+                                        self.gaps, self.margin_nm, getattr(self, "catch_ft", 0.0),
+                                        bool(getattr(self, "hold_weight", 0.0)), getattr(self, "traffic_margin", None))
                     except Exception as e:  # noqa: BLE001
                         res = {"error": repr(e)}
                     with os.fdopen(w, "w") as f:
@@ -2144,6 +2213,7 @@ class Trying:
                 involved.update(pair)
             involved.update(b["go_arounds"])
             involved.update(b.get("cells", ()))
+            involved.update(a for a, _ in b.get("holds", ()))  # (hold_weight: an arrival a departure is stopped for)
         involved &= here
         if not involved:
             if getattr(self, "way_in", False) and self._way_in(t, here, seeds, base):
@@ -2164,12 +2234,14 @@ class Trying:
                     involved.update(pair)
                 involved.update(b["go_arounds"])
                 involved.update(b.get("cells", ()))
+                involved.update(a for a, _ in b.get("holds", ()))
             involved &= here
-        losing = {cs for b in base for pair in b["losses"] for cs in pair}
+        holding = {a for b in base for a, _ in b.get("holds", ())}  # (tried as one losing separation with traffic)
+        losing = {cs for b in base for pair in b["losses"] for cs in pair} | holding
         going = {cs for b in base for cs in b["go_arounds"]}
         wet = {cs for b in base for cs in b.get("cells", ())}
         with_traffic = {cs for b in base for pair in b["losses"]
-                        if any(str(p).startswith(("departure ", "traffic ")) for p in pair) for cs in pair}
+                        if any(str(p).startswith(("departure ", "traffic ")) for p in pair) for cs in pair} | holding
         cands = [c for cs in sorted(involved)
                  for c in self.alternatives(cs, cs in going, cs in losing, cs in wet, cs in with_traffic)]
         if not cands:
@@ -2978,6 +3050,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False, trying_traffic_turns: bool = False,
+        trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
@@ -3063,7 +3136,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             level_holds=trying_level_holds, second=trying_second, record=looks is not None,
                             judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                             quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
-                            traffic_turns=trying_traffic_turns,
+                            traffic_turns=trying_traffic_turns, hold_weight=trying_hold_weight,
+                            traffic_margin=trying_traffic_margin,
                             way_slowed=trying_way_slowed, final_levels=trying_final_levels,
                             priority=trying_priority, urgent_weight=trying_urgent_weight,
                             urgent_way=trying_urgent_way)
@@ -4043,6 +4117,14 @@ def main() -> None:
                    help="with --trying and --departures or --others: an aircraft a copy shows losing separation with "
                         "a departure or the other traffic is tried on turns of 30 and 60 degrees either way, held for "
                         "as long as the copies fly (Trying traffic_turns, off)")
+    a.add_argument("--hold-weight", type=float, default=0.0,
+                   help="with --trying and --departure-control: a departure stopped below its climb costs this much "
+                        "a minute in a copy (a go-around costs 3), and an arrival it is stopped for is tried on "
+                        "changes as one losing separation (Trying hold_weight, off)")
+    a.add_argument("--traffic-margin", action="store_true",
+                   help="with --trying and --departures or --others: an arrival within half a mile and 300 ft of a "
+                        "loss of separation with a departure or the other traffic counts as one in a copy (Trying "
+                        "traffic_margin, off)")
     a.add_argument("--way-in", action="store_true",
                    help="with --trying: a look for a way straight in. Where a look shows no trouble, an arrival on "
                         "its way to a stack from the approach side is tried straight towards the final approach, "
@@ -4149,7 +4231,8 @@ def main() -> None:
                             trying_second=args.second_change, looks=looks,
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
-                            trying_traffic_turns=args.traffic_turns,
+                            trying_traffic_turns=args.traffic_turns, trying_hold_weight=args.hold_weight,
+                            trying_traffic_margin=TRAFFIC_MARGIN if args.traffic_margin else None,
                             trying_shorter=args.shorter, level_margin_ft=args.level_margin,
                             trying_way_slowed=args.way_slowed,
                             stack_seen=True if args.stack_seen else None, trying_final_levels=args.final_levels,

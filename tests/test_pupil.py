@@ -1893,3 +1893,36 @@ def test_with_traffic_turns_an_aircraft_losing_separation_with_traffic_is_tried_
     flight.forced = {}
     flight.force("BBB2", 12, turns[0][2], 1e9)
     assert flight.forced["BBB2"][0] == (1, 1e9) and flight.forced["BBB2"][1] == (turns[0][2], 1e9)
+
+
+def test_with_a_traffic_margin_an_arrival_near_a_loss_of_separation_with_traffic_counts_in_a_copy():
+    """Stage 3: an arrival within half a mile and 300 ft of a loss of separation with a departure or the other
+    traffic, and closing, counts as one in a copy; not one no closer than it began, nor one on the final approach."""
+    def ac(cs, x, y, alt, loc=False):
+        return SimpleNamespace(cs=cs, x=x, y=y, alt_ft=alt, loc=loc)
+
+    traffic = [("departure D1", 3.2, 0.0, 6100.0), ("traffic T1", 0.0, 3.3, 5000.0), ("traffic T2", 0.0, -3.0, 6500.0)]
+    views = [ac("AAA1", 0.0, 0.0, 5000.0), ac("BBB2", 9.0, 9.0, 5000.0, loc=True)]
+    start = {("AAA1", "departure D1"): 6.0, ("AAA1", "traffic T1"): 3.3, ("AAA1", "traffic T2"): 8.0}
+    # D1: 3.2 NM and 1,100 ft, closing; T1 no closer than it began; T2 1,500 ft above
+    assert P._near_traffic(views, traffic, start, *P.TRAFFIC_MARGIN) == {("AAA1", "departure D1")}
+    assert P._near_traffic(views, traffic, start, 0.0, 0.0) == set()
+    assert P._near_traffic([ac("AAA1", 0.0, 0.0, 6000.0, loc=True)], traffic, start, *P.TRAFFIC_MARGIN) == set()
+
+
+def test_with_a_hold_weight_an_arrival_a_departure_is_stopped_for_is_trouble_and_the_hold_costs():
+    """Stage 3: with hold_weight, a copy's held minutes cost that much each, and an arrival a departure is stopped
+    for is looked at as one losing separation with traffic: a change that lets the departure climb is made where it
+    gains enough. Off, the same copies are no trouble."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
+    held = {**quiet, "holds": [["AAA1", "departure D1"]], "held_minutes": 4.0}
+    standing = {"AAA1": [1, 10, 6, 5], "BBB2": [1, 20, 4, 6]}
+    free = lambda change: dict(quiet, holds=[], held_minutes=0.0) if change[0] == "AAA1" else held  # noqa: E731
+    tries, forced = _trying(standing, held, free)
+    tries.look()
+    assert not forced  # (off: no trouble, and the held minutes cost nothing)
+    tries, forced = _trying(standing, held, free)
+    tries.hold_weight = 0.5
+    assert tries.score(held) == tries.score(quiet) - 2.0
+    tries.look()
+    assert len(forced) == 1 and forced[0][0] == "AAA1" and tries.changes[0]["gain"] == 2.0

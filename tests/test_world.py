@@ -645,10 +645,14 @@ def test_with_departure_control_a_departure_is_stopped_under_an_arrival_in_its_w
     w = World.__new__(World)
     w.departure_control, w.departures = True, [{"cs": "D1", "ready_s": 0.0, "gone_s": 0.0, "track": [
         (0.0, 0.0, 0.0, 200.0), (60.0, 3.0, 0.0, 3000.0), (120.0, 6.0, 0.0, 6000.0), (180.0, 9.0, 0.0, 9000.0)]}]
-    arrival = {"A1": SimpleNamespace(x=6.0, y=1.0, alt_ft=6500.0)}
+    arrival = {"A1": SimpleNamespace(cs="A1", x=6.0, y=1.0, alt_ft=6500.0)}
+    named = set()
     for t in range(0, 151, 5):
         w.t = float(t)
         w._departure_control_tick(arrival if t < 120 else {})
+        named.update(w.departures[0].get("held_by", ()))
+        assert bool(w.departures[0].get("held_by")) == bool(w.departures[0].get("stopped"))
+    assert named == {"A1"}  # (the arrival it was stopped for, at each step it was)
     d = w.departures[0]
     # stopped from 85 s, when its climb would bring it up to the arrival, to 120 s, then below its real height while
     # it climbs back

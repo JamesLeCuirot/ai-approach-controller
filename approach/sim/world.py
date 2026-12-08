@@ -987,7 +987,7 @@ class World:
         to it at DEP_CLIMB_FPM) unless an arrival is within DEP_CLEAR_NM of where it will be in the next
         DEP_CLEAR_LOOK_S, at or above 500 ft below it and below 1,000 ft above the height that climb takes it to;
         then it is stopped where it is (or, below SID_ALT_FT, at no higher than that). The minutes each spends
-        below its real height are kept (held_s)."""
+        below its real height are kept (held_s), and the arrivals it is stopped for at each step (held_by)."""
         for d in self.departures:
             if d["gone_s"] is None or not d["track"]:
                 continue
@@ -1006,15 +1006,15 @@ class World:
             ahead = [p for p in tr if dt <= p[0] <= dt + DEP_CLEAR_LOOK_S]
             top = min(max([p[3] for p in ahead] + [real]), new + DEP_CLIMB_FPM * DEP_CLEAR_LOOK_S / 60.0)
             here = [(dt, *self._dep_xy(d, dt))] + ahead
-            stopped = top > new + 50.0 and any(
-                alt - 500.0 <= v.alt_ft < top + 1000.0 and any(math.hypot(*self._ahead_of(v, p[0] - dt, p)) < DEP_CLEAR_NM
-                                                                for p in here)
-                for v in views.values())
+            in_way = [v.cs for v in views.values() if alt - 500.0 <= v.alt_ft < top + 1000.0 and any(
+                math.hypot(*self._ahead_of(v, p[0] - dt, p)) < DEP_CLEAR_NM for p in here)] if top > new + 50.0 else []
+            stopped = bool(in_way)
             if stopped:
                 new = min(new, max(alt, SID_ALT_FT))
             if real > new + 50.0:
                 d["held_s"] += step
             d["alt"], d["alt_t"], d["real"], d["stopped"] = new, dt, real, stopped
+            d["held_by"] = in_way  # (the arrivals it was stopped for, at this step)
             d["on_climb"] = new >= real - 1.0
 
     @staticmethod
