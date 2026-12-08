@@ -3274,6 +3274,18 @@ Alone it is the better network by some way: half the losses of separation, fewer
 
 **The user's decisions of 8 December, for the 120 test hours.** The world is stage 3's (Gatwick's departures, the departure controller and the other traffic) with the trial world (`--pressed needed`); the network flies every arrival from its handover; trying's turns away from traffic are on, and the `bottom` rule is off; the network kept flies (with its pair and the emergency look). Flown once: `fly --model kept --test --seed 2026 --sessions 120 --trying 2 --stack-order --departures --departure-control --others --traffic-turns --from-handover --pressed needed`.
 
+**The 120 test hours in the stage 3 world** (8 December, as the user decided; `runs/pupil/test120_42_stage3_world_from_handover_turns.csv`, `runs/pupil/fly_test120_42.sh`). The network kept, trying before it speaks with the turns away from traffic, flying every arrival from its handover, with Gatwick's departures, the departure controller and the other traffic, in the trial world; flown once, to report only.
+
+| 120 test sessions, 1,785 arrivals | Landed | Losses of separation between arrivals | with a departure | with other traffic | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The network kept, 4 December (arrivals alone, the standard world) | 1,784 | 1 | | | 9 | 3 | 16.84 |
+| The network kept, 8 December (the stage 3 world, from handover) | 1,785 | 2 | 0 | 0 | 2 | 2 | 16.85 |
+| The real controllers, the same hours scored by the same code | 1,785 | 4 | 5 | 0 | 14 | | 17.8 |
+
+All 1,912 departures went, waiting 1.13 minutes on average beyond when they really took off (the longest 19.8); the departure controller held 91 of them for 261 minutes in all. 117 of the 120 sessions had neither a loss of separation nor a go-around. Of 241 aircraft taken off a stack, 6 left out of turn and 2 from above. The real controllers' count with departures comes from their tracks by the same rule (`scripts/real_traffic_test_hours.py`: an arrival and a departure above 1,500 ft within 2.9 NM and 900 ft), which knows nothing of how they were kept apart, so it is a measure of closeness, not of anything they did wrong.
+
+Both losses of separation were between arrivals, of stage 2's kind (flown again with each loss printed, the same flights): in session 19 two arrivals vectored north towards the final, both cleared down to 3,000 ft, the one above coming down faster until they were less than 900 ft apart one over the other; in session 74 two converging onto the base leg, both cleared to 3,000 ft, at 2.8 NM and about 700 ft. None was with a departure or the other traffic. Stage 3's gate asks for no loss of separation and every pair at its spacing over 100 sessions: on the 120 test hours the part that is stage 3's own, with departures and the other traffic, was met (none, where the same count gives the real controllers' hours 5), and the gate as a whole was not, by two losses between arrivals and two pairs inside the spacing. Both losses are of the catch-up kind (an aircraft coming down onto one below it, both cleared to the same level), the kind the storm hours' losses were too.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)

@@ -177,6 +177,12 @@ landed, 62, 15, 47, 17.50; the planner with its look-ahead: 1,785, 1, 0, 0, 17.3
 
 `test120_41_network_kept_from_4_december_trying.csv`: the 120 test sessions flown once by the network kept from 4 December (`pupil_32_hard_hours.pt`) trying before it speaks as trying stands, in the standard world (`fly --model kept --test --trying 2`, commit 89046e2): 1,784 of 1,785 landed, 1 loss of separation, 9 go-arounds, no approach broken off, 3 gaps inside the minimum, 16.84 minutes per arrival. Beside `test120_18`: 13 losses of separation fewer (5 to 22) and 0.41 minutes per arrival quicker (0.21 to 0.68), beyond chance. The busiest hour (session 76, 36 arrivals): all landed, no loss of separation, 23.6 minutes per arrival. The real controllers on the same hours, scored by the same code: 4 losses of separation, 14 go-arounds, 17.8 minutes per arrival.
 
+`test120_42_stage3_world_from_handover_turns.csv` (`fly_test120_42.sh`): the 120 test sessions flown once on 8 December
+as the user decided: the network kept, trying with the turns away from traffic, from each arrival's handover, with
+Gatwick's departures, the departure controller and the other traffic, in the trial world. 1,785 of 1,785 landed, 2
+losses of separation between arrivals, none with a departure or other traffic, 2 go-arounds, 2 pairs inside the
+spacing, 16.85 minutes an arrival; 1,912 departures all gone. The plan has the rest.
+
 **The look for a way straight in on the practice sessions that land on 08R** (4 and 5 December; `fly --trying 2 --way-in`). The eleven sessions are 4, 11, 14, 17, 24, 27, 33, 37, 39, 45 and 46 of the 48 (182 arrivals); as it stands they are the same rows of `practice_33`.
 
 | The eleven 08R practice sessions, the network kept trying | File | Landed | Losses of separation | Go-arounds | Gaps inside the minimum | Minutes per arrival |
