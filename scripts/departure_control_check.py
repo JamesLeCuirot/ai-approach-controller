@@ -47,7 +47,7 @@ for n in (35, 17, 6, 7, 10, 20, 28, 24):
                 if q2 is not None:
                     gs = math.hypot(q2[0] - q[0], q2[1] - q[1]) / 8.0 * 3600.0
                     trk = math.degrees(math.atan2(q2[0] - q[0], q2[1] - q[1])) % 360
-                views[cs] = SimpleNamespace(x=q[0], y=q[1], alt_ft=q[2], gs_kt=gs, trk=trk)
+                views[cs] = SimpleNamespace(cs=cs, x=q[0], y=q[1], alt_ft=q[2], gs_kt=gs, trk=trk)
         w.t = t
         w._departure_control_tick(views)
         t += 4.0
