@@ -44,3 +44,15 @@ The rules are options of the safety check, off unless the environment variable `
 | With `bottom` (`kept_bottom_session_6_practice.csv`) | 28 | 0 | 0 | 21.3 | 19 | 2 | 0 |
 
 The plan has what this means for the stage ([Stacks in order](../../../docs/project-plan.md#stacks-in-order-three-rules-tried-in-the-safety-check-and-why-none-of-them-makes-it-so-7-december)).
+
+**`bottom` with trying on the eight busiest sessions** (8 December; `trying_bottom_<n>.csv`, flown by
+`../ladder/fly_trying.sh` with `APPROACH_STACK_ORDER=bottom`; without the rule: `../ladder/trying_kept_<n>.csv`):
+
+| Eight busiest, 202 arrivals | Losses of separation | Go-arounds | Pairs inside the spacing | Minutes per arrival | Off a stack out of turn | from above |
+| --- | --- | --- | --- | --- | --- | --- |
+| The real controllers (`scripts/real_stack_order.py`) | | | | | 4 of 58 | 0 |
+| The network kept | 0 | 3 | 3 | 18.15 | 5 of 57 | 4 |
+| The network kept with `bottom` | 0 | 2 | 2 | 18.06 | 6 of 59 | 1 |
+
+The one exit from above left with the rule (session 17) came between the instruction and the aircraft leaving its
+hold: the rule looks when the instruction is given, the count when the aircraft stops holding.
