@@ -3163,6 +3163,90 @@ Three of the arrangement's six losses of separation on the busiest hours were a 
 
 It cleared both storm losses, and session 35 of the storms was five minutes an arrival quicker with it. But it added a loss of separation in an ordinary hour (session 17: an aircraft taken off the stack coming down slowly through 7,000 ft as an arrival joining the stack was brought down to 7,000 ft), and in the reshuffle after a change of runway it made trying change far more (117 changes in the hour) and the hour went badly wrong: aircraft at one level side by side, climbs after go-arounds into others. Counting near misses as losses makes trying act more often, and where the picture is already in disorder that is worse, not better. The run was stopped there, as it could no longer meet the rule for a change, and the option stays off.
 
+### The trial world on the 48 practice sessions (7 December)
+
+On the user's go, the 48 practice sessions were flown in the trial world (`--pressed needed`: a crew short of distance, cleared for the approach or told to expedite, comes down as fast as its distance asks, up to what real crews short of distance reach), by the network kept as standard, trying before it speaks ([`runs/pupil/trial_world_practice`](../runs/pupil/trial_world_practice/README.md)):
+
+| 48 practice sessions, 753 arrivals | Landed | Losses of separation | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| The standard world | 753 | 0 | 7 | 3 | 16.71 |
+| The trial world | 753 | 0 | 3 | 1 | 16.62 |
+
+Quicker in 20 sessions, slower in 12, the same in 16: 0.09 minutes an arrival quicker, within chance. With the live hours (no go-around against 2) and the hard hours (the same losses of separation, 10 close gaps against 24), the trial world is no worse anywhere it has been flown, with fewer go-arounds and close gaps. Whether it becomes the standard is the user's to decide; it would change every check flight's record.
+
+### A change of runway with a cutoff, on the eight busiest hours (7 December)
+
+The user's decision: the last aircraft to land on the old runway is chosen while the aircraft are still being vectored, and everything after it goes to the other end (`fly --change-cutoff`). Five minutes before the change is due, the aircraft that can land on the old runway soonest is made the cutoff; the old runway closes a minute after it has landed (at the latest five minutes after the change was due), and from then on the networks see the closure ([`runs/pupil/change_cutoff`](../runs/pupil/change_cutoff/README.md)):
+
+| Eight busiest sessions, 202 arrivals | Losses of separation | Go-arounds | Approaches broken off | Minutes with no landing at the change | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| Without the cutoff | 3 | 10 | 2 | 12.2 | 21.24 |
+| With the cutoff | 5 | 7 | 0 | 11.6 | 21.69 |
+
+At the runway it does what it was for: no approach broken off, three fewer go-arounds, and session 6, the worst hour without it, flown clean. Its losses come in the reshuffle after the change, of the kinds seen before: in session 17 an aircraft told down through a holder being stepped down at WILLO, and two on converging headings both cleared to 3,000 ft; in session 35, whose old runway stayed open until minute 31.8 for its last aircraft, two aircraft near TIMBA sent down towards 6,000 ft together. Eight hours cannot tell three losses from five beyond chance. The option stays as it is, off, until the reshuffle's losses are dealt with.
+
+### Stage 3: departures and the other traffic in the simulated world (7 and 8 December)
+
+Stage 3's gate is no loss of separation, with each other or with the other traffic, and every pair at its wake minimum, over 100 sessions. Until now the simulated world held Gatwick's arrivals alone. Everything below is on the branch `wip/stack-order`, and every piece of it is off unless asked for, so no flight on record changes.
+
+**Gatwick's departures** (`fly --departures`). Each hour's real departures from the runway in use wait from the moment they really took off, and go when the runway allows, by rules measured from 37,176 real departures on 106 days (`other_traffic --releases`): airborne no sooner than 95 s after the last landing and 60 s after the last departure, with the next arrival still 20 s from the threshold. Each flies its real climb-out for ten minutes. A loss of separation with one counts once it is 1,500 ft above the airfield (below that it is the tower's, by the runway's rules). The rows say how long the departures waited beyond when they really went.
+
+**The other traffic** (`fly --others`). Heathrow's traffic, other airports' and overflights near Gatwick, replayed where they really were. Only aircraft with an airline's call sign: a private aircraft or a helicopter flying by sight in Gatwick's airspace is given traffic information, not separation. About 3% of the airline traffic saved as other traffic turned out to be pieces of Gatwick's own arrivals (parts of tracks the arrivals were not given), and replayed, each was a copy of an arrival the world already flies, on its final (practice session 3: one 0.2 NM and 97 ft from the simulated arrival). Any aircraft coming down one of Gatwick's finals is now left out (`on_a_final`); 26 of the 48 practice sessions had one, and every flight with other traffic in them was flown again.
+
+**What the AI sees of them.** The safety check refuses an instruction that would bring an arrival within separation of a departure or the other traffic in the next two minutes; trying's copies count a loss with either as a loss, and a departure's minute of waiting as an arrival's minute in the air. The network sees three more columns: how many departures wait, how soon the next is ready, and the longest wait (`DEP`; a network saved before reads them as nothing).
+
+**The yardstick.** The same counts for the real controllers on the same hours, from the real tracks (`other_traffic.real_losses_with_traffic`). On the eight busiest practice hours (202 arrivals, 161 departures): one loss of separation with a departure (session 6), none with the other traffic, and every departure gone when it really went. They took about 20.6 minutes an arrival (the hour's own figure; the sessions start part-way into their hours).
+
+**The first flights, alone** (the network kept or the planner, no trying; `runs/pupil/stage3`):
+
+| On the eight busiest hours | Losses of separation | with a departure | with other traffic | Departures' wait, mean (longest) | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| The planner | 16 | 6 | – | 2.9 (17.3) | 18.63 |
+| The planner leaving gaps for departures | 19 | 13 | – | 1.2 (5.9) | 20.30 |
+| The network kept | 27 | 12 | – | 3.0 (15.8) | 18.56 |
+| The network kept, the safety check seeing them | 23 | 10 | 1 | 2.8 | 18.41 |
+| ... and the departure controller | 24 | 7 | 1 | 3.1 (14 departures held, 46 minutes in all) | 18.34 |
+
+**With trying** (the network kept, trying before it speaks, the safety check and the copies seeing the departures; no departure controller, no other traffic; `kept_trying_departures_<n>.csv`): no loss of separation between arrivals in the eight hours, 3 go-arounds, no pair inside the spacing, 18.39 minutes an arrival against 18.13 on the same hours without departures; 160 of the 161 departures gone, waiting 3.3 minutes on average beyond when they really went (the longest 18.6), and 4 losses of separation with departures (3 of them in session 10). The departures cost the arrivals a quarter of a minute each because the network hardly makes room for them: they wait instead.
+
+**Where the losses with departures happen.** Traced, they are of three kinds. *An arrival at 6,000 to 7,000 ft over the departure side of the field* meeting a departure two and a half to five minutes after take-off, climbing through the same height. Real arrivals are rarely there so low: west of the field on 26L, 95% of the real arrivals' points are at 8,000 to 14,000 ft, and the real departures climb under them (three in four of them without a level-off in their first ten minutes). *A go-around* right behind a departure just airborne (11 to 22 s after take-off), twice after an arrival was put on the localiser far above the glide path (5,300 ft at 8 NM). *An arrival high on the final* passing a departure that had turned back over it.
+
+**A departure controller** (`fly --departure-control`, off). The real departures climbed round the real arrivals; ours are elsewhere, so a replayed departure climbs into an arrival no controller would have let it reach. As a best guess at the departure controller, a departure is stopped where it is (below 4,000 ft, the SIDs' first altitude, at no higher than that) while an arrival will be within 3 NM of its way in the next minute and in the way of its climb, and climbs back onto its real climb once clear. Run against the real arrivals of the eight busiest hours (`scripts/departure_control_check.py`), it would have stopped 3 of the 162 real departures, 4.6 minutes in all: it rarely changes what the real controllers did. Against the network kept, alone, it stopped 14 departures for 46 minutes, and losses with departures fell from 10 to 7. Whether the world should have it is the user's to decide: without it, the replay counts losses no controller would have allowed; with it, part of keeping departures clear is done for the AI.
+
+**A map of where departures climb** (`other_traffic --floors`, `data/real/egkk/departure_floors.json`). For each runway, the squares that at least 1% of its departures cross between 3,000 and 9,000 ft, and the height real arrivals keep above there. Measured and kept, not used: a fixed floor from it would not have stopped the losses traced (on 08R, 5% of the real arrivals are at 6,000 ft where one of them happened; the real controllers kept them apart by timing).
+
+**Gaps for departures.** The planner can leave a gap for each departure as it becomes ready (`departure_gaps`, off): it cut the departures' wait from 2.9 minutes to 1.2, and cost the arrivals 1.7 minutes each, with more of them meeting departures in the air. The network leaves no gaps of its own: with trying it packs the arrivals tighter still (session 10: departures waited 6 minutes on average, the longest 18.6).
+
+**The departure lesson** (`pupil_61_departures.pt`, saved; `runs/pupil/stage3/record_departure_lesson.sh`, `fit_departure_lesson.sh`). From the network kept, four passes over its ordinary busy and hard hours and 200 hours of the teacher leaving gaps for departures (`teach --departures`, the teacher with `departure_gaps`; 100 alone, 100 with the network kept aboard, disturbed). Alone on the eight busiest hours with departures, against the network kept:
+
+| Alone, eight busiest hours | Losses of separation | Go-arounds | Minutes per arrival | Departures' wait (longest) | Losses with a departure |
+| --- | --- | --- | --- | --- | --- |
+| The network kept | 23 | 9 | 18.41 | 2.8 (14.7) | 10 |
+| The departure network | 17 | 5 | 19.43 | 1.6 (12.8) | 11 |
+
+It leaves gaps: the departures wait little more than half as long, for a minute an arrival. It did not learn to keep away from their climbs.
+
+**The whole of it with trying** (trying before it speaks, departures, the departure controller and the other traffic; `kept_trying_departures_control_others_<n>.csv`, `lesson_trying_departures_control_others_<n>.csv`, `practice48/`):
+
+| | Losses of separation, between arrivals / with a departure / with other traffic | Go-arounds | Pairs inside the spacing | Minutes per arrival | Departures' wait (longest) | Held by the departure controller |
+| --- | --- | --- | --- | --- | --- | --- |
+| Eight busiest hours, the network kept | 0 / 0 / 0 | 1 | 3 | 18.30 | 3.1 (17.7) | 10, 28.8 minutes |
+| Eight busiest hours, the departure network | 0 / 0 / 0 | 0 | 1 | 19.42 | 2.2 (13.5) | 14, 34.5 minutes |
+| All 48 practice hours, the network kept | 0 / 0 / 2 | 3 | 3 | 16.77 | 1.4 (17.7) | 60, 185 minutes |
+| All 48 practice hours, the departure network | 0 / 2 / 3 | 2 | 2 | 17.67 | 1.1 (13.5) | 67, 193 minutes |
+
+The 48 practice hours without departures had 0 losses, 7 go-arounds and 3 pairs inside the spacing, at 16.71 minutes an arrival; with them every one of the 875 departures went, and the arrivals lost six hundredths of a minute each. The two losses with the other traffic are of one kind (and the one the network had alone in session 17 too): an arrival north-west or south-west of the field coming down from 10,000 to 12,000 ft through a Heathrow departure climbing (AFR44HU in session 15, 1.6 NM and 906 ft; BAW2LJ in session 41). Trying's copies see them, but what it tries (the descent stopped at the thousand above or below, ten degrees either way) does not clear an aircraft climbing through every level. Real arrivals keep high there (9,000 to 14,000 ft west of the field on 26L).
+
+**Turns away from traffic** (`fly --traffic-turns`, off; `runs/pupil/stage3/traffic_turns`). An aircraft a copy shows losing separation with a departure or the other traffic is also tried on turns of 30 and 60 degrees either way from its track, held while the copies fly, whatever it was doing. On the two sessions with those losses and the eight busiest: session 15's loss gone (a 60-degree turn, 54 minutes in), session 41's unchanged (marginal, 3.0 NM and 997 ft at the nearest ten-second step, and in no copy, so nothing was tried); no loss of separation between arrivals or with a departure either way, 18.05 minutes an arrival against 18.11.
+
+With trying, the departure network gives the departures little more than the network kept already does (a quarter of a minute less waiting on average, and a shorter longest wait), for nine tenths of a minute an arrival, and it had five losses of separation with the traffic against two. Trying makes most of the room the lesson was for: it does not replace the network kept, which is in any case the user's to decide.
+
+**Intercepts** (stage 2's gate, every intercept at 45 degrees or less; `scripts/intercepts.py`). Read from saved flights: the heading the aircraft was told to close with the final approach, and its track, just before the localiser was captured. Alone, the network kept and the planner never told more than 31 degrees (184 and 205 intercepts on the eight busiest hours). With trying, about one intercept in a hundred was 54 to 71 degrees, each from a heading trying had tried (it tries 10 and 20 degrees either side for an aircraft turning in). A 45-degree rule in the safety check (`APPROACH_INTERCEPT_MAX_DEG=45`, off) refuses a heading that would close more steeply for a cleared aircraft within two minutes of the line, and a clearance on one within a minute. A first form checked a clearance against the heading told only, and let one through in session 17: an aircraft turned in from a base leg in the same breath as its clearance caught the localiser 10 s later, still turning, at 82 degrees of track; the clearance is now checked against the steeper of the heading and the track. The eight busiest hours with it, trying before it speaks (`runs/pupil/intercept_rule`): 205 intercepts, none more than 45 degrees told or tracked (the steepest 39 and 45); no loss of separation, 3 go-arounds, 4 pairs inside the spacing, 18.08 minutes an arrival (without it 0, 3, 3 and 18.13); 527 instructions refused against 143, each answered with another. The other half of stage 2's gate, 95% of approaches stable at 1,000 ft, is met already: an approach not stable at 1,000 ft goes around, and there are 3 go-arounds in 753 arrivals on the 48 practice hours. On all 48 practice sessions: 758 intercepts, none more than 45 degrees either way; 5 go-arounds against 7, 6 pairs inside the spacing against 3, 16.70 minutes an arrival against 16.71, and one loss of separation where there was none without it (session 41: an aircraft that had gone around, climbing across the final approach area into one coming down on its approach, 2.5 NM and 425 ft). Off unless set; the user's to decide (`runs/pupil/intercept_rule`).
+
+**Where stage 3 stands.** On the 48 practice sessions, with departures, the departure controller and the other traffic, the network kept trying before it speaks had no loss of separation between arrivals or with a departure, and two with the other traffic (one of them gone with the turns); the gate asks for none over 100 sessions, so it is not passed, and the 120 test hours have not been flown in this world. What is left: arrivals coming down where the departures and Heathrow's traffic climb, which the departure controller held 60 departures for (185 minutes) where the real arrivals of the busiest hours would have needed it for 3 (4.6 minutes); and the departures' wait, 1.4 minutes on average where the real controllers had none. Three things are the user's to decide before the test hours: whether the world has the departure controller, whether the trial world becomes the standard, and which network flies.
+
+**Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
+
 ### The safety check flying holding aircraft round their racetracks (27 November)
 
 In the safety check's look-ahead (the response model) a holding aircraft stayed where it was, though a hold reaches up to about 8 NM from its fix. With the option `--check model+holds` (branch `holders-fly`; `ResponseModel(holders="fly")`) each holding aircraft near a published hold flies it as the simulated pilots do: in to the fix, a turn the published way, a one-minute leg out (a minute and a half above FL140), a turn back. Its leg is told from its heading and its distance from the fix. One given a heading flies that heading. The same 48 training sessions as `train48_sim5_ga` ([`runs/lookahead/train48_sim5_holds.json`](../runs/lookahead/train48_sim5_holds.json)):
