@@ -15,7 +15,7 @@ with the other traffic came in that time.
 (Departures' wait: minutes on average beyond when they really took off, over the 876 departures; the release rules
 alone, with the real arrivals, give 0.68: `scripts/release_check.py`.)
 
-The go-arounds were in sessions 6 and 45, the pair inside the spacing in session 17. Session 41's loss of separation
+The go-arounds were in sessions 6 and 45, the pair inside the spacing in session 17: EZY42AP (A319) 2.8 NM behind EZY58CN (A320) as it landed, where the spacing is 3 NM (flown again with each landing's gap printed; the same flight). Not a loss of separation, which on the final within 10 NM of the runway is under 2.5 NM. Trying's copies showed it coming, and slowing either on the final did not open it. Session 41's loss of separation
 with the other traffic did not happen: the network, flying EZY86HC from its handover, did not bring it down beside
 BAW2LJ. Most sessions came out within a few tenths of a minute an arrival either way; session 35 was 2.7 minutes an
 arrival slower (the stacks fuller from twenty minutes in) and session 45 1.7.
