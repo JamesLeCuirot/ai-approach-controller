@@ -25,6 +25,18 @@ frozen worktree `aac-int-fly`): `int_session_<n>_practice.csv`, beside the same 
 | With the rule | 0 | 3 | 4 | 18.08 | 527 | 0 / 0 of 205 (steepest 39 / 45) |
 
 Every intercept at 45 degrees or less, at no cost in time, losses of separation or go-arounds; the network
-answers the instructions refused with others. (A first form, which checked a clearance against the heading told
+answers the instructions refused with others.
+
+**All 48 practice sessions** (the other 40 flown the same way):
+
+| 48 practice sessions, 753 arrivals | Losses of separation | Go-arounds | Pairs inside the spacing | Minutes per arrival | Instructions refused | Intercepts over 45 degrees (told / track) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Without the rule | 0 | 7 | 3 | 16.71 | 334 | about 2% |
+| With the rule | 1 | 5 | 6 | 16.70 | 1,747 | 0 / 0 of 758 (steepest 39 / 45) |
+
+The one loss of separation is in session 41 (none there without the rule): an aircraft that had gone around,
+climbing from 5,100 ft to 6,000 ft across the final approach area, and one coming down from 6,200 ft to 3,000 ft
+on its approach (2.5 NM, 425 ft). Go-arounds differ in four sessions, fewer with the rule in three (2, 34, 42) and
+one more in 41. (A first form, which checked a clearance against the heading told
 only, let one through at 56 degrees told and 82 of track in session 17; it was put right before these flights.)
 Whether it becomes standard is the user's to decide.
