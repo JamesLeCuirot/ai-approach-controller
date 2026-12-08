@@ -506,12 +506,22 @@ class SpeedEnv(gym.Env if gym else object):
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0, "decisions": 0, "base_turns": 0,
                        "turns_held": 0}
+        # from_handover (off): the session is handed back as soon as there is an arrival in it, not when the first
+        # comes within reach (downwind, base or cleared). A pupil put in charge then (approach.ai.pupil.fly) flies
+        # every arrival from its handover; otherwise the planner flies them alone until the first is in reach (a
+        # median of 5 minutes into the 48 practice sessions, 40 in session 26; 8 December 2026: practice session 41's
+        # loss of separation with the other traffic was in that time)
+        self.from_handover = bool(options.get("from_handover"))
         with wake.scheme(self.scheme):
             obs = self._observe()
-            while not self.slots and not self.session.done:  # nothing to control yet: let the traffic arrive
+            while not self.slots and not self.session.done and not self._handed_over():  # let the traffic arrive
                 self._advance(speed.DECISION_S)
                 obs = self._observe()
         return obs, {"scenario": scenario.name, "wind": wind_hour}
+
+    def _handed_over(self) -> bool:
+        """from_handover: whether there is an arrival in the session to hand on."""
+        return getattr(self, "from_handover", False) and bool(self.session.world.views())
 
     def _make_controller(self, runway: str):
         """The planner (whose plans the AI sees) and the controller the session asks: the same, until stage 2."""
@@ -547,7 +557,7 @@ class SpeedEnv(gym.Env if gym else object):
                            if cs in self.controller.plans and self.controller.plans[cs].stage != "downwind"}
             obs = self._observe()
             for _ in range(MAX_SKIP):  # skip a little through quiet spells, but keep steps alike in cost:
-                if self.slots or self.session.done:  # parallel training waits for the slowest simulation
+                if self.slots or self.session.done or self._handed_over():  # (parallel training waits for the slowest)
                     break
                 r_adv, _ = self._advance(speed.DECISION_S)
                 r += r_adv

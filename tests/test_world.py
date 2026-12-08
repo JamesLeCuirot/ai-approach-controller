@@ -684,3 +684,20 @@ def test_an_aircraft_coming_down_a_gatwick_final_is_not_replayed_as_other_traffi
     over = {"track": [[0.0, *lat_lon(8.0, 0.2), 9000.0], [15.0, *lat_lon(7.4, 0.1), 9100.0]]}
     beside = {"track": [[0.0, *lat_lon(8.0, 6.0), 3000.0]]}
     assert on_a_final(final, ap) and not on_a_final(over, ap) and not on_a_final(beside, ap)
+
+
+def test_from_handover_hands_the_session_on_as_soon_as_there_is_an_arrival_in_it():
+    """from_handover: the session is handed on once an arrival is in it (a pupil then flies every arrival from its
+    handover); off, only when one is within reach, as before."""
+    from types import SimpleNamespace
+
+    from approach.ai.env import SpeedEnv
+
+    env = SpeedEnv.__new__(SpeedEnv)
+    world = SimpleNamespace(views=lambda: [SimpleNamespace(cs="A1")])
+    env.session = SimpleNamespace(world=world)
+    assert not env._handed_over()  # (off, as an env saved before the option has it)
+    env.from_handover = True
+    assert env._handed_over()
+    world.views = lambda: []
+    assert not env._handed_over()

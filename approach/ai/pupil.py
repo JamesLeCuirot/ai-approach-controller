@@ -3060,7 +3060,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         crews_avoid: bool = False, change: dict | None = None,
         stack_order: bool = False, takeover: tuple[float, float] | None = None,
         change_unseen: bool = False, change_cutoff: bool = False, departures: bool = False,
-        others: bool = False, departure_control: bool = False) -> tuple[list[dict], dict]:
+        others: bool = False, departure_control: bool = False,
+        from_handover: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
     teacher's marks. ``part`` (from, to): only the sessions numbered from..to-1 of these, counted from 0, each with
@@ -3126,7 +3127,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                            **({"crews_avoid": True} if crews_avoid else {}),
                            **({"departures": True} if departures else {}),
                            **({"departure_control": True} if departure_control else {}),
-                           **({"others": True} if others else {})})
+                           **({"others": True} if others else {}),
+                           **({"from_handover": True} if from_handover else {})})
 
         def aboard(k: int = 0):
             ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
@@ -3216,7 +3218,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                    # (the other traffic: the rest of its tracks, on the new clock)
                                    **({"others_list": [{"cs": o["cs"], "track": [(p[0] - at, *p[1:]) for p in o["track"]]}
                                                        for o in env.session.world.others]}
-                                      if others else {})})
+                                      if others else {}),
+                                   **({"from_handover": True} if from_handover else {})})
                 # (its planner takes the aircraft already in the stacks in the order of their heights)
                 getattr(env.controller, "rules", env.controller).adopting_until = ADOPT_S
                 ctl, tries = aboard(1)
@@ -4070,6 +4073,10 @@ def main() -> None:
                    help="stage 3: the other real traffic near Gatwick with an airline's call sign (Heathrow's, other "
                         "airports', overflights), replayed where it really was (World.others); the safety check and "
                         "trying see it, and the rows count any loss of separation with it")
+    a.add_argument("--from-handover", action="store_true",
+                   help="the network flies every arrival from its handover: the session is handed to it as soon as "
+                        "there is an arrival in it, not when the first comes within reach (SpeedEnv from_handover, "
+                        "off: until then the planner flies them alone, a median of 5 minutes into a practice session)")
     a.add_argument("--change-cutoff", action="store_true",
                    help="with --change: the change takes effect when the last aircraft chosen for the old runway, "
                         "chosen five minutes before while the aircraft are being vectored, has landed (fly: "
@@ -4247,7 +4254,7 @@ def main() -> None:
                             storms=args.storms, crews_avoid=args.crews_avoid, stack_order=args.stack_order,
                             change_unseen=args.change_unseen, change_cutoff=args.change_cutoff,
                             departures=args.departures, others=args.others,
-                            departure_control=args.departure_control,
+                            departure_control=args.departure_control, from_handover=args.from_handover,
                             change={"at_s": args.change * 60.0} if args.change is not None else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)
