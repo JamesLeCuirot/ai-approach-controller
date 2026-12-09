@@ -31,3 +31,19 @@ the departures still to go at the change kept the climb-outs recorded for the ol
 the arrivals: 13 losses in session 6 for the network kept, 36 to 49 minutes an arrival. Fixed in acbc0ed (each is
 turned round the middle of the runway, `pupil.turned_round`), and the change arm flown again from a worktree at that
 commit. Only this run flew a change of runway with departures; every earlier one stands.
+
+**A departure under a go-around** (`go_around_hold/`). Traced, the network kept's two losses with departures in its
+session 6 with a change of runway were departures released while an arrival was going around over the runway (the
+release rules looked only at arrivals short of the threshold). Now none is airborne within two minutes of a go-around
+starting (50171b7). The two sessions with a loss with a departure flown again with it, from a worktree at that commit:
+
+| Flown again | Losses between arrivals | Losses with a departure | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| Change of runway, session 6, network kept (before) | 3 | 2 | 5 | 2 | 35.2 |
+| Change of runway, session 6, network kept (after) | 3 | 0 | 3 | 2 | 26.0 |
+| Runway closed, session 17, trial-world network (before) | 1 | 1 | 1 | 0 | 27.5 |
+| Runway closed, session 17, trial-world network (after) | 2 | 1 | 3 | 0 | 27.8 |
+
+The loss with a departure left in session 17 is the AI's: an arrival climbed to FL80 over a departure and brought back
+down to FL70 above it two minutes later, while the departure was level at 6,200 ft on its real climb-out (2.4 NM and
+840 ft). The tables above are as first flown; the other sessions with go-arounds were not flown again.
