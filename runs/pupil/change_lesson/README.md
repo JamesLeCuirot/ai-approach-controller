@@ -25,3 +25,18 @@ WILLO stack down through four aircraft holding below it. Two options, off unless
 the stack from above them queued behind them. Together they take 43 losses to 37 here: the rest are of other kinds
 (aircraft vectored across each other on the way to the new final, pairs too close on it). Recording a lesson from a
 teacher this far from good would teach its faults, so the lesson waits for the teacher.
+
+**The lesson recorded anyway, and flown** (`record_fit_and_fly.sh`, `../pupil_65_change.pt`, a candidate; `flown/`,
+`python3 totals.py`). With the user's choice standing, the lesson was recorded from the teacher as it now is
+(`teacher_change.json`, `teach --changes 0.9 --change-holds`): s32, the teacher alone on 100 hours of any traffic
+(1,686 arrivals, 177 losses of separation), and s33, the trial-world network aboard on 100 busy hours, disturbed
+(1,966 arrivals, 440). A network was fitted from the trial-world network over its lessons and these, four passes,
+and flown on the eight busiest change hours with `--change-holds`, trying before it speaks:
+
+| Eight busiest change hours, 202 arrivals | Losses between arrivals | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- |
+| The trial-world network (no holds kept; `../stages456_decided`) | 7 | 13 | 4 | 22.13 |
+| The change lesson's network (holds kept) | 11 | 8 | 3 | 21.45 |
+
+Fewer go-arounds and a little quicker, but more losses of separation: as feared, it learnt the teacher's change.
+The trial-world network with holds kept is being flown to tell the holds from the lesson.
