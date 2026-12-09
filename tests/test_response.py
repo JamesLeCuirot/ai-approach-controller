@@ -786,3 +786,30 @@ def test_the_compiled_prediction_is_the_numpy_one_to_the_last_few_bits(airport):
                     worst = max(worst, float(np.abs(a - b).max()))
     assert worst < 1e-6
     assert np.array_equal(models[0].predict(state, typical), models[0]._predict_compiled(state, typical))
+
+
+def test_avoiding_action_stops_a_descent_onto_an_aircraft_below_and_turns_one_of_two_converging_at_one_level(airport):
+    """SafetyCheck.avoiding_action (fly --avoid): an aircraft told down through the level of one close below it is
+    stopped 1,000 ft above it; two converging at one level are turned apart; nothing for a pair well clear."""
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    world = World(airport, "26L", seed=3, pilots="measured")
+    for cs, (x, y), hdg, alt in (("HI", (-20.0, -10.0), 90.0, 8000), ("LO", (-19.0, -10.0), 90.0, 6000),
+                                 ("FAR", (25.0, 20.0), 90.0, 6000)):
+        ll = airport.grid.to_latlon(x, y)
+        world.spawn(cs, "A320", ll.lat, ll.lon, hdg, alt, 220)
+    world.step(5)
+    world.instruct(Instruction("HI", "altitude", 4000))
+    world.step(2)
+    check = SafetyCheck(airport, "26L")
+    acts = check.avoiding_action(world.views())
+    assert [(a.callsign, a.kind, a.value) for a in acts] == [("HI", "altitude", 7000.0)] and check.avoided == 1
+
+    world = World(airport, "26L", seed=3, pilots="measured")
+    for cs, (x, y), hdg in (("W", (-20.0, -10.0), 90.0), ("E", (-7.0, -10.0), 270.0)):
+        ll = airport.grid.to_latlon(x, y)
+        world.spawn(cs, "A320", ll.lat, ll.lon, hdg, 6000, 220)
+    world.step(5)
+    acts = SafetyCheck(airport, "26L").avoiding_action(world.views())
+    assert len(acts) == 1 and acts[0].kind == "heading"

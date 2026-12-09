@@ -37,6 +37,7 @@ from approach.instructions import Instruction
 from approach.sim import storms as storm_cells
 
 LOOKAHEAD_S = 120
+ALERT_S = 90  # avoiding_action: a loss of separation the look-ahead has within this long is acted on
 STEP_S = 5
 H_SEP_NM = 3.0
 V_SEP_FT = 1000.0
@@ -83,6 +84,7 @@ class Track:
     holding: bool = False  # flying a hold: stays near its fix
     fix: str | None = None  # the fix it is holding at, has been told to hold at, or is going direct to
     left: str | None = None  # the fix whose hold it was taken out of in the last two minutes (stack_seen)
+    cleared: bool = False  # cleared for the approach (avoiding_action: it will take the glide path whatever its level)
 
 
 class SafetyCheck:
@@ -128,6 +130,7 @@ class SafetyCheck:
         self.airport = airport
         self.runway = airport.runways[runway]
         self.blocks = 0
+        self.avoided = 0  # avoiding actions given (avoiding_action)
         # Storm cells (approach.sim.storms) and the session's time, both set by the session: a heading that would
         # take an aircraft into a cell within the look-ahead, sooner than the heading it has, is kept back (_rules).
         self.storms: list[dict] = []
@@ -182,7 +185,8 @@ class SafetyCheck:
         return {
             v.cs: Track(v.cs, v.x, v.y, v.hdg, v.gs_kt, v.alt_ft, v.target_hdg if not v.loc else self.runway.course_true,
                         v.target_alt, v.gs, v.loc, v.tas_kt or v.gs_kt, v.wind_e_kt, v.wind_n_kt,
-                        getattr(v, "phase", "") == "holding", getattr(v, "fix", None), getattr(v, "left", None))
+                        getattr(v, "phase", "") == "holding", getattr(v, "fix", None), getattr(v, "left", None),
+                        bool(getattr(v, "cleared", None)))
             for v in views
         }
 
@@ -265,6 +269,91 @@ class SafetyCheck:
         if not ok:
             self.blocks += 1
         return ok, reason
+
+    def avoiding_action(self, views, pending: list | None = None, alert_s: float = ALERT_S) -> list[Instruction]:
+        """A conflict alert that acts (fly --avoid): every pair of aircraft the look-ahead has losing separation
+        within ``alert_s`` on what they have been told (and ``pending``, what is being told them now) is given
+        avoiding action, as a controller does on a short-term conflict alert: the aircraft coming down onto the
+        other stopped 1,000 ft above it (or the one climbing, 1,000 ft below), else a turn of 30 or 60 degrees
+        either way for one not on the localiser; the first that clears the pair over the whole look-ahead without
+        bringing that aircraft a loss of separation sooner with any other. Pairs both on the localiser (the
+        spacing on the final is kept by speed, and the tower's) and pairs in one stack are left alone. The safety
+        check otherwise only refuses an instruction that would make things worse, and nothing acted on a loss
+        already built into what two aircraft had been told (test sessions 67 and 74 of 9 December 2026)."""
+        tracks = self._tracks(views)
+        for instr in pending or []:  # (what is being told them in the same breath)
+            t = tracks.get(instr.callsign)
+            if t is None:
+                continue
+            if instr.kind == "heading":
+                t.target_hdg, t.holding = float(instr.value), False
+            elif instr.kind == "altitude":
+                t.target_alt = float(instr.value)
+        pred = self._predict(tracks)
+        horizon = int(alert_s // STEP_S)
+        found = []
+        for k, snap in enumerate(pred[:horizon]):
+            names = list(snap)
+            for i, a in enumerate(names):
+                for b in names[i + 1:]:
+                    ta, tb = tracks[a], tracks[b]
+                    if (ta.on_localiser and tb.on_localiser) or (ta.holding and tb.holding
+                                                                and math.hypot(ta.x - tb.x, ta.y - tb.y) < SAME_STACK_NM):
+                        continue
+                    (xa, ya, za), (xb, yb, zb) = snap[a], snap[b]
+                    if math.hypot(xa - xb, ya - yb) < H_SEP_NM and abs(za - zb) < V_SEP_FT:
+                        found.append((k, a, b))
+        out, acted, seen = [], set(), set()
+        for k, a, b in sorted(found):
+            if a in acted or b in acted or (a, b) in seen:
+                continue
+            seen.add((a, b))
+            for cs, other in self._avoid_order(tracks, a, b):
+                instr = self._avoid_for(tracks, cs, other)
+                if instr is not None:
+                    out.append(instr)
+                    acted |= {a, b}
+                    break
+        self.avoided += len(out)
+        return out
+
+    def _avoid_order(self, tracks: dict, a: str, b: str) -> list[tuple[str, str]]:
+        """Which of a pair to give avoiding action first: the one changing level towards the other, then the one
+        not on the localiser."""
+        def moving(cs, other):
+            t, o = tracks[cs], tracks[other]
+            return (t.target_alt < t.alt - 50 and o.alt < t.alt) or (t.target_alt > t.alt + 50 and o.alt > t.alt)
+        order = sorted([(a, b), (b, a)], key=lambda p: (not moving(*p), tracks[p[0]].on_localiser))
+        return [p for p in order if not tracks[p[0]].on_localiser]
+
+    def _avoid_for(self, tracks: dict, cs: str, other: str) -> Instruction | None:
+        """The first avoiding action for ``cs`` that clears it of ``other`` over the look-ahead without bringing
+        it a loss of separation with any aircraft sooner than it had one."""
+        t, o = tracks[cs], tracks[other]
+        tries = []
+        if t.cleared:  # (cleared for the approach, it takes the glide path whatever level it is told: a turn only)
+            pass
+        elif t.target_alt < t.alt - 50 and o.alt < t.alt:  # coming down onto it: 1,000 ft above it
+            tries.append(("altitude", math.ceil((max(o.alt, o.target_alt) + V_SEP_FT - 50.0) / 100.0) * 100.0))
+        elif t.target_alt > t.alt + 50 and o.alt > t.alt:  # climbing into it: 1,000 ft below it
+            tries.append(("altitude", math.floor((min(o.alt, o.target_alt) - V_SEP_FT + 50.0) / 100.0) * 100.0))
+        if not t.on_glide_path:
+            for turn in (30, -30, 60, -60):
+                tries.append(("heading", round(((t.hdg + turn) % 360.0) / 5.0) * 5.0 % 360.0))
+        before = self._first_conflict(self._predict(tracks), cs)
+        for kind, value in tries:
+            trial = {c: Track(**vars(x)) for c, x in tracks.items()}
+            if kind == "heading":
+                trial[cs].target_hdg, trial[cs].holding = value, False
+            else:
+                trial[cs].target_alt = value
+            pred = self._predict(trial)
+            with_other = any(math.hypot(s[cs][0] - s[other][0], s[cs][1] - s[other][1]) < H_SEP_NM
+                             and abs(s[cs][2] - s[other][2]) < V_SEP_FT for s in pred if cs in s and other in s)
+            first = self._first_conflict(pred, cs)
+            if not with_other and (first is None or (before is not None and first[0] >= before[0])):
+                return Instruction(cs, kind, value)
+        return None
 
     def see(self, views, now: float) -> None:
         """stack_order: note who is holding at which fix, and since when (the session's second it was first seen
