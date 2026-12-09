@@ -3039,6 +3039,17 @@ def take_over(env, model, share: float = 0.0, rng: random.Random | None = None, 
     return ctl
 
 
+def turned_round(d: dict, airport, old: str, new: str) -> dict:
+    """A departure still to go when the runway in use changes from ``old`` to ``new`` (the other end of the same
+    runway): its real climb-out turned round the middle of the runway, so that it takes off from the new end and
+    climbs away in the new direction, its turns kept as they were, its heights unchanged. (Before 9 December 2026 the
+    climb-out was left as it was, and after a change each departure climbed out head-on into the arrivals.)"""
+    ax, ay = airport.xy(airport.runways[old].threshold)
+    bx, by = airport.xy(airport.runways[new].threshold)
+    mx, my = (ax + bx) / 2.0, (ay + by) / 2.0
+    return {**d, "track": [(p[0], 2.0 * mx - p[1], 2.0 * my - p[2], *p[3:]) for p in d.get("track") or []]}
+
+
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
@@ -3211,8 +3222,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                    **({"storms": cells} if cells else {}),
                                    **({"crews_avoid": True} if crews_avoid else {}),
                                    # (departures: those still to go, from the other runway's end, on their own times)
-                                   **({"departures_list": [{**d, "ready_s": d["ready_s"] - at} for d in
-                                                           env.session.world.departures if d["gone_s"] is None]}
+                                   **({"departures_list": [turned_round({**d, "ready_s": d["ready_s"] - at}, env.airport,
+                                                                        ctl.geo["runway"], other)
+                                                           for d in env.session.world.departures if d["gone_s"] is None]}
                                       if departures else {}),
                                    **({"departure_control": True} if departure_control else {}),
                                    # (the other traffic: the rest of its tracks, on the new clock)

@@ -1926,3 +1926,23 @@ def test_with_a_hold_weight_an_arrival_a_departure_is_stopped_for_is_trouble_and
     assert tries.score(held) == tries.score(quiet) - 2.0
     tries.look()
     assert len(forced) == 1 and forced[0][0] == "AAA1" and tries.changes[0]["gain"] == 2.0
+
+
+def test_a_departure_still_to_go_at_a_change_of_runway_climbs_out_from_the_new_end():
+    """After a change from 26L to 08R a departure's real climb-out is turned round the middle of the runway: it starts
+    at the end the new runway's threshold is at and climbs away in the new direction (westbound becomes eastbound),
+    its heights unchanged."""
+    from approach.airports import egkk
+
+    ap = egkk.load()
+    t26 = ap.xy(ap.runways["26L"].threshold)
+    t08 = ap.xy(ap.runways["08R"].threshold)
+    # a 26L departure: lifting off near the 08R threshold (the far end) and climbing away west of it
+    west = (t08[0] - (t26[0] - t08[0]), t08[1] - (t26[1] - t08[1]))
+    d = {"cs": "D1", "ready_s": 10.0, "gone_s": None, "track": [(0.0, *t08, 300.0), (60.0, *west, 2500.0)]}
+    r = P.turned_round(d, ap, "26L", "08R")
+    assert math.hypot(r["track"][0][1] - t26[0], r["track"][0][2] - t26[1]) < 1e-6  # off the other end
+    along_old = ap.runway_frame("08R", *d["track"][1][1:3])[0]
+    along_new = ap.runway_frame("26L", *r["track"][1][1:3])[0]
+    assert along_old > 0 and along_new > 0  # (beyond the runway's end in each direction: where departures go)
+    assert [p[3] for p in r["track"]] == [300.0, 2500.0] and r["ready_s"] == 10.0
