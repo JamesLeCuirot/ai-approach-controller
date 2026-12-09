@@ -261,7 +261,7 @@ class RulesController(Controller):
                  release_share: float | None = None, fill: bool = False, release_turn: float | None = None,
                  descents: str = "by_height", straight_reach: str = "near", intercept: str = "heading",
                  priority: bool | str = False, closures: bool = False, weather: bool = False,
-                 departure_gaps: bool = False, corridor_floor_ft: float = 0.0):
+                 departure_gaps: bool = False, corridor_floor_ft: float = 0.0, adopt_holders: bool = False):
         """``wind_aware`` times every leg with the wind at the aircraft (from stage 1b's competitor on); off, the
         timing is for still air, as in stage 0 and stage 1a, whose results it keeps.
 
@@ -634,6 +634,14 @@ class RulesController(Controller):
         # brought round. Off, the planner knows nothing of a closure, and aircraft fly to the closed runway and
         # go around (every result before 6 December 2026).
         self.closures = closures
+        # ``adopt_holders``: a session carried on from another (a change of runway, while adopting_until runs): an
+        # aircraft already at one of the stacks (its view's fix) is taken as holding there from the first look,
+        # and the aircraft adopted at a stack together are queued in the order of their heights, the lowest
+        # first, on the landing times they would have had. Off, the planner took them as new arrivals bound for
+        # their stacks, holding none until it had told each to hold itself, and so released the top of a stack
+        # down through the aircraft holding below it (practice session 6 with a change of runway, 9 December
+        # 2026: 15 losses of separation flying alone, 14 of them after the change).
+        self.adopt_holders = adopt_holders
         # ``weather``: the planner plans round storm cells (``storms``: the session's cells, approach.sim.storms;
         # the session sets it). An aircraft is sent to the other stack when a cell is coming to its own and the
         # other is clear (_dry_stack), holding or not; an aircraft is released, or brought straight in, only by
@@ -1946,20 +1954,40 @@ class RulesController(Controller):
         self.now = t
         views = {v.cs: v for v in views_list}
         # New arrivals (and go-arounds back under control) get a plan.
+        adopted: dict[str, list] = {}
+        joining: list = []
         for v in views_list:
-            if v.cs not in self.plans and v.phase == "vectoring" and not v.cleared:
+            if v.cs not in self.plans and not v.cleared and (
+                    v.phase == "vectoring" or (v.phase == "holding" and t < self.adopting_until)):
+                # (holding with no plan: carried on holding after a change of runway, fly change_holds)
                 side = self._side(v)
                 p = Plan(v.cs, v.actype, key=0.0, side=side)
                 p.hold_fix = min(STACKS, key=lambda f: distance_xy(v.x, v.y, *self.airport.xy(self.airport.holds[f].position)))
                 if self.weather and self.storms:
                     p.hold_fix = self._dry_stack(t, v, p.hold_fix)
                 p.key = t + self._eta(v, Plan(**{**vars(p), "stage": "downwind"}))
-                if v.cs in self.went_around:  # back to the front of the queue
+                back = v.cs in self.went_around
+                if back:  # back to the front of the queue
                     self.went_around.discard(v.cs)
                     p.key = t
                 p.below_stack = v.target_alt < STACK_BASE_FT  # stays below the stack until it is vectored off
+                if self.adopt_holders and t < self.adopting_until and not back:
+                    if getattr(v, "fix", None) in STACKS:
+                        p.hold_fix, p.holding, p.direct_sent = v.fix, True, True
+                        adopted.setdefault(v.fix, []).append(p)
+                    elif not p.below_stack:
+                        joining.append(p)
                 self.plans[v.cs] = p
                 self.last_plan_t = -1e9  # replan now
+        for fix, ps in adopted.items():  # (adopt_holders: lowest first, on the landing times they would have had)
+            keys = sorted(q.key for q in ps)
+            for q, k in zip(sorted(ps, key=lambda q: views[q.cs].alt_ft), keys):
+                q.key = k
+            # an aircraft on its way to the stack from above every holder in it joins the queue behind them
+            top, last = max(views[q.cs].alt_ft for q in ps), max(keys)
+            for q in joining:
+                if q.hold_fix == fix and views[q.cs].alt_ft > top - 300.0 and q.key <= last:
+                    q.key = last + 1.0
         for cs in [cs for cs in self.plans if cs not in views]:
             del self.plans[cs]  # landed
         if self.priority:

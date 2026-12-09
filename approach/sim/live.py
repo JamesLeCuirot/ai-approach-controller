@@ -96,6 +96,10 @@ class LiveSession:
                 where = f"{(x * x + y * y) ** 0.5:.0f} NM {_compass(x, y)}"
                 log.add_event(t, "takeover", a.callsign, f"{a.callsign} ({a.actype}) handed over {where}, {level}, "
                               f"{cas:.0f} kt", actype=a.actype, fix=a.fix)
+                held = getattr(self, "carried_holds", {}).get(a.callsign)
+                if held and a.callsign in world.pilots:  # (carried on holding: fly change_holds)
+                    p = world.pilots[a.callsign]
+                    p.hold_fix, p.hold_state, p.hold_t = held["fix"], held["state"], world.t - held["since_s"]
             else:
                 hold = airport.holds[a.fix]
                 pos = hold.position

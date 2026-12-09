@@ -1946,3 +1946,16 @@ def test_a_departure_still_to_go_at_a_change_of_runway_climbs_out_from_the_new_e
     along_new = ap.runway_frame("26L", *r["track"][1][1:3])[0]
     assert along_old > 0 and along_new > 0  # (beyond the runway's end in each direction: where departures go)
     assert [p[3] for p in r["track"]] == [300.0, 2500.0] and r["ready_s"] == 10.0
+
+
+def test_teach_changes_draws_a_change_of_runway_into_its_share_of_sessions_and_leaves_the_rest_alone():
+    """teach --changes: about this share of the sessions get a change of runway at a minute in the range; none
+    when the share is 0; the same draw from the same seed."""
+    sessions = [{"hour": f"h{i}", "offset_s": 0.0, "pilot_seed": i} for i in range(200)]
+    assert P.with_changes(sessions, 5, 0.0) == sessions
+    a = P.with_changes(sessions, 5, 0.9, (15.0, 40.0))
+    assert a == P.with_changes(sessions, 5, 0.9, (15.0, 40.0))
+    changed = [s for s in a if "change" in s]
+    assert 160 <= len(changed) <= 195
+    assert all(15 * 60.0 <= s["change"]["at_s"] <= 40 * 60.0 for s in changed)
+    assert all({k: v for k, v in s.items() if k != "change"} == t for s, t in zip(a, sessions))

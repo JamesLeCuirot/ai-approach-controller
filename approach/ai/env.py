@@ -446,6 +446,12 @@ class SpeedEnv(gym.Env if gym else object):
                                        slowing=self.slowing, speed_check=self.speed_check,
                                        level_margin_ft=self.level_margin_ft, pressed=self.pressed,
                                        stack_seen=self.stack_seen)
+        # holds (a session carried on after a change of runway, fly change_holds): the aircraft holding at the change
+        # keep holding where they are as they are handed over again (LiveSession._release), and the planner adopts
+        # the aircraft at its stacks from its first look (adopt_s: RulesController.adopting_until)
+        self.session.carried_holds = dict(options.get("holds") or {})
+        if options.get("adopt_s") is not None:
+            getattr(self.controller, "rules", self.controller).adopting_until = float(options["adopt_s"])
         # closed: spells with the runway closed, each {"from_s", "to_s"[, "told_s"]} (World.runway_closed): the
         # controllers are told at told_s (CLOSED_TOLD_S before it begins, if not given)
         self.closed = [{**c, "told_s": c.get("told_s", c["from_s"] - CLOSED_TOLD_S)} for c in options.get("closed") or []]

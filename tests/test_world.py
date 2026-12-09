@@ -724,3 +724,26 @@ def test_from_handover_hands_the_session_on_as_soon_as_there_is_an_arrival_in_it
     assert env._handed_over()
     world.views = lambda: []
     assert not env._handed_over()
+
+
+def test_an_aircraft_handed_over_again_after_a_change_of_runway_can_keep_its_hold():
+    """fly --change-holds: an aircraft carried over holding (LiveSession.carried_holds) is handed over still in its
+    hold, at the same place in it, and shows as holding at that fix."""
+    from approach.airports import egkk
+    from approach.controllers.rules import RulesController
+    from approach.scenarios import Arrival, Scenario
+    from approach.session import SessionLog
+    from approach.sim.live import LiveSession
+
+    ap = egkk.load()
+    at = ap.grid.to_latlon(*ap.xy(ap.holds["WILLO"].position))
+    arrival = Arrival(callsign="H1", actype="A320", fix="WILLO", release_s=0.0, level_ft=9000, speed_kt=0,
+                      lat=at.lat, lon=at.lon, track=270.0, gs_kt=220.0, vrate_fpm=0.0)
+    scenario = Scenario(name="t", title="t", runway="08R", arrivals=[arrival], duration_s=600.0, weather=None)
+    ctl = RulesController(ap, "08R")
+    s = LiveSession(ap, scenario, ctl, SessionLog(meta={}, map={}), seed=1)
+    s.carried_holds = {"H1": {"fix": "WILLO", "state": "outbound", "since_s": 20.0}}
+    s.tick()
+    p = s.world.pilots["H1"]
+    assert (p.hold_fix, p.hold_state) == ("WILLO", "outbound") and abs(p.hold_t - (s.world.t - 20.0)) < 1.5
+    assert s.world.views()[0].phase == "holding" and s.world.views()[0].fix == "WILLO"

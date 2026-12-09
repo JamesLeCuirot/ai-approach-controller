@@ -1347,6 +1347,23 @@ def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3, test: bool
 RATES_NM = (4.0, 5.0, 6.0, 7.0)  # the spacings a drawn spell of a lower landing rate asks for
 
 
+def with_changes(sessions: list[dict], seed: int, share: float, minutes: tuple[float, float] = (15.0, 40.0)) -> list[dict]:
+    """This share of the sessions with a change of runway at a minute drawn between ``minutes`` (teach --changes):
+    the runway in use closes for good, told CHANGE_TOLD_S before, and the session is carried on on the other runway
+    (as fly --change). Drawn by its own seed, so the other surprises drawn for the sessions are as without it."""
+    if share <= 0.0:
+        return sessions
+    rng = random.Random(seed * 1009 + 17)
+    out = []
+    for s in sessions:
+        if rng.random() < share:
+            s = {**s, "change": {"at_s": round(rng.uniform(*minutes) * 60.0, 1)}}
+        else:
+            rng.random()
+        out.append(s)
+    return out
+
+
 def with_surprises(sessions: list[dict], seed: int, emergencies: float = 0.0, rates: float = 0.0,
                    closures: float = 0.0, storms: float = 0.0, picks: tuple[float, float] = (0.0, 1.0)) -> list[dict]:
     """Sessions with surprises drawn into them by ``seed`` (for learning and practice: harder and more often than
@@ -3070,7 +3087,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         closed: list[dict] | None = None, storms: int | list | None = None,
         crews_avoid: bool = False, change: dict | None = None,
         stack_order: bool = False, takeover: tuple[float, float] | None = None,
-        change_unseen: bool = False, change_cutoff: bool = False, departures: bool = False,
+        change_unseen: bool = False, change_cutoff: bool = False, change_holds: bool = False, departures: bool = False,
         others: bool = False, departure_control: bool = False,
         from_handover: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
@@ -3216,6 +3233,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                          "at_s": float(env.session.t), "carried": len(env.session.world.pilots),
                          "last_landing_s": max(landed, default=None)}
                 at = env.session.t  # (storm cells go on from where they have drifted to)
+                # (change_holds: the aircraft holding keep holding where they are, and the planner adopts them so)
+                kept = ({p.cs: {"fix": p.hold_fix, "state": p.hold_state, "since_s": at - p.hold_t}
+                         for p in env.session.world.pilots.values() if p.hold_fix} if change_holds else {})
                 cells = [{**c, "x": c["x"] + c.get("vx", 0.0) * at / 3600.0, "y": c["y"] + c.get("vy", 0.0) * at / 3600.0}
                          for c in getattr(env, "storms", None) or []]
                 env.reset(options={**hour, "pilot_seed": s["pilot_seed"] + 1, "scenario": after_change(env, other),
@@ -3231,7 +3251,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                    **({"others_list": [{"cs": o["cs"], "track": [(p[0] - at, *p[1:]) for p in o["track"]]}
                                                        for o in env.session.world.others]}
                                       if others else {}),
-                                   **({"from_handover": True} if from_handover else {})})
+                                   **({"from_handover": True} if from_handover else {}),
+                                   **({"holds": kept, "adopt_s": ADOPT_S} if change_holds else {})})
                 # (its planner takes the aircraft already in the stacks in the order of their heights)
                 getattr(env.controller, "rules", env.controller).adopting_until = ADOPT_S
                 ctl, tries = aboard(1)
@@ -3947,6 +3968,12 @@ def main() -> None:
                    help="this share of the sessions has storm cells drifting across it (with_surprises), and "
                         "the crews go round them by themselves; give the teacher \"weather\": true (--planner) "
                         "to see them planned round")
+    a.add_argument("--changes", type=float, default=0.0, metavar="SHARE",
+                   help="this share of the sessions has a change of runway at a minute drawn between --change-minutes "
+                        "(with_changes; as fly --change); give the teacher \"closures\": true (--planner) to keep "
+                        "landings off the old runway's end before it")
+    a.add_argument("--change-minutes", type=float, nargs=2, default=(15.0, 40.0), metavar=("FROM", "TO"))
+    a.add_argument("--change-holds", action="store_true", help="with --changes: as fly --change-holds")
     a.add_argument("--out", type=Path, required=True)
     _world_options(a)
     a = sub.add_parser("fit", help="teach the pupil the marks")
@@ -4101,6 +4128,10 @@ def main() -> None:
                    help="with --surprise-model: a closure that does not open within half an hour (a change of runway) "
                         "is not out of the ordinary for the pair, so --model answers through it and sees it "
                         "(Pair changes=False)")
+    a.add_argument("--change-holds", action="store_true",
+                   help="with --change: the aircraft holding at the change keep holding where they are, and the "
+                        "planner adopts them as holding (from its first look; with \"adopt_holders\": true it queues "
+                        "them by height); off, every aircraft is handed over afresh on its track (fly change_holds)")
     a.add_argument("--change-unseen", action="store_true",
                    help="with --change: the old runway's end is not shown to the network as a closure (the world, "
                         "the copies flown when trying and the planner still have it)")
@@ -4193,16 +4224,17 @@ def main() -> None:
         if args.takeover and (args.pupil is None or args.noise):
             raise SystemExit("--takeover goes with --pupil and no --noise")
         aboard = None if args.pupil is None else load_model(args.pupil)
-        rows, samples = fly(aboard, with_surprises(
+        rows, samples = fly(aboard, with_changes(with_surprises(
             sessions_of(args.seed, args.sessions, args.first, args.busy,
                         hard=tuple(args.hard) if args.hard else None, splits=args.splits),
             args.seed, args.emergencies, args.rates, args.closures, args.weather,
-            picks=tuple(args.emergency_picks)), 0.0 if args.takeover else 1.0,
+            picks=tuple(args.emergency_picks)), args.seed, args.changes, tuple(args.change_minutes)),
+                            0.0 if args.takeover else 1.0,
                             seed=args.seed, noise=args.noise, drill=args.drill, planner=_planner(args),
                             world=_world(args), crews_avoid=args.weather > 0,
                             takeover=tuple(args.takeover) if args.takeover else None,
                             departures=args.departures, departure_control=args.departure_control,
-                            from_handover=args.from_handover,
+                            from_handover=args.from_handover, change_holds=args.change_holds,
                             **({"steady": 2.0} if args.takeover else {}))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
@@ -4270,6 +4302,7 @@ def main() -> None:
                                     for a, b in args.closed or []],
                             storms=args.storms, crews_avoid=args.crews_avoid, stack_order=args.stack_order,
                             change_unseen=args.change_unseen, change_cutoff=args.change_cutoff,
+                            change_holds=args.change_holds,
                             departures=args.departures, others=args.others,
                             departure_control=args.departure_control, from_handover=args.from_handover,
                             change={"at_s": args.change * 60.0} if args.change is not None else None)
