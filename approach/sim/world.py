@@ -72,6 +72,10 @@ RUNWAY_OCCUPANCY_S = 50.0
 DEP_AFTER_LANDING_S = 95.0
 DEP_AFTER_DEPARTURE_S = 60.0
 DEP_ARRIVAL_CLEAR_S = 20.0
+# Nor while an aircraft is going around: no departure is airborne within DEP_AFTER_GO_AROUND_S of a go-around starting,
+# by when the aircraft going around is climbing away on the missed approach (9 December 2026: before, a departure could
+# lift off under a go-around, and in session 6 with a change of runway two did, each losing separation with it).
+DEP_AFTER_GO_AROUND_S = 120.0
 # (A departure lines up and rolls only when it can be airborne by these rules, so no arrival meets it on the runway:
 # the landing before is long clear, and the next arrival is still at least DEP_ARRIVAL_CLEAR_S out when it lifts.)
 OTHER_GAP_S = 60.0  # others: a replayed aircraft is shown only between two of its points no further apart than this
@@ -609,6 +613,7 @@ class World:
         self._last_hdg: dict[str, float] = {}
         self.t = 0.0
         self.last_landing_t = -1e9
+        self.last_go_around_t = -1e9  # (stage 3: departures wait DEP_AFTER_GO_AROUND_S after a go-around starts)
         self.steps_per_second = max(1, round(1.0 / self.bs.sim.simdt))
         self.wind = wind
         if wind is not None:
@@ -959,9 +964,10 @@ class World:
     def _may_depart(self, views: dict) -> bool:
         """Whether a departure may be airborne now: the runway open, the last landing DEP_AFTER_LANDING_S ago and
         the last departure DEP_AFTER_DEPARTURE_S ago, and no arrival on the final within DEP_ARRIVAL_CLEAR_S of the
-        threshold at its speed over the ground."""
+        threshold at its speed over the ground, and no go-around started in the last DEP_AFTER_GO_AROUND_S."""
         if self.runway_closed() or self.t - self.last_landing_t < DEP_AFTER_LANDING_S \
-                or self.t - self.last_departure_t < DEP_AFTER_DEPARTURE_S:
+                or self.t - self.last_departure_t < DEP_AFTER_DEPARTURE_S \
+                or self.t - getattr(self, "last_go_around_t", -1e9) < DEP_AFTER_GO_AROUND_S:
             return False
         for cs, v in views.items():
             p = self.pilots.get(cs)
@@ -1303,6 +1309,7 @@ class World:
         if p.phase == "go_around" or p.cs not in self.pilots:
             return []
         p.phase, p.reason, p.cleared, p.loc, p.gs, p.go_around_stage = "go_around", reason, None, False, False, 1
+        self.last_go_around_t = self.t
         p.pending.clear()
         level = self.go_around_level(v.alt_ft)
         p.target_hdg, p.target_alt, p.target_spd = self.runway.course_true, level, 200

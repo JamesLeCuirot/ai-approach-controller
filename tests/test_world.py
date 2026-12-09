@@ -618,6 +618,29 @@ def test_a_departure_takes_off_only_when_the_runway_allows_as_real_ones_did():
     assert all(c != "A" for c, *_ in W.World.departed_positions(w, 1050.0 + 61.0))  # its track has ended
 
 
+
+def test_no_departure_takes_off_within_two_minutes_of_a_go_around_starting():
+    """Stage 3: a go-around holds the departures for DEP_AFTER_GO_AROUND_S, from the step it starts in (before
+    9 December 2026 a departure could lift off under an aircraft going around)."""
+    from types import SimpleNamespace
+
+    from approach.sim import world as W
+
+    w = W.World.__new__(W.World)
+    w.t, w.last_landing_t, w.last_departure_t, w.closed = 1000.0, -1e9, -1e9, []
+    w.runway = SimpleNamespace(name="08R", course_true=77.0)
+    w.departures = [{"cs": "D", "ready_s": 900.0, "track": [(0.0, 0.0, 0.0, 300.0)], "gone_s": None}]
+    w.pilots, w.commands = {"GA1": SimpleNamespace(cs="GA1", phase="final", pending=[])}, []
+    w.stack, w._hdg, w._speed = (lambda *a: None), (lambda *a: None), (lambda *a: None)
+    w.go_around_level = lambda alt: 3000
+    ev = w._start_go_around(w.pilots["GA1"], SimpleNamespace(alt_ft=400.0), "passed the threshold without landing")
+    assert ev and w.last_go_around_t == 1000.0
+    assert w._departures_tick({}) == []  # the same step
+    w.t = 1000.0 + W.DEP_AFTER_GO_AROUND_S - 10.0
+    assert w._departures_tick({}) == []
+    w.t = 1000.0 + W.DEP_AFTER_GO_AROUND_S
+    assert [e["cs"] for e in w._departures_tick({})] == ["D"]
+
 def test_other_traffic_is_where_it_really_was_between_points_close_enough_together():
     """Stage 3: a replayed aircraft is placed along its real track between two of its points (15 s apart in the
     saved files), not where two points are more than a minute apart, and not before its first or after its last;
