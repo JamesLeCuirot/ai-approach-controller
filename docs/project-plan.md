@@ -3313,6 +3313,16 @@ No loss with the other traffic and no aircraft into a storm cell with either. Th
 
 **The change lesson, flown** (`runs/pupil/change_lesson`, `../runs/pupil/pupil_65_change.pt`, a candidate). The lesson was recorded from the teacher as it now is, holds kept and adopted (100 hours alone, 1,686 arrivals, 177 losses; 100 busy hours with the trial-world network aboard and disturbed, 1,966 arrivals, 440), and a network fitted from the trial-world network over its lessons and these. On the eight busiest change hours, trying before it speaks: 11 losses of separation between arrivals, 8 go-arounds, 3 pairs inside the spacing, 21.45 minutes an arrival, against the trial-world network's 7, 13, 4 and 22.13 (holds not kept) and 6, 12, 3 and 22.92 (holds kept). It learnt the teacher's change, as feared: fewer go-arounds and a little quicker, more losses. Keeping the holds alone shows nothing in eight hours. Neither replaces anything. The change needs a better teacher first, or another way to learn it.
 
+**The 120 test hours with the trial-world network** (9 December, as the user decided; `runs/pupil/test120_43_trial_network.csv`, `runs/pupil/fly_test120_43.sh`). The trial-world network (its pair, the emergency look), trying before it speaks with the turns away from traffic, from handover, in the stage 3 world and the trial world, departures held two minutes after a go-around; flown once, to report only.
+
+| 120 test sessions, 1,785 arrivals | Landed | Losses of separation between arrivals | with a departure | with other traffic | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The network kept, 8 December (the same world, no hold after a go-around) | 1,785 | 2 | 0 | 0 | 2 | 2 | 16.85 |
+| The trial-world network, 9 December | 1,784 | 2 | 0 | 0 | 2 | 3 | 17.08 |
+| The real controllers, the same hours scored by the same code | 1,785 | 4 | 5 | 0 | 14 | | 17.8 |
+
+1,911 departures went, waiting 1.37 minutes on average beyond when they really took off; the departure controller held 98 of them for 295 minutes. The losses were in sessions 67 and 74 (session 74 had one with the network kept too). One aircraft did not land: in session 41, a quiet hour of five arrivals, the last was sent to hold at TIMBA, brought down to 3,000 ft in the hold and never turned in; it held for 25 minutes with nothing else in the air until the hour ran out. The network kept landed it in 14 minutes. That is a stall, the failure the takeover hours were taught to cure, and the trial-world network has it where the network kept does not. On the test hours the two networks are level on losses and go-arounds; the trial-world network has a pair more inside the spacing, a quarter of a minute more an arrival, and the stall. Stage 3's gate is not passed by either.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
