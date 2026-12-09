@@ -3290,6 +3290,21 @@ Both losses of separation were between arrivals, of stage 2's kind (flown again 
 
 **The trial-world lesson** (9 December; `../runs/pupil/pupil_64_trial.pt`, `runs/pupil/trial_lesson`; a candidate). The network's lessons had all been recorded without the trial world, and in it, on the practice hours, the network kept lost separation twice where it had not without it. The teacher was recorded in the decided world (the trial world, departures and the departure controller, from handover: 100 hours alone, 100 busy hours with the network kept aboard and disturbed) and a network fitted from the network kept over these and its ordinary lessons, four passes. On the 48 practice hours in the decided setup: no loss of separation of any kind, 1 go-around, 1 pair inside the spacing, 17.08 minutes an arrival, against the network kept's 1 between arrivals and 1 with the other traffic, no go-around, 3 pairs and 16.74 in the same setup. It does not replace the network kept without the user's decision.
 
+**The surprises in the decided setup** (9 December; `runs/pupil/stages456_decided`). The five surprises, the eight busiest practice hours each, in the setup decided for the test hours, for the network kept (as the standard, with its pair and the emergency look) and the trial-world network (with the same pair). Losses of separation between arrivals, with a departure, go-arounds and pairs inside the spacing, over 202 arrivals each:
+
+| Eight busiest hours | Network kept | Trial-world network |
+| --- | --- | --- |
+| Emergency | 0, 0, 0, 2; 17.93 min | 0, 0, 0, 0; 18.69 min |
+| Landing rate | 2, 0, 0, 4; 22.54 min | 1, 0, 0, 2; 22.03 min |
+| Runway closed | 2, 0, 6, 6; 23.18 min | 3, 1, 6, 4; 23.16 min |
+| Storms | 0, 0, 1, 2; 19.59 min | 0, 0, 1, 2; 20.08 min |
+| Change of runway | 8, 2, 5, 8; 22.42 min | 7, 0, 13, 4; 22.13 min |
+| All five | 12, 2, 12, 22 | 11, 1, 20, 12 |
+
+No loss with the other traffic and no aircraft into a storm cell with either. The trial-world network has fewer pairs inside the spacing and a loss fewer, and more go-arounds, eight of them in a change of runway. Against the arrangement on record without the stage 3 world (0, 0, 1, 2 and 3 losses between arrivals; 6 in all), the decided setup has twice as many, most of them in a change of runway.
+
+*A fault found and fixed on the way.* When the runway changed in the middle of a session, the departures still to go kept the climb-outs recorded for the old direction, so each took off and climbed head-on into the arrivals now coming from that side (13 losses in one session, 36 to 49 minutes an arrival). Each is now turned round the middle of the runway (`pupil.turned_round`, acbc0ed): it leaves from the new end and climbs away the new way, its turns and heights as they were. The change arm was flown again after the fix; no earlier run flew a change of runway with departures.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
