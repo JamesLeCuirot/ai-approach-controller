@@ -38,5 +38,8 @@ and flown on the eight busiest change hours with `--change-holds`, trying before
 | The trial-world network (no holds kept; `../stages456_decided`) | 7 | 13 | 4 | 22.13 |
 | The change lesson's network (holds kept) | 11 | 8 | 3 | 21.45 |
 
+| The trial-world network, holds kept (`trial_holds/`) | 6 | 12 | 3 | 22.92 |
+
 Fewer go-arounds and a little quicker, but more losses of separation: as feared, it learnt the teacher's change.
-The trial-world network with holds kept is being flown to tell the holds from the lesson.
+Keeping the holds alone makes no difference that eight hours can show (6 losses against 7, 0.8 minutes an arrival
+slower). Neither replaces anything; `--change-holds` stays off.
