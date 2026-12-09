@@ -794,12 +794,40 @@ class Flight:
         # flew go-arounds in circles over the runway.
         self.drill = drill if noise else 0.0
         self.drilled: set[str] = set()
+        # stall_s (fly --stall-guard, off: 0): an aircraft of the pupil's that has held for this long, the lowest
+        # holding, with the runway open and no aircraft that is not holding nearer the runway than it, is the
+        # teacher's from then on, and the teacher brings it in (test session 41 of 9 December 2026: the trial-world
+        # network left the last aircraft of a quiet hour holding at TIMBA for 25 minutes with nothing else in the air)
+        self.stall_s = 0.0
+        self.hold_since: dict[str, float] = {}
+        self.stalls: list[tuple[float, str]] = []
         for e in session.log.events:  # a session's first minutes are the planner's (until an aircraft is in the
             if e.get("kind") == "instruction":  # sequence): what it told the aircraft then is standing too
                 self.done.apply(e["cs"], e["instr"], e["value"])
                 self.want.apply(e["cs"], e["instr"], e["value"])
                 if e["instr"] == "expedite":
                     self.expediting[e["cs"]] = True
+
+    def _stall_guard(self, t: float, views: list) -> None:
+        """stall_s: hand a stalled aircraft to the teacher (see __init__)."""
+        world = self.session.world
+        held = {v.cs: v for v in views if getattr(world.pilots.get(v.cs), "hold_fix", None)
+                and getattr(world.pilots.get(v.cs), "hold_state", "") != "to_fix"}
+        for cs in list(self.hold_since):
+            if cs not in held:
+                del self.hold_since[cs]
+        for cs in held:
+            self.hold_since.setdefault(cs, t)
+        if not held or world.runway_closed():
+            return
+        lowest = min(held.values(), key=lambda v: v.alt_ft)
+        if self.owned_by(lowest.cs) != "pupil" or t - self.hold_since[lowest.cs] < self.stall_s:
+            return
+        far = math.hypot(lowest.x, lowest.y)
+        if any(v.cs not in held and math.hypot(v.x, v.y) < far for v in views):
+            return  # something is ahead of it
+        self.owner[lowest.cs] = "teacher"
+        self.stalls.append((t, lowest.cs))
 
     def owned_by(self, cs: str) -> str:
         if cs not in self.owner:
@@ -1241,6 +1269,8 @@ class Flight:
         self._restore(t)
         if step and self.drill:
             self._go_around_drill(t, views)
+        if step and self.stall_s and views:
+            self._stall_guard(t, views)
         told = self.teacher.decide(t, views)
         out = []
         self.undo, self.mine, self.marked, self.noisy, self.nominal = {}, set(), {}, {}, {}
@@ -3078,7 +3108,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False, trying_traffic_turns: bool = False,
-        trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None,
+        trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None, stall_guard_s: float = 0.0,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
@@ -3160,6 +3190,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
 
         def aboard(k: int = 0):
             ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
+            ctl.stall_s = stall_guard_s
             tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n + 7919 * k, gaps=trying_gaps, idle=trying_idle,
                             turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
                             catch_ft=trying_catch_ft,
@@ -3289,6 +3320,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "approaches_broken_off": broken.total(),
+                     **({"stalls_taken_in": len(ctl.stalls) + (len(first["ctl"].stalls) if first else 0)}
+                        if stall_guard_s else {}),
                      **({"runway_change_min": turned["at_min"] if turned else "",
                          "carried_on_min": turned["carried_on_min"] if turned else "",
                          "in_the_air_at_the_change": turned["carried"] if turned else "",
@@ -4175,6 +4208,10 @@ def main() -> None:
                    help="with --trying and --departure-control: a departure stopped below its climb costs this much "
                         "a minute in a copy (a go-around costs 3), and an arrival it is stopped for is tried on "
                         "changes as one losing separation (Trying hold_weight, off)")
+    a.add_argument("--stall-guard", type=float, default=0.0, metavar="MIN",
+                   help="an aircraft that has held this many minutes, the lowest holding, with the runway open and "
+                        "nothing that is not holding nearer the runway, is handed to the teacher, who brings it in "
+                        "(Flight.stall_s; off: 0)")
     a.add_argument("--traffic-margin", action="store_true",
                    help="with --trying and --departures or --others: an arrival within half a mile and 300 ft of a "
                         "loss of separation with a departure or the other traffic counts as one in a copy (Trying "
@@ -4289,6 +4326,7 @@ def main() -> None:
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
                             trying_traffic_turns=args.traffic_turns, trying_hold_weight=args.hold_weight,
                             trying_traffic_margin=TRAFFIC_MARGIN if args.traffic_margin else None,
+                            stall_guard_s=args.stall_guard * 60.0,
                             trying_shorter=args.shorter, level_margin_ft=args.level_margin,
                             trying_way_slowed=args.way_slowed,
                             stack_seen=True if args.stack_seen else None, trying_final_levels=args.final_levels,

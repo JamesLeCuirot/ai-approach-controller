@@ -1959,3 +1959,34 @@ def test_teach_changes_draws_a_change_of_runway_into_its_share_of_sessions_and_l
     assert 160 <= len(changed) <= 195
     assert all(15 * 60.0 <= s["change"]["at_s"] <= 40 * 60.0 for s in changed)
     assert all({k: v for k, v in s.items() if k != "change"} == t for s, t in zip(a, sessions))
+
+
+def test_the_stall_guard_hands_the_lowest_holder_to_the_teacher_only_when_nothing_is_ahead_of_it():
+    """fly --stall-guard: the lowest aircraft holding, the pupil's, held for the guard's time, the runway open and
+    no aircraft that is not holding nearer the runway, becomes the teacher's; not before its time, not while an
+    aircraft not holding is nearer the runway, and not while the runway is closed."""
+    from types import SimpleNamespace as NS
+
+    world = NS(pilots={"H1": NS(hold_fix="TIMBA", hold_state="inbound"), "H2": NS(hold_fix="TIMBA", hold_state="outbound"),
+                       "V1": NS(hold_fix=None, hold_state="")}, closed=False)
+    world.runway_closed = lambda: world.closed
+    f = P.Flight.__new__(P.Flight)
+    f.session, f.stall_s, f.hold_since, f.stalls = NS(world=world), 300.0, {}, []
+    f.owner, f.share, f.rng = {"H1": "pupil", "H2": "pupil", "V1": "pupil"}, 0.0, random.Random(0)
+    low = NS(cs="H1", alt_ft=7000.0, x=15.0, y=-12.0)
+    high = NS(cs="H2", alt_ft=8000.0, x=15.5, y=-12.5)
+    near = NS(cs="V1", alt_ft=3000.0, x=5.0, y=-2.0)  # vectored, nearer the runway
+    f._stall_guard(1000.0, [low, high, near])
+    f._stall_guard(1400.0, [low, high, near])
+    assert f.owner["H1"] == "pupil"  # something is ahead of it
+    f._stall_guard(1500.0, [low, high])
+    assert f.owner["H1"] == "teacher" and f.owner["H2"] == "pupil" and f.stalls == [(1500.0, "H1")]
+    g = P.Flight.__new__(P.Flight)
+    g.session, g.stall_s, g.hold_since, g.stalls = NS(world=world), 300.0, {}, []
+    g.owner, g.share, g.rng = {"H1": "pupil", "H2": "pupil"}, 0.0, random.Random(0)
+    g._stall_guard(1000.0, [low, high])
+    g._stall_guard(1200.0, [low, high])
+    assert g.owner["H1"] == "pupil"  # not yet its time
+    world.closed = True
+    g._stall_guard(1400.0, [low, high])
+    assert g.owner["H1"] == "pupil"  # the runway is closed
