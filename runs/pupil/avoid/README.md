@@ -38,4 +38,14 @@ nothing did, and the change hours come out level. Traced, the practice loss was 
 cleared for the approach in the same breath to climb back to 4,000 ft, and crews here climb at 400 to 800 ft a
 minute where the look-ahead has 1,500; the aircraft joined the final still climbing through the level of one on its
 base leg (2.5 NM and 699 ft). The third form (adccd8a) only ever stops a climb or a descent, never climbs an aircraft,
-and sees a clearance given in the same breath. Being flown on the hard hours (`fly_hard3.sh`).
+and sees a clearance given in the same breath. On the ten hard hours it finished before being stopped (`hard_v3`), against the
+same ten without it and with the second form: 7 losses of separation against 3 and 2, six aircraft not landed by the
+hours' ends against none. Six of the seven were in one hour, which jammed: an aircraft told down into the level of
+one holding below it in the TIMBA stack, refused twice by the safety check and let through the third time, then the
+same pair again and again, and five aircraft still in the air when the hour ran out.
+
+**Where it stands.** No form of it is a clear gain. The second form had fewer losses on the hard hours (2 against 5
+over twelve) and none fewer anywhere else (one more on the practice hours, level on the change hours); the third,
+which mended the one loss traced to the second, did worse. A rule acting on the safety check's simple look-ahead,
+over the network's head, fixes the cases it was made for and makes others; the counts are too small to tell one form
+from another with any confidence. `--avoid` stays off.
