@@ -20,6 +20,10 @@ minutes, b00552f:
 | 12 hard hours, trying, without (`hard/base_hard_*`) | 397 | 5 | 0 | 10 | 21.25 | |
 | 12 hard hours, trying, with (`hard/avoid_hard_*`) | 397 | 3 | 4 | 14 | 21.16 | 750 |
 | 12 hard hours, trying, with the second form (`hard_v2/avoid_hard_*`, 791d62c) | 399 | 2 | 0 | 11 | 21.32 | 511 |
+| 48 practice hours, trying, without (`../stall_guard/practice48`) | 753 | 0 | 1 | 1 | 17.08 | |
+| 48 practice hours, trying, with the second form (`practice48_v2`) | 753 | 1 | 1 | 4 | 17.05 | 290 |
+| Eight busiest change hours, without (`change_v2/base_change_*`) | 202 | 7 (and 1 with a departure) | 14 | 4 | 22.45 | |
+| Eight busiest change hours, with the second form (`change_v2/avoid_change_*`) | 202 | 6 (and 2) | 12 | 3 | 22.28 | 490 |
 
 Alone, its first form told aircraft cleared for the approach to hold a level above one ahead on the final, which
 the glide path then took them down through (four losses in session 35); it now only turns them. With trying, on the
@@ -29,5 +33,9 @@ cleared for the approach off its intercept and traded headings with the network 
 the side. The second form (791d62c) leaves aircraft cleared for the approach alone and acts on any one aircraft at
 most once in 30 s: on the same 12 hard hours 2 losses of separation against 5 without it (in hours 2 and 3, where
 without it they were in 2, 5 and 10), no go-around, a pair more inside the spacing, two more landed before the hours
-ran out, about the same minutes an arrival. Being flown on the 48 practice hours (`p48v2`) and the eight busiest
-change hours with and without it (`fly_chg.sh`).
+ran out, about the same minutes an arrival. On the 48 practice hours it lost separation once where without it
+nothing did, and the change hours come out level. Traced, the practice loss was its own: it told an aircraft being
+cleared for the approach in the same breath to climb back to 4,000 ft, and crews here climb at 400 to 800 ft a
+minute where the look-ahead has 1,500; the aircraft joined the final still climbing through the level of one on its
+base leg (2.5 NM and 699 ft). The third form (adccd8a) only ever stops a climb or a descent, never climbs an aircraft,
+and sees a clearance given in the same breath. Being flown on the hard hours (`fly_hard3.sh`).
