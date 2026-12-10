@@ -87,7 +87,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from approach import wake
+from approach import scoring, wake
 from approach.airports import egkk
 from approach.instructions import Instruction
 
@@ -3289,7 +3289,10 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                 other = next(r for r in ("26L", "08R") if r != ctl.geo["runway"])
                 first = {"info": env.results(), "ctl": ctl, "tries": tries, "runway": ctl.geo["runway"],
                          "at_s": float(env.session.t), "carried": len(env.session.world.pilots),
-                         "last_landing_s": max(landed, default=None)}
+                         "last_landing_s": max(landed, default=None),
+                         "in_loss": scoring.pairs_in_loss(env.session.log, env.session.airport, ctl.geo["runway"]),
+                         "conflicts": {k: set(getattr(env, k, None) or set())
+                                       for k in ("in_conflict", "dep_conflict", "other_conflict")}}
                 at = env.session.t  # (storm cells go on from where they have drifted to)
                 # (change_holds: the aircraft holding keep holding where they are, and the planner adopts them so)
                 kept = ({p.cs: {"fix": p.hold_fix, "state": p.hold_state, "since_s": at - p.hold_t}
@@ -3314,6 +3317,12 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                    **({"from_handover": True} if from_handover else {}),
                                    **({"holds": kept, "adopt_s": ADOPT_S} if change_holds or change_carry else {}),
                                    **({"carry": carry} if change_carry else {})})
+                # (a loss of separation going on at the change is the same loss in the second part: not counted again,
+                # neither as the environment counts them as it goes nor as the session is scored)
+                env.session.log.meta["in_loss_from"] = first["in_loss"]
+                for k, pairs in first["conflicts"].items():
+                    if hasattr(env, k):
+                        setattr(env, k, set(pairs))
                 # (its planner takes the aircraft already in the stacks in the order of their heights)
                 getattr(env.controller, "rules", env.controller).adopting_until = ADOPT_S
                 ctl, tries = aboard(1)

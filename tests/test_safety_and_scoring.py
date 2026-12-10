@@ -79,6 +79,26 @@ def test_scoring_spacing_and_losses(airport):
     assert s["wake_violations"] == 1  # UK scheme: a lower medium needs 5 NM behind a heavy, and B was 4 NM behind
 
 
+def test_a_loss_going_on_at_a_change_of_runway_is_counted_once(airport):
+    """A session carried on from another (a change of runway) starts with the pairs already in a loss (meta
+    "in_loss_from", from pairs_in_loss of the first part): that loss goes on and is not counted again; a new one is."""
+    from approach.scoring import pairs_in_loss, score
+    from approach.session import SessionLog
+
+    close = [{"cs": "A", "x": 0, "y": 20, "alt": 5000}, {"cs": "B", "x": 1, "y": 20, "alt": 5500}]
+    first = SessionLog(meta={}, map={})
+    first.frames = [{"t": 0, "ac": close}]
+    assert pairs_in_loss(first, airport, "26L") == [["A", "B"]]
+    for carried, counted in (([["A", "B"]], 0), ([], 1)):
+        log = SessionLog(meta={"in_loss_from": carried}, map={})
+        log.frames = [{"t": 0, "ac": close}, {"t": 10, "ac": close}]
+        assert score(log, airport, "08R")["separation_losses"] == counted
+    log = SessionLog(meta={"in_loss_from": [["A", "B"]]}, map={})
+    apart = [{"cs": "A", "x": 0, "y": 20, "alt": 5000}, {"cs": "B", "x": 9, "y": 20, "alt": 5500}]
+    log.frames = [{"t": 0, "ac": close}, {"t": 10, "ac": apart}, {"t": 20, "ac": close}]
+    assert score(log, airport, "08R")["separation_losses"] == 1  # (over, then a new one)
+
+
 def test_a_landing_rate_raises_the_spacing_a_pair_needs_and_leaves_the_wake_minimum_alone():
     from approach import wake
 

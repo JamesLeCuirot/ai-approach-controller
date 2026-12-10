@@ -52,6 +52,27 @@ def _minimum_nm(a: dict, b: dict, airport: Airport, runway: str) -> float:
     return RADAR_MIN_NM
 
 
+def _losses_in(f: dict, airport: Airport, runway: str) -> list[tuple[tuple[str, str], float, float]]:
+    """The pairs in a loss of separation in one frame, each with its distance and height apart (score's rule)."""
+    ac, out = f["ac"], []
+    for i in range(len(ac)):
+        for j in range(i + 1, len(ac)):
+            a, b = ac[i], ac[j]
+            h = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+            v = abs(a["alt"] - b["alt"])
+            if (h < 3.0 and v < VERTICAL_MIN_FT - VERTICAL_TOLERANCE_FT
+                    and h < _minimum_nm(a, b, airport, runway) - HORIZONTAL_TOLERANCE_NM
+                    and not (_near_runway(a, airport, runway) or _near_runway(b, airport, runway))):
+                out.append((tuple(sorted((a["cs"], b["cs"]))), h, v))
+    return out
+
+
+def pairs_in_loss(log: SessionLog, airport: Airport, runway: str) -> list[list[str]]:
+    """The pairs in a loss of separation in a session's last frame (for meta "in_loss_from" of the session carried
+    on from it at a change of runway)."""
+    return [list(p) for p, _, _ in _losses_in(log.frames[-1], airport, runway)] if log.frames else []
+
+
 def score(log: SessionLog, airport: Airport, runway: str) -> dict:
     events, frames = log.events, log.frames
     kinds = defaultdict(list)
@@ -61,26 +82,19 @@ def score(log: SessionLog, airport: Airport, runway: str) -> dict:
     # Separation losses: episodes where a pair is closer than the radar minimum (3 NM, or 2.5 NM when both are
     # established on final within 10 NM) and less than 1,000 ft apart, allowing 0.1 NM and 100 ft for how precisely
     # ADS-B reports them. Inside 2 NM of the threshold the tower's runway rules apply instead.
-    in_loss: set[tuple[str, str]] = set()
+    # A session carried on from another (a change of runway) starts with the pairs that were already in a loss
+    # when it was carried on (meta "in_loss_from", pairs_in_loss): that loss goes on, and is not counted again.
+    in_loss: set[tuple[str, str]] = {tuple(p) for p in (log.meta or {}).get("in_loss_from", [])}
     losses = 0
     new_events = []
     for f in frames:
-        ac = f["ac"]
         now = set()
-        for i in range(len(ac)):
-            for j in range(i + 1, len(ac)):
-                a, b = ac[i], ac[j]
-                h = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
-                v = abs(a["alt"] - b["alt"])
-                if (h < 3.0 and v < VERTICAL_MIN_FT - VERTICAL_TOLERANCE_FT
-                        and h < _minimum_nm(a, b, airport, runway) - HORIZONTAL_TOLERANCE_NM
-                        and not (_near_runway(a, airport, runway) or _near_runway(b, airport, runway))):
-                    pair = tuple(sorted((a["cs"], b["cs"])))
-                    now.add(pair)
-                    if pair not in in_loss:
-                        losses += 1
-                        new_events.append({"t": f["t"], "kind": "separation_loss", "cs": pair[0],
-                                           "text": f"Separation lost: {pair[0]} and {pair[1]}, {h:.1f} NM and {v:,.0f} ft"})
+        for pair, h, v in _losses_in(f, airport, runway):
+            now.add(pair)
+            if pair not in in_loss:
+                losses += 1
+                new_events.append({"t": f["t"], "kind": "separation_loss", "cs": pair[0],
+                                   "text": f"Separation lost: {pair[0]} and {pair[1]}, {h:.1f} NM and {v:,.0f} ft"})
         in_loss = now
 
     # The RMA: aircraft-minutes spent more than 1 NM outside it after first entering it (going around excluded),
