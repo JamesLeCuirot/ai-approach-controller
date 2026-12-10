@@ -1990,3 +1990,27 @@ def test_the_stall_guard_hands_the_lowest_holder_to_the_teacher_only_when_nothin
     world.closed = True
     g._stall_guard(1400.0, [low, high])
     assert g.owner["H1"] == "pupil"  # the runway is closed
+
+
+def test_carried_on_and_told_on():
+    """fly --change-carry: carried_on keeps what a vectored aircraft had been told and nothing for one cleared for
+    the old runway's approach; told_on turns a heading's class to the new runway's frame, the same heading."""
+    from types import SimpleNamespace
+
+    from approach.ai.pupil import MODES, carried_on, geometry, hdg_class, hdg_value, told_on
+
+    base = dict(released_t=100.0, left_fix=None, left_t=-1e9, bank_deg=20.0, descent_fpm=1000.0, decel_kt_s=0.5,
+                decel_desc_kt_s=0.4, accel_kt_s=0.5, descent_u=0.5, descent_profile=(), expedite_profile=(),
+                drift_lasting=0.0, drift_z=0.0, final_slowing_kt_s=0.3, final_cap_kt_s=0.0, target_alt=5000.0,
+                target_spd=210.0, target_hdg=90.0, hold_fix=None, hold_state="", hold_t=0.0, direct_fix=None,
+                expedite=False)
+    vec = carried_on(SimpleNamespace(**base, cleared=None, loc=False, gs=False, phase="vectoring"), 1500.0)
+    assert vec["released_t"] == -1400.0 and vec["told"] == {"altitude": 5000.0, "speed": 210.0, "expedite": False,
+                                                            "heading": 90.0}
+    ils = carried_on(SimpleNamespace(**base, cleared="26L", loc=True, gs=False, phase="established"), 1500.0)
+    assert "told" not in ils and ils["crew"]["bank_deg"] == 20.0
+    old, new = geometry("26L"), geometry("08R")
+    k = hdg_class(90.0, old)
+    m, h, lvl, spd = told_on([MODES.index("heading"), k, 4, 5], old, new)
+    assert (m, lvl, spd) == (MODES.index("heading"), 4, 5) and abs(hdg_value(h, new) - hdg_value(k, old)) < 1e-6
+    assert told_on([MODES.index("ils"), 0, 2, 3], old, new) == [0, 0, 2, 3]

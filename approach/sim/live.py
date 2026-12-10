@@ -100,6 +100,9 @@ class LiveSession:
                 if held and a.callsign in world.pilots:  # (carried on holding: fly change_holds)
                     p = world.pilots[a.callsign]
                     p.hold_fix, p.hold_state, p.hold_t = held["fix"], held["state"], world.t - held["since_s"]
+                kept = getattr(self, "carried", {}).get(a.callsign)
+                if kept and a.callsign in world.pilots:  # (carried on as it was: fly change_carry)
+                    world.carry_on(world.pilots[a.callsign], kept)
             else:
                 hold = airport.holds[a.fix]
                 pos = hold.position

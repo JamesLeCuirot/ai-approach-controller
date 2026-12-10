@@ -3134,7 +3134,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         closed: list[dict] | None = None, storms: int | list | None = None,
         crews_avoid: bool = False, change: dict | None = None,
         stack_order: bool = False, takeover: tuple[float, float] | None = None,
-        change_unseen: bool = False, change_cutoff: bool = False, change_holds: bool = False, departures: bool = False,
+        change_unseen: bool = False, change_cutoff: bool = False, change_holds: bool = False, change_carry: bool = False,
+        departures: bool = False,
         others: bool = False, departure_control: bool = False,
         from_handover: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
@@ -3167,7 +3168,15 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
     vectored, not on the final). CUTOFF_DECIDE_S before the change's time the cutoff is chosen (cutoff_of): of the
     aircraft not holding, the one reckoned to land last no later than CUTOFF_GRACE_S after it. The controllers are
     told the runway closes a minute after it is reckoned to land, and the runway closes when it has landed (or gone
-    around, or CUTOFF_LATE_S after that). With none to choose, the change is at its time, as before."""
+    around, or CUTOFF_LATE_S after that). With none to choose, the change is at its time, as before.
+
+    ``change_carry`` (off): the change is flown on with every aircraft as it was (carried_on, World.carry_on): each
+    keeps its crew, the time it was handed over and what it had been told (an aircraft cleared for the old runway's
+    approach excepted: that comes on its track at its level), the network's record of what each was told carries
+    over (its headings turned to the new runway's frame), and the holders are adopted as with ``change_holds``.
+    Off, every aircraft is handed over afresh at the change, as if new, with nothing it had been told: traced on the
+    change hours (10 December), aircraft caught low near the airfield were then sent to the stacks as new arrivals
+    and held at their low levels or climbed back up to them, and three of seven losses of separation were that."""
     from approach.ai.lookahead import N_MAX as ENV_N_MAX, LookAheadEnv
     from approach.ai.train import episode_row
     from approach.live.shadow import FIRST_TEACHER
@@ -3284,7 +3293,9 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                 at = env.session.t  # (storm cells go on from where they have drifted to)
                 # (change_holds: the aircraft holding keep holding where they are, and the planner adopts them so)
                 kept = ({p.cs: {"fix": p.hold_fix, "state": p.hold_state, "since_s": at - p.hold_t}
-                         for p in env.session.world.pilots.values() if p.hold_fix} if change_holds else {})
+                         for p in env.session.world.pilots.values() if p.hold_fix} if change_holds or change_carry
+                        else {})
+                carry = ({p.cs: carried_on(p, at) for p in env.session.world.pilots.values()} if change_carry else {})
                 cells = [{**c, "x": c["x"] + c.get("vx", 0.0) * at / 3600.0, "y": c["y"] + c.get("vy", 0.0) * at / 3600.0}
                          for c in getattr(env, "storms", None) or []]
                 env.reset(options={**hour, "pilot_seed": s["pilot_seed"] + 1, "scenario": after_change(env, other),
@@ -3301,10 +3312,15 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                                        for o in env.session.world.others]}
                                       if others else {}),
                                    **({"from_handover": True} if from_handover else {}),
-                                   **({"holds": kept, "adopt_s": ADOPT_S} if change_holds else {})})
+                                   **({"holds": kept, "adopt_s": ADOPT_S} if change_holds or change_carry else {}),
+                                   **({"carry": carry} if change_carry else {})})
                 # (its planner takes the aircraft already in the stacks in the order of their heights)
                 getattr(env.controller, "rules", env.controller).adopting_until = ADOPT_S
                 ctl, tries = aboard(1)
+                if change_carry:  # (what the network had told each aircraft carries over, in the new runway's frame)
+                    for cs, told in first["ctl"].done.of.items():
+                        if (carry.get(cs) or {}).get("told") is not None:
+                            ctl.done.of[cs] = told_on(told, first["ctl"].geo, ctl.geo)
         turned = None
         if first is not None:  # the two parts as one session
             then = [e["t"] for e in env.session.log.events if e.get("kind") == "landed"]
@@ -3496,6 +3512,37 @@ def after_change(env, runway: str):
                     runway=runway, arrivals=out, duration_s=max(s.scenario.duration_s - s.t, 0.0) + 1800.0,
                     weather=s.scenario.weather,
                     notes=f"Carried on from {s.scenario.name} at {s.t / 60.0:.0f} min after a change of runway.")
+
+
+def carried_on(p, at: float) -> dict:
+    """change_carry: what an aircraft in the air at a change of runway (at ``at`` s) takes on with it (World.carry_on):
+    its crew's rates, the time it was handed over and the stack it last left, on the new clock; and, unless it was
+    cleared for the old runway's approach (or is on its localiser or glide path), what it had been told: its level
+    and speed, and its heading or the fix it was going to or holding at (with where it was in the hold). An aircraft
+    going around keeps the level and heading of its missed approach."""
+    from approach.sim.world import World
+
+    out = {"crew": {k: getattr(p, k) for k in World.CREW_FIELDS}, "released_t": p.released_t - at,
+           "left_fix": p.left_fix, "left_t": p.left_t - at}
+    if p.cleared is not None or p.loc or p.gs or p.phase == "established":
+        return out
+    told = {"altitude": float(p.target_alt), "speed": float(p.target_spd), "expedite": bool(p.expedite)}
+    if p.hold_fix:
+        told.update(hold=p.hold_fix, hold_state=p.hold_state, hold_t=p.hold_t - at)
+    elif p.direct_fix:
+        told["direct"] = p.direct_fix
+    else:
+        told["heading"] = float(p.target_hdg)
+    return {**out, "told": told}
+
+
+def told_on(told: list[int], old: dict, new: dict) -> list[int]:
+    """change_carry: the network's record of what an aircraft was told ([mode, heading, level, speed], Standing), in
+    the frame of the runway it is now landing on: a heading's class is counted round from the runway's course, so
+    it is turned to the same heading counted from the new one's; an approach clearance (the old runway's) is
+    dropped."""
+    m, h, lvl, spd = told
+    return [0 if m == MODES.index("ils") else m, hdg_class(hdg_value(h, old), new) if h else 0, lvl, spd]
 
 
 def joined(before: dict, after: dict, carried: int) -> dict:
@@ -4185,6 +4232,11 @@ def main() -> None:
                    help="with --change: the aircraft holding at the change keep holding where they are, and the "
                         "planner adopts them as holding (from its first look; with \"adopt_holders\": true it queues "
                         "them by height); off, every aircraft is handed over afresh on its track (fly change_holds)")
+    a.add_argument("--change-carry", action="store_true",
+                   help="with --change: every aircraft flies on through the change as it was: its crew, its handover "
+                        "time and what it had been told carry over (one cleared for the old runway's approach comes on "
+                        "its track at its level), and so does the network's record of what it told each; the holders "
+                        "are adopted as with --change-holds (fly change_carry)")
     a.add_argument("--change-unseen", action="store_true",
                    help="with --change: the old runway's end is not shown to the network as a closure (the world, "
                         "the copies flown when trying and the planner still have it)")
@@ -4297,6 +4349,7 @@ def main() -> None:
                             takeover=tuple(args.takeover) if args.takeover else None,
                             departures=args.departures, departure_control=args.departure_control,
                             from_handover=args.from_handover, change_holds=args.change_holds,
+                            change_carry=args.change_carry,
                             **({"steady": 2.0} if args.takeover else {}))
         save_flight(args.out.with_suffix(""), rows, samples, 1.0, args.noise)
         print("TOTAL", totals(rows))
@@ -4365,7 +4418,7 @@ def main() -> None:
                                     for a, b in args.closed or []],
                             storms=args.storms, crews_avoid=args.crews_avoid, stack_order=args.stack_order,
                             change_unseen=args.change_unseen, change_cutoff=args.change_cutoff,
-                            change_holds=args.change_holds,
+                            change_holds=args.change_holds, change_carry=args.change_carry,
                             departures=args.departures, others=args.others,
                             departure_control=args.departure_control, from_handover=args.from_handover,
                             change={"at_s": args.change * 60.0} if args.change is not None else None)

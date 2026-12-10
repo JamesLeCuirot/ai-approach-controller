@@ -450,6 +450,7 @@ class SpeedEnv(gym.Env if gym else object):
         # keep holding where they are as they are handed over again (LiveSession._release), and the planner adopts
         # the aircraft at its stacks from its first look (adopt_s: RulesController.adopting_until)
         self.session.carried_holds = dict(options.get("holds") or {})
+        self.session.carried = dict(options.get("carry") or {})  # (fly change_carry: World.carry_on)
         if options.get("adopt_s") is not None:
             getattr(self.controller, "rules", self.controller).adopting_until = float(options["adopt_s"])
         # closed: spells with the runway closed, each {"from_s", "to_s"[, "told_s"]} (World.runway_closed): the

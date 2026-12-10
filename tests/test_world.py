@@ -747,3 +747,36 @@ def test_an_aircraft_handed_over_again_after_a_change_of_runway_can_keep_its_hol
     p = s.world.pilots["H1"]
     assert (p.hold_fix, p.hold_state) == ("WILLO", "outbound") and abs(p.hold_t - (s.world.t - 20.0)) < 1.5
     assert s.world.views()[0].phase == "holding" and s.world.views()[0].fix == "WILLO"
+
+
+def test_carried_on_through_a_change_of_runway():
+    """fly --change-carry: an aircraft carried over (LiveSession.carried, World.carry_on) keeps its crew's rates, its
+    handover time and what it had been told: here its level and heading, and for another its hold."""
+    from approach.airports import egkk
+    from approach.controllers.rules import RulesController
+    from approach.scenarios import Arrival, Scenario
+    from approach.session import SessionLog
+    from approach.sim.live import LiveSession
+
+    ap = egkk.load()
+    at = ap.grid.to_latlon(10.0, -12.0)
+    hold = ap.grid.to_latlon(*ap.xy(ap.holds["WILLO"].position))
+    arrivals = [Arrival(callsign="V1", actype="A320", fix="WILLO", release_s=0.0, level_ft=3700, speed_kt=0,
+                        lat=at.lat, lon=at.lon, track=200.0, gs_kt=220.0, vrate_fpm=700.0),
+                Arrival(callsign="H1", actype="A320", fix="WILLO", release_s=0.0, level_ft=7000, speed_kt=0,
+                        lat=hold.lat, lon=hold.lon, track=270.0, gs_kt=220.0, vrate_fpm=0.0)]
+    scenario = Scenario(name="t", title="t", runway="08R", arrivals=arrivals, duration_s=600.0, weather=None)
+    s = LiveSession(ap, scenario, RulesController(ap, "08R"), SessionLog(meta={}, map={}), seed=1)
+    s.carried = {"V1": {"crew": {"bank_deg": 17.0, "descent_fpm": 900.0}, "released_t": -600.0, "left_fix": None,
+                        "left_t": -1e9, "told": {"altitude": 5000.0, "speed": 220.0, "heading": 200.0}},
+                 "H1": {"crew": {}, "released_t": -900.0, "left_fix": None, "left_t": -1e9,
+                        "told": {"altitude": 7000.0, "speed": 220.0, "hold": "WILLO", "hold_state": "outbound",
+                                 "hold_t": -20.0}}}
+    s._release()  # (handed over; the controller has not yet spoken)
+    v1, h1 = s.world.pilots["V1"], s.world.pilots["H1"]
+    assert (v1.target_alt, v1.target_hdg, v1.bank_deg, v1.descent_fpm, v1.released_t) == (5000.0, 200.0, 17.0, 900.0,
+                                                                                           -600.0)
+    assert (h1.hold_fix, h1.hold_state, h1.hold_t, h1.target_alt) == ("WILLO", "outbound", -20.0, 7000.0)
+    s.world.step(30)
+    v = {x.cs: x for x in s.world.views()}["V1"]
+    assert v.alt_ft > 3800.0  # (climbing on to the 5,000 ft it had been told, not levelled where it was handed over)

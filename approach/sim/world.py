@@ -688,6 +688,41 @@ class World:
         self.pilots[cs] = p
         self._wanted[cs] = hdg_true % 360.0  # (avoid_weather: until it is told anything, the heading it came on)
 
+    CREW_FIELDS = tuple(_BOUNDS) + ("descent_u", "descent_profile", "expedite_profile", "drift_lasting", "drift_z",
+                                    "final_slowing_kt_s", "final_cap_kt_s")
+
+    def carry_on(self, p: Pilot, kept: dict) -> None:
+        """A change of runway flown on with every aircraft as it was (fly change_carry), for a pilot just handed over
+        again where it is: it keeps its crew (``crew``: the rates drawn for it), the time it was first handed over
+        and the stack it last left (``released_t``, ``left_fix``, ``left_t``, on the new clock), and what it had been
+        told (``told``: heading, altitude, speed, direct, hold with ``hold_state`` and ``hold_t``, expedite),
+        carried out at once through _apply, as the instructions were. An aircraft cleared for the old runway's
+        approach comes with no ``told``: it is on its track at its level, as on any handover."""
+        for k, v in (kept.get("crew") or {}).items():
+            setattr(p, k, v)
+        i = self._idx(p.cs)
+        if i >= 0 and kept.get("crew"):
+            self.bs.traf.ap.bankdef[i] = math.radians(p.bank_deg)
+            self.bs.traf.ap.vsdef[i] = p.descent_fpm * FPM_TO_MS
+        p.released_t = float(kept.get("released_t", p.released_t))
+        p.left_fix, p.left_t = kept.get("left_fix"), float(kept.get("left_t", -1e9))
+        told = kept.get("told") or {}
+        for kind in ("speed", "altitude", "heading", "direct", "hold"):
+            value = told.get(kind)
+            if value is None:
+                continue
+            if kind == "heading":
+                p.target_hdg = float(value)
+            elif kind == "altitude":
+                p.target_alt = float(value)
+            elif kind == "speed":
+                p.target_spd = float(value)
+            self._apply(p, Instruction(p.cs, kind, value))
+        if told.get("hold") is not None:
+            p.hold_state, p.hold_t = told.get("hold_state", "to_fix"), float(told.get("hold_t", self.t))
+        if told.get("expedite") and p.expedite_profile:
+            p.expedite = p.expedite_told = True
+
     def remove(self, cs: str) -> None:
         self.stack(f"DEL {cs}")
         self.pilots.pop(cs, None)
