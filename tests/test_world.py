@@ -641,6 +641,30 @@ def test_no_departure_takes_off_within_two_minutes_of_a_go_around_starting():
     w.t = 1000.0 + W.DEP_AFTER_GO_AROUND_S
     assert [e["cs"] for e in w._departures_tick({})] == ["D"]
 
+def test_with_departures_clear_no_departure_goes_while_an_arrival_is_low_over_its_climb_out():
+    """Stage 3, departures_clear: the tower holds a departure while an arrival not on this runway's approach is low
+    over the climb-out (beyond the threshold, near the centreline, below DEP_PATH_BELOW_FT); not one on the approach,
+    off to the side, high enough, or with the option off."""
+    from types import SimpleNamespace
+
+    from approach.sim import world as W
+
+    w = W.World.__new__(W.World)
+    w.t, w.last_landing_t, w.last_departure_t, w.closed = 1000.0, -1e9, -1e9, []
+    w.pilots = {"A": SimpleNamespace(loc=False, gs=False)}
+    low = {"A": SimpleNamespace(along=-6.0, lateral=-0.4, alt_ft=2600.0, gs_kt=220.0)}
+    w.departures_clear = False
+    assert w._may_depart(low)
+    w.departures_clear = True
+    assert not w._may_depart(low)
+    for v in (SimpleNamespace(along=-6.0, lateral=-4.0, alt_ft=2600.0, gs_kt=220.0),  # off to the side
+              SimpleNamespace(along=-6.0, lateral=-0.4, alt_ft=6000.0, gs_kt=220.0),  # above it
+              SimpleNamespace(along=-12.0, lateral=-0.4, alt_ft=2600.0, gs_kt=220.0)):  # beyond it
+        assert w._may_depart({"A": v})
+    w.pilots = {"A": SimpleNamespace(loc=True, gs=True)}  # on the approach: the arrival rule (20 s out) only
+    assert w._may_depart({"A": SimpleNamespace(along=8.0, lateral=0.0, alt_ft=2600.0, gs_kt=160.0)})
+
+
 def test_other_traffic_is_where_it_really_was_between_points_close_enough_together():
     """Stage 3: a replayed aircraft is placed along its real track between two of its points (15 s apart in the
     saved files), not where two points are more than a minute apart, and not before its first or after its last;

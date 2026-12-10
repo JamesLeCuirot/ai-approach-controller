@@ -3136,7 +3136,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         stack_order: bool = False, takeover: tuple[float, float] | None = None,
         change_unseen: bool = False, change_cutoff: bool = False, change_holds: bool = False, change_carry: bool = False,
         departures: bool = False,
-        others: bool = False, departure_control: bool = False,
+        others: bool = False, departure_control: bool = False, departures_clear: bool = False,
         from_handover: bool = False) -> tuple[list[dict], dict]:
     """Fly sessions (``model`` None: the teacher alone, with ``noise`` disturbed as Flight describes) and return each
     one's scores, counted as the planner alone's are (approach.ai.lookahead.fly_session), and every step with the
@@ -3211,6 +3211,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                            **({"crews_avoid": True} if crews_avoid else {}),
                            **({"departures": True} if departures else {}),
                            **({"departure_control": True} if departure_control else {}),
+                           **({"departures_clear": True} if departures_clear else {}),
                            **({"others": True} if others else {}),
                            **({"from_handover": True} if from_handover else {})})
 
@@ -3310,6 +3311,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                                                            for d in env.session.world.departures if d["gone_s"] is None]}
                                       if departures else {}),
                                    **({"departure_control": True} if departure_control else {}),
+                                   **({"departures_clear": True} if departures_clear else {}),
                                    # (the other traffic: the rest of its tracks, on the new clock)
                                    **({"others_list": [{"cs": o["cs"], "track": [(p[0] - at, *p[1:]) for p in o["track"]]}
                                                        for o in env.session.world.others]}
@@ -4221,6 +4223,9 @@ def main() -> None:
                    help="with --departures: a best guess at the departure controller, who climbs a departure past "
                         "its SID's first altitude (4,000 ft) only when its climb is clear of the arrivals "
                         "(World.departure_control); the rows say how many were held and for how long")
+    a.add_argument("--departures-clear", action="store_true",
+                   help="stage 3: the tower releases a departure only while no arrival that is not on this runway's "
+                        "approach is low over its climb-out (World.departures_clear)")
     a.add_argument("--others", action="store_true",
                    help="stage 3: the other real traffic near Gatwick with an airline's call sign (Heathrow's, other "
                         "airports', overflights), replayed where it really was (World.others); the safety check and "
@@ -4430,6 +4435,7 @@ def main() -> None:
                             change_holds=args.change_holds, change_carry=args.change_carry,
                             departures=args.departures, others=args.others,
                             departure_control=args.departure_control, from_handover=args.from_handover,
+                            departures_clear=args.departures_clear,
                             change={"at_s": args.change * 60.0} if args.change is not None else None)
         save_flight(args.out, rows, None if args.test else samples, args.share)
         if looks:  # every look and every change tried, beside the steps (for learning from all that was tried)

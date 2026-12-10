@@ -471,6 +471,8 @@ class SpeedEnv(gym.Env if gym else object):
                                                            scenario.runway)
         # departure_control: a departure climbs past its SID's first altitude only when clear of the arrivals
         self.session.world.departure_control = bool(options.get("departure_control")) and self.departures_on
+        # departures_clear: a departure released only while no arrival is low over its climb-out (World._may_depart)
+        self.session.world.departures_clear = bool(options.get("departures_clear")) and self.departures_on
         # (a planner with departure_gaps=True leaves gaps for them)
         getattr(self.controller, "rules", self.controller).departures_list = (self.session.world.departures
                                                                               if self.departures_on else None)

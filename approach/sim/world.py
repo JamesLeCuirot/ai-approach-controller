@@ -87,6 +87,13 @@ OTHER_GAP_S = 60.0  # others: a replayed aircraft is shown only between two of i
 # departures, 4.6 minutes in all (12 with DEP_CLEAR_NM 4 NM; nearly all of them before an unstopped departure was
 # let climb as fast as it really did): it rarely changes what real controllers did.
 SID_ALT_FT, DEP_CLEAR_NM, DEP_CLEAR_LOOK_S, DEP_CLIMB_FPM = 4000.0, 3.0, 60.0, 2000.0
+# departures_clear (off): the tower releases a departure only while no arrival that is not on this runway's
+# approach is low over its climb-out: from the threshold to DEP_PATH_NM beyond it, within DEP_PATH_HALF_NM of the
+# centreline, below DEP_PATH_BELOW_FT (where the departure controller could not stop the departure under it,
+# SID_ALT_FT). Traced on the change hours (10 December): an aircraft on the old runway's final when the runway
+# changed was vectored at 2,600 ft 6 NM out on the new climb-out, and the first departure was released a second
+# after the change and climbed into it, with the rules above all met.
+DEP_PATH_NM, DEP_PATH_HALF_NM, DEP_PATH_BELOW_FT = 10.0, 2.5, SID_ALT_FT + 1000.0
 # Crews that go round weather by themselves (World.avoid_weather): a crew looks AVOID_AHEAD_S of flying or
 # AVOID_AHEAD_NM along its way, whichever is further, for a storm cell (or AVOID_MARGIN_NM from one), and turns
 # the least that clears it, in steps of AVOID_STEP_DEG up to AVOID_MOST_DEG, to the side that needs the smaller
@@ -583,6 +590,7 @@ class World:
         self.others: list[dict] = []
         self.last_departure_t = -1e9
         self.departure_control = False  # (see SID_ALT_FT)
+        self.departures_clear = False  # (see DEP_PATH_NM)
         self.storms: list[dict] = []  # storm cells drifting across the sector (approach.sim.storms); none unless a session sets them
         # avoid_weather: crews turn away from a storm cell by themselves (see AVOID_AHEAD_S); off, they fly into one
         # if they are told to, or if it drifts over their way (every result before 6 December 2026, evening)
@@ -999,7 +1007,8 @@ class World:
     def _may_depart(self, views: dict) -> bool:
         """Whether a departure may be airborne now: the runway open, the last landing DEP_AFTER_LANDING_S ago and
         the last departure DEP_AFTER_DEPARTURE_S ago, and no arrival on the final within DEP_ARRIVAL_CLEAR_S of the
-        threshold at its speed over the ground, and no go-around started in the last DEP_AFTER_GO_AROUND_S."""
+        threshold at its speed over the ground, and no go-around started in the last DEP_AFTER_GO_AROUND_S; with
+        departures_clear, no arrival low over the climb-out (DEP_PATH_NM)."""
         if self.runway_closed() or self.t - self.last_landing_t < DEP_AFTER_LANDING_S \
                 or self.t - self.last_departure_t < DEP_AFTER_DEPARTURE_S \
                 or self.t - getattr(self, "last_go_around_t", -1e9) < DEP_AFTER_GO_AROUND_S:
@@ -1010,6 +1019,13 @@ class World:
                 continue
             if v.along / max(v.gs_kt, 60.0) * 3600.0 < DEP_ARRIVAL_CLEAR_S:
                 return False
+        if getattr(self, "departures_clear", False):
+            for cs, v in views.items():
+                p = self.pilots.get(cs)
+                if p is None or p.loc or p.gs:
+                    continue
+                if -DEP_PATH_NM < v.along < 0.5 and abs(v.lateral) < DEP_PATH_HALF_NM and v.alt_ft < DEP_PATH_BELOW_FT:
+                    return False
         return True
 
     def _departure_alt(self, d: dict, dt: float, real: float) -> float:
