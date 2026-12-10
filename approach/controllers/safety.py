@@ -291,6 +291,8 @@ class SafetyCheck:
                 t.target_hdg, t.holding = float(instr.value), False
             elif instr.kind == "altitude":
                 t.target_alt = float(instr.value)
+            elif instr.kind == "cleared_ils":
+                t.cleared = True
         pred = self._predict(tracks)
         horizon = int(alert_s // STEP_S)
         found = []
@@ -340,10 +342,17 @@ class SafetyCheck:
         tries = []
         if t.cleared:  # (cleared for the approach, it takes the glide path whatever level it is told: a turn only)
             pass
-        elif t.target_alt < t.alt - 50 and o.alt < t.alt:  # coming down onto it: 1,000 ft above it
-            tries.append(("altitude", math.ceil((max(o.alt, o.target_alt) + V_SEP_FT - 50.0) / 100.0) * 100.0))
-        elif t.target_alt > t.alt + 50 and o.alt > t.alt:  # climbing into it: 1,000 ft below it
-            tries.append(("altitude", math.floor((min(o.alt, o.target_alt) - V_SEP_FT + 50.0) / 100.0) * 100.0))
+        elif t.target_alt < t.alt - 50 and o.alt < t.alt:  # coming down onto it: stopped 1,000 ft above it
+            level = math.ceil((max(o.alt, o.target_alt) + V_SEP_FT - 50.0) / 100.0) * 100.0
+            # (a stop only, never a climb: crews here climb at 400 to 800 ft a minute where the look-ahead has 1,500,
+            # and an aircraft told to climb back to 4,000 ft joined the final still climbing slowly through the level
+            # of one on its base leg: practice session 7, 10 December)
+            if level <= t.alt + 50.0:
+                tries.append(("altitude", level))
+        elif t.target_alt > t.alt + 50 and o.alt > t.alt:  # climbing into it: stopped 1,000 ft below it
+            level = math.floor((min(o.alt, o.target_alt) - V_SEP_FT + 50.0) / 100.0) * 100.0
+            if level >= t.alt - 50.0:
+                tries.append(("altitude", level))
         if not t.on_glide_path:
             for turn in (30, -30, 60, -60):
                 tries.append(("heading", round(((t.hdg + turn) % 360.0) / 5.0) * 5.0 % 360.0))
