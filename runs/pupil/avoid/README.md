@@ -19,8 +19,15 @@ minutes, b00552f:
 | Eight busiest hours, trying, with (`busiest8/practice_*`) | 202 | 0 | 0 | 3 | 18.40 | 121 |
 | 12 hard hours, trying, without (`hard/base_hard_*`) | 397 | 5 | 0 | 10 | 21.25 | |
 | 12 hard hours, trying, with (`hard/avoid_hard_*`) | 397 | 3 | 4 | 14 | 21.16 | 750 |
+| 12 hard hours, trying, with the second form (`hard_v2/avoid_hard_*`, 791d62c) | 399 | 2 | 0 | 11 | 21.32 | 511 |
 
 Alone, its first form told aircraft cleared for the approach to hold a level above one ahead on the final, which
 the glide path then took them down through (four losses in session 35); it now only turns them. With trying, on the
 hard hours, two fewer losses in different hours, four more go-arounds and four more pairs inside the spacing:
-twelve hours cannot tell that from chance. Being traced.
+twelve hours cannot tell that from chance. Traced, a go-around (hard hour 9) was its own: it turned an aircraft
+cleared for the approach off its intercept and traded headings with the network until it passed the runway 9 NM to
+the side. The second form (791d62c) leaves aircraft cleared for the approach alone and acts on any one aircraft at
+most once in 30 s: on the same 12 hard hours 2 losses of separation against 5 without it (in hours 2 and 3, where
+without it they were in 2, 5 and 10), no go-around, a pair more inside the spacing, two more landed before the hours
+ran out, about the same minutes an arrival. Being flown on the 48 practice hours (`p48v2`) and the eight busiest
+change hours with and without it (`fly_chg.sh`).
