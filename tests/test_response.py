@@ -811,5 +811,9 @@ def test_avoiding_action_stops_a_descent_onto_an_aircraft_below_and_turns_one_of
         ll = airport.grid.to_latlon(x, y)
         world.spawn(cs, "A320", ll.lat, ll.lon, hdg, 6000, 220)
     world.step(5)
-    acts = SafetyCheck(airport, "26L").avoiding_action(world.views())
+    check = SafetyCheck(airport, "26L")
+    acts = check.avoiding_action(world.views())
     assert len(acts) == 1 and acts[0].kind == "heading"
+    check.now += 10.0  # (not again for the same aircraft within AVOID_AGAIN_S: the other of the pair, if any)
+    again = check.avoiding_action(world.views())
+    assert all(a.callsign != acts[0].callsign for a in again)

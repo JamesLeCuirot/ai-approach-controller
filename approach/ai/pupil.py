@@ -1339,6 +1339,7 @@ class Flight:
         if step and self.avoid and views and getattr(self.session, "safety", None) is not None:
             # avoid (fly --avoid): a loss of separation the look-ahead has coming on what the aircraft have been told
             # is given avoiding action (SafetyCheck.avoiding_action), said last so nothing this step undoes it
+            self.session.safety.now = t
             for instr in self.session.safety.avoiding_action(views, out):
                 clash = {"altitude": ("altitude", "expedite"), "heading": ("heading", "direct", "hold")}[instr.kind]
                 out = [x for x in out if not (x.callsign == instr.callsign and x.kind in clash)]

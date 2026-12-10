@@ -38,6 +38,7 @@ from approach.sim import storms as storm_cells
 
 LOOKAHEAD_S = 120
 ALERT_S = 90  # avoiding_action: a loss of separation the look-ahead has within this long is acted on
+AVOID_AGAIN_S = 30  # ... and an aircraft given avoiding action is given none again for this long
 STEP_S = 5
 H_SEP_NM = 3.0
 V_SEP_FT = 1000.0
@@ -131,6 +132,7 @@ class SafetyCheck:
         self.runway = airport.runways[runway]
         self.blocks = 0
         self.avoided = 0  # avoiding actions given (avoiding_action)
+        self.avoided_at: dict[str, float] = {}  # (and when each aircraft was last given one)
         # Storm cells (approach.sim.storms) and the session's time, both set by the session: a heading that would
         # take an aircraft into a cell within the look-ahead, sooner than the heading it has, is kept back (_rules).
         self.storms: list[dict] = []
@@ -313,6 +315,7 @@ class SafetyCheck:
                 if instr is not None:
                     out.append(instr)
                     acted |= {a, b}
+                    self.avoided_at[cs] = self.now
                     break
         self.avoided += len(out)
         return out
@@ -324,7 +327,11 @@ class SafetyCheck:
             t, o = tracks[cs], tracks[other]
             return (t.target_alt < t.alt - 50 and o.alt < t.alt) or (t.target_alt > t.alt + 50 and o.alt > t.alt)
         order = sorted([(a, b), (b, a)], key=lambda p: (not moving(*p), tracks[p[0]].on_localiser))
-        return [p for p in order if not tracks[p[0]].on_localiser]
+        # (not an aircraft cleared for the approach: turned off its intercept it misses the final and nobody turns it
+        # back, and told a level it takes the glide path down through it all the same; nor one given avoiding
+        # action in the last AVOID_AGAIN_S, which then traded headings with the pupil: hard hour 9, 10 December)
+        return [p for p in order if not tracks[p[0]].on_localiser and not tracks[p[0]].cleared
+                and self.now - self.avoided_at.get(p[0], -1e9) >= AVOID_AGAIN_S]
 
     def _avoid_for(self, tracks: dict, cs: str, other: str) -> Instruction | None:
         """The first avoiding action for ``cs`` that clears it of ``other`` over the look-ahead without bringing
