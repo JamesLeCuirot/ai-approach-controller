@@ -3329,6 +3329,8 @@ No loss with the other traffic and no aircraft into a storm cell with either. Th
 
 **The user's decisions of 10 December.** The stall guard is on as standard (`fly --stall-guard`, 5 minutes by default; 0 turns it off). Avoiding action stays off. Next for stage 3's own losses: more caution in trying, each change tried with four sets of crews instead of two (`fly --draws 4`), so that a change must hold whichever way the crews fly it (test session 74's loss was a change that came out clear in the copies and missed by a hair in the air).
 
+**Four sets of crews in trying** (10 December; `runs/pupil/draws4`; `fly --draws 4`). Each change tried against four sets of crews instead of two: on the 12 hard hours 2 losses of separation against 5 (three more landed); on the 48 practice hours 2 (one with a departure) against none; on the eight busiest change hours level (8 of every kind each, 11 go-arounds against 14). Over all 68 hours, 12 losses against 13, 11 go-arounds against 15, 14 pairs inside the spacing against 15, at twice the flying time: a little better, within what chance gives over so few hours. The user's to decide.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
