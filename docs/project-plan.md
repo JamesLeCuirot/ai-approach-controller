@@ -3331,6 +3331,8 @@ No loss with the other traffic and no aircraft into a storm cell with either. Th
 
 **Four sets of crews in trying** (10 December; `runs/pupil/draws4`; `fly --draws 4`). Each change tried against four sets of crews instead of two: on the 12 hard hours 2 losses of separation against 5 (three more landed); on the 48 practice hours 2 (one with a departure) against none; on the eight busiest change hours level (8 of every kind each, 11 go-arounds against 14). Over all 68 hours, 12 losses against 13, 11 go-arounds against 15, 14 pairs inside the spacing against 15, at twice the flying time: a little better, within what chance gives over so few hours. The user's to decide.
 
+**The user's decisions of 10 December, evening.** Trying keeps two sets of crews (`--draws 4` stays an option). Stage 3 stands as it is for now: its losses are rare (about two in 120 test hours) and marginal, and the three ways measured (avoiding action, the safety margins before them, four sets of crews) moved them about without clearly removing them. The work goes back to stages 4 to 6, the change of runway first (8 losses of separation of every kind in its eight busiest hours).
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
