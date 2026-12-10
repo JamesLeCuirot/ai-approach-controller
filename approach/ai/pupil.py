@@ -1463,6 +1463,7 @@ LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
 JUDGE_SOON_S, JUDGE_LATEST_S = 10, 90  # paced by the judge: the soonest a look follows another, and the longest wait
 TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
+STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
 TRY_MIN_GAIN = 1.0  # a change must score this much better than none (a loss of separation costs 5)
 IDLE_HORIZON_S = 600  # the look for an idle runway: how far its copies are flown
@@ -3124,6 +3125,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False, trying_traffic_turns: bool = False,
         trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None, stall_guard_s: float = 0.0, avoid: bool = False,
+        trying_draws: int = TRY_DRAWS,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
@@ -3206,7 +3208,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         def aboard(k: int = 0):
             ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
             ctl.stall_s, ctl.avoid = stall_guard_s, avoid
-            tries = (Trying(env, ctl, workers=trying, seed=seed * 31 + n + 7919 * k, gaps=trying_gaps, idle=trying_idle,
+            tries = (Trying(env, ctl, workers=trying, draws=trying_draws, seed=seed * 31 + n + 7919 * k, gaps=trying_gaps,
+                            idle=trying_idle,
                             turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
                             catch_ft=trying_catch_ft,
                             level_holds=trying_level_holds, second=trying_second, record=looks is not None,
@@ -4228,10 +4231,12 @@ def main() -> None:
     a.add_argument("--avoid", action="store_true",
                    help="avoiding action: a loss of separation the safety check's look-ahead has coming within 90 s "
                         "on what the aircraft have been told is acted on (SafetyCheck.avoiding_action; off)")
-    a.add_argument("--stall-guard", type=float, default=0.0, metavar="MIN",
+    a.add_argument("--stall-guard", type=float, default=STALL_GUARD_MIN, metavar="MIN",
                    help="an aircraft that has held this many minutes, the lowest holding, with the runway open and "
                         "nothing that is not holding nearer the runway, is handed to the teacher, who brings it in "
-                        "(Flight.stall_s; off: 0)")
+                        "(Flight.stall_s; on at 5 minutes as standard from 10 December 2026, the user's decision; 0: off)")
+    a.add_argument("--draws", type=int, default=TRY_DRAWS, metavar="N",
+                   help="with --trying: the sets of crews each change is tried with (TRY_DRAWS, 2 as standard)")
     a.add_argument("--traffic-margin", action="store_true",
                    help="with --trying and --departures or --others: an arrival within half a mile and 300 ft of a "
                         "loss of separation with a departure or the other traffic counts as one in a copy (Trying "
@@ -4346,7 +4351,7 @@ def main() -> None:
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
                             trying_traffic_turns=args.traffic_turns, trying_hold_weight=args.hold_weight,
                             trying_traffic_margin=TRAFFIC_MARGIN if args.traffic_margin else None,
-                            stall_guard_s=args.stall_guard * 60.0, avoid=args.avoid,
+                            stall_guard_s=args.stall_guard * 60.0, avoid=args.avoid, trying_draws=args.draws,
                             trying_shorter=args.shorter, level_margin_ft=args.level_margin,
                             trying_way_slowed=args.way_slowed,
                             stack_seen=True if args.stack_seen else None, trying_final_levels=args.final_levels,
