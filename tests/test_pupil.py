@@ -2075,6 +2075,7 @@ def test_the_cutoff_and_the_climb_out_check_are_standard(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pupil, "fly", fake_fly)
     monkeypatch.setattr(pupil, "load_model", lambda p: None)
+    monkeypatch.delenv("APPROACH_STACK_ORDER", raising=False)  # (main sets it: put back as it was afterwards)
     for extra, on in (([], True), (["--no-change-cutoff", "--no-departures-clear"], False)):
         got.clear()
         monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
@@ -2082,3 +2083,35 @@ def test_the_cutoff_and_the_climb_out_check_are_standard(monkeypatch, tmp_path):
         with pytest.raises(Flown):
             pupil.main()
         assert (got["change_cutoff"], got["departures_clear"]) == (on, on)
+
+
+def test_the_built_stack_rule_is_standard(monkeypatch, tmp_path):
+    """The user's decision of 11 December 2026: fly has the safety check's built stack rule on unless told otherwise
+    (--stack-rule none, or another rule; an APPROACH_STACK_ORDER set in the environment is kept, empty being none)."""
+    import os
+    import sys
+
+    import pytest
+
+    from approach.ai import pupil
+
+    class Flown(Exception):
+        pass
+
+    def fake_fly(model, sessions, *a, **k):
+        raise Flown
+
+    monkeypatch.setattr(pupil, "fly", fake_fly)
+    monkeypatch.setattr(pupil, "load_model", lambda p: None)
+    for env, extra, want in ((None, [], "built"), (None, ["--stack-rule", "none"], ""),
+                             (None, ["--stack-rule", "bottom"], "bottom"), ("", [], ""), ("first", [], "first"),
+                             ("first", ["--stack-rule", "built"], "built")):
+        if env is None:
+            monkeypatch.delenv("APPROACH_STACK_ORDER", raising=False)
+        else:
+            monkeypatch.setenv("APPROACH_STACK_ORDER", env)
+        monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
+                                          "--out", str(tmp_path / "f")] + extra)
+        with pytest.raises(Flown):
+            pupil.main()
+        assert os.environ["APPROACH_STACK_ORDER"] == want

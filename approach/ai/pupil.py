@@ -1504,6 +1504,7 @@ LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
 JUDGE_SOON_S, JUDGE_LATEST_S = 10, 90  # paced by the judge: the soonest a look follows another, and the longest wait
 TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
+STACK_RULE = "built"  # fly --stack-rule: standard from 11 December 2026 (the user's decision)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
@@ -4352,6 +4353,13 @@ def main() -> None:
                    help="an aircraft that has held this many minutes, the lowest holding, with the runway open and "
                         "nothing that is not holding nearer the runway, is handed to the teacher, who brings it in "
                         "(Flight.stall_s; on at 5 minutes as standard from 10 December 2026, the user's decision; 0: off)")
+    a.add_argument("--stack-rule", default=None, choices=("built", "bottom", "first", "none"),
+                   help="the safety check's stack-order rule (APPROACH_STACK_ORDER; SafetyCheck.stack_order): built "
+                        "(standard from 11 December 2026, the user's decision): no aircraft taken out of its hold while "
+                        "another holds more than 300 ft below it, and none of a stack given a level at or below one "
+                        "ahead of it there; bottom: the first part only; first: none taken out before one that began to "
+                        "hold there earlier; none: no rule, as before. Not given: the environment variable if set, else "
+                        "STACK_RULE")
     a.add_argument("--stack-steps", action="store_true",
                    help="an aircraft holding at a stack is stepped down a thousand feet where the level below it is "
                         "free, the lowest first, one a stack at a look, as a controller works a stack as a ladder "
@@ -4441,6 +4449,15 @@ def main() -> None:
             risk_weight=args.risk_weight, tries=tries, tried_weight=args.tried_weight, tried_temp=args.tried_temp,
             tried_passes=args.tried_passes, urgent_weight=args.urgent_weight, stack_weight=args.stack_weight)
     else:
+        # the safety check's stack rule (SafetyCheck reads APPROACH_STACK_ORDER; copies flown when trying inherit it)
+        # (an environment variable set, even empty, is kept when --stack-rule is not given: empty is no rule)
+        if args.stack_rule is not None:
+            rule = args.stack_rule
+        elif "APPROACH_STACK_ORDER" in os.environ:
+            rule = os.environ["APPROACH_STACK_ORDER"] or "none"
+        else:
+            rule = STACK_RULE
+        os.environ["APPROACH_STACK_ORDER"] = "" if rule == "none" else rule
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
         if args.test and args.share:
