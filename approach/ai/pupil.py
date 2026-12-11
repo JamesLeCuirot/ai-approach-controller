@@ -4272,9 +4272,10 @@ def main() -> None:
                    help="with --departures: a best guess at the departure controller, who climbs a departure past "
                         "its SID's first altitude (4,000 ft) only when its climb is clear of the arrivals "
                         "(World.departure_control); the rows say how many were held and for how long")
-    a.add_argument("--departures-clear", action="store_true",
-                   help="stage 3: the tower releases a departure only while no arrival that is not on this runway's "
-                        "approach is low over its climb-out (World.departures_clear)")
+    a.add_argument("--departures-clear", action=argparse.BooleanOptionalAction, default=True,
+                   help="stage 3, with --departures: the tower releases a departure only while no arrival that is not "
+                        "on this runway's approach is low over its climb-out (World.departures_clear; standard from 11 "
+                        "December 2026, the user's decision; --no-departures-clear: released as before)")
     a.add_argument("--others", action="store_true",
                    help="stage 3: the other real traffic near Gatwick with an airline's call sign (Heathrow's, other "
                         "airports', overflights), replayed where it really was (World.others); the safety check and "
@@ -4283,10 +4284,11 @@ def main() -> None:
                    help="the network flies every arrival from its handover: the session is handed to it as soon as "
                         "there is an arrival in it, not when the first comes within reach (SpeedEnv from_handover, "
                         "off: until then the planner flies them alone, a median of 5 minutes into a practice session)")
-    a.add_argument("--change-cutoff", action="store_true",
+    a.add_argument("--change-cutoff", action=argparse.BooleanOptionalAction, default=True,
                    help="with --change: the change takes effect when the last aircraft chosen for the old runway, "
                         "chosen five minutes before while the aircraft are being vectored, has landed (fly: "
-                        "change_cutoff)")
+                        "change_cutoff; standard from 11 December 2026, the user's decision; --no-change-cutoff: the "
+                        "change at its time, as before)")
     a.add_argument("--surprise-not-for-changes", action="store_true",
                    help="with --surprise-model: a closure that does not open within half an hour (a change of runway) "
                         "is not out of the ordinary for the pair, so --model answers through it and sees it "

@@ -2053,3 +2053,32 @@ def test_stack_steps_bring_the_lowest_holder_down_where_the_level_below_is_free(
     assert f._stack_steps(views, []) == []
     views = [ac("A", 9000.0)]
     assert f._stack_steps(views, [SimpleNamespace(callsign="A", kind="heading")]) == []
+
+
+def test_the_cutoff_and_the_climb_out_check_are_standard(monkeypatch, tmp_path):
+    """The user's decision of 11 December 2026: fly has the runway change's cutoff and the departures' climb-out
+    check on unless told otherwise (--no-change-cutoff, --no-departures-clear)."""
+    import sys
+
+    import pytest
+
+    from approach.ai import pupil
+
+    got = {}
+
+    class Flown(Exception):
+        pass
+
+    def fake_fly(model, sessions, *a, **k):
+        got.update(k)
+        raise Flown
+
+    monkeypatch.setattr(pupil, "fly", fake_fly)
+    monkeypatch.setattr(pupil, "load_model", lambda p: None)
+    for extra, on in (([], True), (["--no-change-cutoff", "--no-departures-clear"], False)):
+        got.clear()
+        monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
+                                          "--out", str(tmp_path / "f")] + extra)
+        with pytest.raises(Flown):
+            pupil.main()
+        assert (got["change_cutoff"], got["departures_clear"]) == (on, on)
