@@ -15,7 +15,8 @@ m="--model runs/pupil/pupil_64_trial.pt --surprise-model runs/pupil/pupil_54_sur
 for job in "$@"; do
   set -- $job; arm=$1; shift
   case $arm in
-    ordinary) more="" ;; rate) more="--rate 10 40 6" ;; closed) more="--closed 20 30" ;;
+    ordinary) more="" ;; emergency) more="--emergency 20 0.9" ;; rate) more="--rate 10 40 6" ;; closed) more="--closed 20 30" ;;
+    storms) more="--storms 2 --crews-avoid" ;;
     change) more="--change 25 --change-cutoff --departures-clear" ;; *) continue ;;
   esac
   for a in "$@"; do
