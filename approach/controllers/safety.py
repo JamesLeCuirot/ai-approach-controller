@@ -47,6 +47,7 @@ V_SEP_FT = 1000.0
 SAME_STACK_NM = 10.0  # WILLO and TIMBA are 17 NM apart; a hold reaches up to about 8 NM from its fix
 DEP_TOWER_FT = 1500.0  # stage 3: a departure below this above the airfield is still the tower's
 STACK_BELOW_FT = 300.0  # stack_order "bottom": another holding more than this below it is below it
+AHEAD_NM = 2.0  # stack_order "ahead": one on its way more than this nearer the fix is ahead of it
 STACK_VACATED_FT = 900.0  # stack_levels "left": a level is left behind once its aircraft is this far from it
 SEEN_FPM = 200.0  # stack_seen: an aircraft changing height at this rate or more is taken to go on at the rate seen
 TURN_RATE_DEG_S = 2.0
@@ -168,13 +169,17 @@ class SafetyCheck:
         # STACK_BELOW_FT below it there. "built": as "bottom", and the stack is built in order too: no aircraft of
         # a stack is given a level at or below that of one ahead of it there (one that began to hold there before
         # it; for one still on its way, every aircraft holding there), so that the lowest is the first that came.
+        # "ahead": as "built", and among those still on their way to a stack the one nearer the fix is ahead too: no
+        # aircraft on its way is given a level at or below that of one on its way there that is more than AHEAD_NM
+        # nearer the fix (two on their way, the one that will come second sent lower first, was what still left
+        # out of turn under "built": closed-runway and landing-rate hour 35, 11 December 2026).
         # An aircraft that has declared an emergency is taken off, or given a level, whenever it is asked.
         # ``held_since`` is who is holding where and since when, kept by see() (the session calls it every second).
         self.stack_order = os.environ.get("APPROACH_STACK_ORDER", "")
         self.intercept_max_deg = float(os.environ.get("APPROACH_INTERCEPT_MAX_DEG", "0") or 0) or None
         self.departure_side_floor_ft = float(os.environ.get("APPROACH_DEPARTURE_SIDE_FLOOR_FT", "0") or 0) or None
-        if self.stack_order not in ("", "first", "bottom", "built"):
-            raise ValueError("APPROACH_STACK_ORDER must be 'first', 'bottom' or 'built'")
+        if self.stack_order not in ("", "first", "bottom", "built", "ahead"):
+            raise ValueError("APPROACH_STACK_ORDER must be 'first', 'bottom', 'built' or 'ahead'")
         self.held_since: dict[str, tuple[str, float]] = {}
         self.order_blocks = 0
         if lookahead == "model":
@@ -407,7 +412,7 @@ class SafetyCheck:
         Never refused for an aircraft that has declared an emergency."""
         if getattr(me, "emergency", False) or not getattr(me, "fix", None):
             return True, ""
-        if instr.kind == "altitude" and self.stack_order == "built":
+        if instr.kind == "altitude" and self.stack_order in ("built", "ahead"):
             mine = self.held_since.get(me.cs) if getattr(me, "phase", "") == "holding" else None
             for v in by_cs.values():
                 theirs = self.held_since.get(v.cs)
@@ -415,6 +420,16 @@ class SafetyCheck:
                     continue
                 if (mine is None or theirs[1] < mine[1]) and float(instr.value) < float(v.target_alt) + 500.0:
                     return False, f"{v.cs} is ahead of it at {me.fix}: a stack is built in order"
+            if self.stack_order == "ahead" and mine is None and getattr(me, "phase", "") != "holding":
+                fx, fy = self.airport.xy(self._fix(me.fix))
+                mine_nm = math.hypot(me.x - fx, me.y - fy)
+                for v in by_cs.values():
+                    if (v.cs == me.cs or getattr(v, "fix", None) != me.fix or getattr(v, "phase", "") == "holding"
+                            or getattr(v, "loc", False) or getattr(v, "emergency", False)):
+                        continue
+                    if (math.hypot(v.x - fx, v.y - fy) < mine_nm - AHEAD_NM
+                            and float(instr.value) < float(v.target_alt) + 500.0):
+                        return False, f"{v.cs} is nearer {me.fix}: a stack is built in order"
             return True, ""
         if instr.kind not in ("heading", "direct", "hold") or getattr(me, "phase", "") != "holding":
             return True, ""
@@ -422,7 +437,7 @@ class SafetyCheck:
             return True, ""
         others = [v for v in by_cs.values()
                   if v.cs != me.cs and getattr(v, "phase", "") == "holding" and getattr(v, "fix", None) == me.fix]
-        if self.stack_order in ("bottom", "built"):
+        if self.stack_order in ("bottom", "built", "ahead"):
             for v in others:
                 if v.alt_ft < me.alt_ft - STACK_BELOW_FT:
                     return False, f"{v.cs} is below it at {me.fix}: a stack is emptied from the bottom"

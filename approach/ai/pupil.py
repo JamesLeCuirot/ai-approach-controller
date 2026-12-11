@@ -4353,11 +4353,11 @@ def main() -> None:
                    help="an aircraft that has held this many minutes, the lowest holding, with the runway open and "
                         "nothing that is not holding nearer the runway, is handed to the teacher, who brings it in "
                         "(Flight.stall_s; on at 5 minutes as standard from 10 December 2026, the user's decision; 0: off)")
-    a.add_argument("--stack-rule", default=None, choices=("built", "bottom", "first", "none"),
+    a.add_argument("--stack-rule", default=None, choices=("built", "ahead", "bottom", "first", "none"),
                    help="the safety check's stack-order rule (APPROACH_STACK_ORDER; SafetyCheck.stack_order): built "
                         "(standard from 11 December 2026, the user's decision): no aircraft taken out of its hold while "
                         "another holds more than 300 ft below it, and none of a stack given a level at or below one "
-                        "ahead of it there; bottom: the first part only; first: none taken out before one that began to "
+                        "ahead of it there; ahead: as built, and among those still on their way to a stack, none given a level at or below one more than 2 NM nearer the fix; bottom: the first part only; first: none taken out before one that began to "
                         "hold there earlier; none: no rule, as before. Not given: the environment variable if set, else "
                         "STACK_RULE")
     a.add_argument("--stack-steps", action="store_true",

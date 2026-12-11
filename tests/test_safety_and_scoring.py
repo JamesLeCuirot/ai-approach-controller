@@ -425,3 +425,42 @@ def test_with_a_departure_side_floor_no_arrival_comes_down_below_it_beyond_the_r
     assert safety.review(Instruction("A", "altitude", 7000), [final_side])[0]
     monkeypatch.delenv("APPROACH_DEPARTURE_SIDE_FLOOR_FT")
     assert SafetyCheck(airport, "26L").review(Instruction("A", "altitude", 7000), [beyond])[0]
+
+
+def test_with_the_ahead_stack_rule_a_stack_is_built_in_order_of_arrival_too():
+    """stack_order "ahead": as "built", and among aircraft still on their way to a stack, none is given a level at or
+    below that of one on its way there more than AHEAD_NM nearer the fix. Holders are ahead of everyone on the way;
+    one nearer is free to go below one further out; an emergency, one on the localiser and the other stack are not
+    looked at."""
+    from types import SimpleNamespace
+
+    from approach.controllers.base import Instruction
+    from approach.controllers.safety import SafetyCheck
+
+    def view(cs, fix, alt, x, phase="vectoring"):
+        return SimpleNamespace(cs=cs, fix=fix, alt_ft=alt, target_alt=alt, x=x, y=0.0, phase=phase, emergency=False,
+                               loc=False)
+
+    c = SafetyCheck.__new__(SafetyCheck)
+    c.stack_order, c.held_since, c.order_blocks = "ahead", {}, 0
+    c.airport = SimpleNamespace(xy=lambda f: (0.0, 0.0))
+    c._fix = lambda name: name
+    near, far, other = view("N", "WILLO", 9000.0, 5.0), view("F", "WILLO", 12000.0, 15.0), view("T", "TIMBA", 8000.0, 6.0)
+    by_cs = {v.cs: v for v in (near, far, other)}
+    c.see([near, far, other], 100.0)
+    assert c._in_turn(Instruction("F", "altitude", 9000), far, by_cs)[0] is False  # N will be there first
+    assert c._in_turn(Instruction("F", "altitude", 7000), far, by_cs)[0] is False
+    assert c._in_turn(Instruction("F", "altitude", 10000), far, by_cs)[0] is True  # above it
+    assert c._in_turn(Instruction("N", "altitude", 7000), near, by_cs)[0] is True  # the nearer goes below
+    assert c._in_turn(Instruction("T", "altitude", 6000), other, by_cs)[0] is True  # the other stack is its own
+    far.x = 6.5  # within AHEAD_NM: neither is ahead of the other
+    assert c._in_turn(Instruction("F", "altitude", 7000), far, by_cs)[0] is True
+    far.x = 15.0
+    near.loc = True  # on the localiser: no longer of the stack
+    assert c._in_turn(Instruction("F", "altitude", 7000), far, by_cs)[0] is True
+    near.loc = False
+    far.emergency = True
+    assert c._in_turn(Instruction("F", "altitude", 7000), far, by_cs)[0] is True
+    far.emergency = False
+    c.stack_order = "built"  # built alone does not look at those on their way
+    assert c._in_turn(Instruction("F", "altitude", 7000), far, by_cs)[0] is True
