@@ -259,3 +259,42 @@ def test_an_aircraft_that_leaves_a_stack_before_one_that_was_in_it_first_is_coun
     at(80, C=hold("WILLO"))  # D has landed or gone: it left before C, out of turn
     assert (env.stacks["exits"], env.stacks["out_of_turn"]) == (5, 2) and env.stacks["who"][-1][0] == "D"
     assert env.stacks["from_above"] == 2  # (D was the lowest left in the stack: not from above)
+
+
+def test_stack_exits_are_also_counted_as_the_real_holds_are_found():
+    """The real controllers' yardstick counts an aircraft as having held only once it has turned 300 degrees or more
+    near the fix (scripts/real_stack_order.py): an aircraft told to hold and taken out seconds later is counted in
+    exits but not in held_exits; one that has gone round its hold is counted in both, out of turn and from above
+    alike."""
+    from types import SimpleNamespace
+
+    from approach.ai.env import SpeedEnv
+
+    env = object.__new__(SpeedEnv)
+    env.holders, env.session = {}, SimpleNamespace(t=0)
+    env.stacks = {"exits": 0, "out_of_turn": 0, "from_above": 0, "who": [],
+                  "held_exits": 0, "held_out_of_turn": 0, "held_from_above": 0}
+    env.hold_turned, env.hold_hdg = {}, {}
+    alt = {"A": 9000.0, "B": 7000.0, "Q": 6000.0}
+
+    def at(t, **ac):  # callsign -> (phase, fix, heading)
+        env.session.t = t
+        env.stack_order({cs: SimpleNamespace(cs=cs, phase=p, fix=f, hdg=h, alt_ft=alt[cs], emergency=False)
+                         for cs, (p, f, h) in ac.items()})
+
+    for t in range(0, 140):  # A holds at WILLO from 0, turning 3 degrees a second: 417 degrees by the end
+        a = ("holding", "WILLO", (3.0 * t) % 360.0)
+        if t < 20:
+            at(t, A=a)
+        elif t < 30:  # Q holds for ten seconds, below A, and is taken out: out of turn, not a real hold
+            at(t, A=a, Q=("holding", "WILLO", 90.0))
+        elif t < 40:
+            at(t, A=a, Q=("vectoring", None, 90.0))
+        else:  # B begins to hold below A at 40 and goes round its hold
+            at(t, A=a, B=("holding", "WILLO", (4.0 * (t - 40)) % 360.0))  # (396 degrees by 139)
+    for t in range(140, 150):
+        at(t, A=("holding", "WILLO", 0.0), B=("vectoring", None, 0.0))  # B leaves first: out of turn, from below
+    assert (env.stacks["exits"], env.stacks["out_of_turn"]) == (2, 2)
+    assert (env.stacks["held_exits"], env.stacks["held_out_of_turn"], env.stacks["held_from_above"]) == (1, 1, 0)
+    at(150, A=("vectoring", None, 0.0))  # A, alone: in turn, and it had held
+    assert (env.stacks["held_exits"], env.stacks["held_out_of_turn"]) == (2, 1)

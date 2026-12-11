@@ -3401,7 +3401,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if takeover else {}),
                      **({"stack_exits": (info.get("stacks") or {}).get("exits", ""),
                          "stack_exits_out_of_turn": (info.get("stacks") or {}).get("out_of_turn", ""),
-                         "stack_exits_from_above": (info.get("stacks") or {}).get("from_above", "")}
+                         "stack_exits_from_above": (info.get("stacks") or {}).get("from_above", ""),
+                         # (counted as the real holds are found: env.HELD_TURN_DEG of turn at the fix)
+                         "held_stack_exits": (info.get("stacks") or {}).get("held_exits", ""),
+                         "held_stack_exits_out_of_turn": (info.get("stacks") or {}).get("held_out_of_turn", ""),
+                         "held_stack_exits_from_above": (info.get("stacks") or {}).get("held_from_above", "")}
                         if stack_order else {}),
                      # (with the safety check's stack-order rule on: how many instructions it kept back; after a
                      # change of runway, those of the second part)
@@ -3571,7 +3575,8 @@ def joined(before: dict, after: dict, carried: int) -> dict:
             counts[k] = counts.get(k, 0) + v
     stacks = None
     if before.get("stacks") and after.get("stacks"):
-        stacks = {k: before["stacks"].get(k, 0) + after["stacks"].get(k, 0) for k in ("exits", "out_of_turn", "from_above")}
+        stacks = {k: before["stacks"].get(k, 0) + after["stacks"].get(k, 0)
+                  for k in ("exits", "out_of_turn", "from_above", "held_exits", "held_out_of_turn", "held_from_above")}
         stacks["who"] = list(before["stacks"]["who"]) + list(after["stacks"]["who"])
     return {**after, "counts": counts, "gaps": list(before.get("gaps", [])) + list(after.get("gaps", [])),
             "stacks": stacks,

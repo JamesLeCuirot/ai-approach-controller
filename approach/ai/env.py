@@ -251,6 +251,9 @@ def teacher_action(slots: list[str], views: list, controller: RulesController) -
     return action
 
 
+HELD_TURN_DEG = 300.0  # stack_order: an aircraft has held, as the real holds are found, once it has turned this much there
+
+
 class AISpeedController(Controller):
     """Stage 1a in an ordinary session: the rules controller on fixed paths, with a policy setting speeds.
 
@@ -511,7 +514,10 @@ class SpeedEnv(gym.Env if gym else object):
         # the stacks' order (stack_order): who is holding where and since when, how many have left a stack, and those
         # that left while an aircraft that was in the same stack before them was still in it
         self.holders: dict[str, tuple[str, float]] = {}
-        self.stacks = {"exits": 0, "out_of_turn": 0, "from_above": 0, "who": []}
+        self.stacks = {"exits": 0, "out_of_turn": 0, "from_above": 0, "who": [],
+                       "held_exits": 0, "held_out_of_turn": 0, "held_from_above": 0}
+        self.hold_turned: dict[tuple[str, str], float] = {}  # (cs, fix) -> degrees turned holding there so far
+        self.hold_hdg: dict[tuple[str, str], float] = {}  # (and its heading at the last second)
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0, "decisions": 0, "base_turns": 0,
                        "turns_held": 0}
@@ -692,15 +698,40 @@ class SpeedEnv(gym.Env if gym else object):
         that leaves while an aircraft is still holding more than 300 ft below it in the same stack has left from
         above (a stack is emptied from the bottom), emergency or not. Kept in ``stacks``: how many have left a
         stack, how many of them out of turn and how many from above, and which left out of turn (callsign, fix, the
-        session's second)."""
+        session's second).
+
+        The same counted as the real holds are found in the real tracks (approach.data.arrivals: 300 degrees or more
+        of turn near a fix; scripts/real_stack_order.py, the real controllers' yardstick), in ``held_exits``,
+        ``held_out_of_turn`` and ``held_from_above``: only an aircraft that has turned HELD_TURN_DEG or more while
+        holding there has held, so one told to hold and taken out of the hold seconds later is not counted, as no
+        real one could be; the others it is counted against are those that began to hold there before it (out of
+        turn) and those more than 300 ft below it that began before it or have turned as much (from above)."""
         holders = getattr(self, "holders", None)
         if holders is None:
             return
         now = {cs: v.fix for cs, v in views.items() if v.phase == "holding" and v.fix}
+        turned, last = getattr(self, "hold_turned", {}), getattr(self, "hold_hdg", {})
+        for cs, fix in now.items():
+            key, h = (cs, fix), getattr(views[cs], "hdg", None)
+            if h is None:
+                continue
+            if key in last:
+                turned[key] = turned.get(key, 0.0) + abs((h - last[key] + 180.0) % 360.0 - 180.0)
+            last[key] = h
         for cs in [c for c in holders if now.get(c) != holders[c][0]]:
             fix, since = holders.pop(cs)
             self.stacks["exits"] += 1
             v = views.get(cs)
+            last.pop((cs, fix), None)
+            if turned.pop((cs, fix), 0.0) >= HELD_TURN_DEG:
+                self.stacks["held_exits"] = self.stacks.get("held_exits", 0) + 1
+                if (any(f == fix and t < since for f, t in holders.values())
+                        and not (v is not None and getattr(v, "emergency", False))):
+                    self.stacks["held_out_of_turn"] = self.stacks.get("held_out_of_turn", 0) + 1
+                if v is not None and any(f == fix and c in now and c in views and views[c].alt_ft < v.alt_ft - 300.0
+                                         and (t < since or turned.get((c, f), 0.0) >= HELD_TURN_DEG)
+                                         for c, (f, t) in holders.items()):
+                    self.stacks["held_from_above"] = self.stacks.get("held_from_above", 0) + 1
             if v is not None and any(f == fix and c in now and c in views and views[c].alt_ft < v.alt_ft - 300.0
                                      for c, (f, _) in holders.items()):
                 self.stacks["from_above"] = self.stacks.get("from_above", 0) + 1
