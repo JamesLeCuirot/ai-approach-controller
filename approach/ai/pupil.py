@@ -802,6 +802,13 @@ class Flight:
         self.hold_since: dict[str, float] = {}
         self.stalls: list[tuple[float, str]] = []
         self.avoid = False  # fly --avoid: avoiding action on a loss of separation coming (see decide)
+        # step_stacks (fly --stack-steps, off): an aircraft of the pupil's holding at a stack is stepped down a
+        # thousand feet where the level below it is free, the lowest first, one a stack at a look (_stack_steps), as
+        # a controller works a stack as a ladder. Traced on the change and closed-runway hours (11 December 2026),
+        # every aircraft that left a stack out of turn after a real hold was the lowest there, under aircraft that
+        # had come before it and sat at FL100 to FL130 for ten or twenty minutes, never brought down.
+        self.step_stacks = False
+        self.steps: list[tuple[float, str, float]] = []
         self.avoided: list[tuple] = []
         self.avoid_ids: set[int] = set()
         for e in session.log.events:  # a session's first minutes are the planner's (until an aircraft is in the
@@ -1346,10 +1353,44 @@ class Flight:
                 out.append(instr)
                 self.avoided.append((t, instr.callsign, instr.kind, instr.value))
                 self.avoid_ids.add(id(instr))
+        if step and self.step_stacks and views:
+            for instr in self._stack_steps(views, out):
+                out.append(instr)
+                self.steps.append((t, instr.callsign, float(instr.value)))
         for instr in out:
             self.undo[id(instr)] = self.done.apply(instr.callsign, instr.kind, self.nominal.get(id(instr), instr.value))
         self.spoken += len(self.mine)
         return out
+
+    def _stack_steps(self, views: list, out: list) -> list:
+        """step_stacks: at each stack, the lowest aircraft of the pupil's holding there (in its hold, level at what
+        it was told) whose level a thousand feet below is free, told down to it: none below STACK_BASE_FT, none that
+        has been told anything about its level or its way out at this look, and the level free when no aircraft
+        within SAME_STACK_NM of the fix is at, or has been told, a level from STEP_FREE_FT below the new one to
+        400 ft below its own. One a stack at a look; the safety check sees each as any other instruction."""
+        from approach.controllers.rules import STACK_BASE_FT
+        from approach.controllers.safety import SAME_STACK_NM
+
+        pilots = self.session.world.pilots
+        busy = {x.callsign for x in out}
+        steps = []
+        for i, fix in enumerate(FIXES):
+            fa, fl = self.geo["fixes"][i]
+            near = [v for v in views if math.hypot(v.along - fa, v.lateral - fl) < SAME_STACK_NM]
+            held = sorted((v for v in near if getattr(pilots.get(v.cs), "hold_fix", None) == fix
+                           and getattr(pilots.get(v.cs), "hold_state", "") != "to_fix"), key=lambda v: v.alt_ft)
+            for v in held:
+                if v.cs in busy or self.owned_by(v.cs) != "pupil" or abs(v.alt_ft - v.target_alt) > 200.0:
+                    continue
+                new = round(v.target_alt / 1000.0) * 1000.0 - 1000.0
+                if new < STACK_BASE_FT:
+                    continue
+                if any(o.cs != v.cs and max(o.alt_ft, o.target_alt) > new - STEP_FREE_FT
+                       and min(o.alt_ft, o.target_alt) < v.alt_ft - 400.0 for o in near):
+                    continue
+                steps.append(Instruction(v.cs, "altitude", new))
+                break
+        return steps
 
 
 def sessions_of(seed: int, count: int, first: int = 0, busy: int = 3, test: bool = False,
@@ -1463,6 +1504,7 @@ LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
 JUDGE_SOON_S, JUDGE_LATEST_S = 10, 90  # paced by the judge: the soonest a look follows another, and the longest wait
 TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
+STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
 TRY_MIN_GAIN = 1.0  # a change must score this much better than none (a loss of separation costs 5)
@@ -3124,7 +3166,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False, trying_traffic_turns: bool = False,
-        trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None, stall_guard_s: float = 0.0, avoid: bool = False,
+        trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None, stall_guard_s: float = 0.0, avoid: bool = False, stack_steps: bool = False,
         trying_draws: int = TRY_DRAWS,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
@@ -3217,7 +3259,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
 
         def aboard(k: int = 0):
             ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
-            ctl.stall_s, ctl.avoid = stall_guard_s, avoid
+            ctl.stall_s, ctl.avoid, ctl.step_stacks = stall_guard_s, avoid, stack_steps
             tries = (Trying(env, ctl, workers=trying, draws=trying_draws, seed=seed * 31 + n + 7919 * k, gaps=trying_gaps,
                             idle=trying_idle,
                             turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
@@ -3365,6 +3407,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "approaches_broken_off": broken.total(),
+                     **({"stack_steps": len(ctl.steps) + (len(first["ctl"].steps) if first else 0)}
+                        if stack_steps else {}),
                      **({"stalls_taken_in": len(ctl.stalls) + (len(first["ctl"].stalls) if first else 0)}
                         if stall_guard_s else {}),
                      **({"avoiding_actions": len(ctl.avoided) + (len(first["ctl"].avoided) if first else 0)}
@@ -4306,6 +4350,10 @@ def main() -> None:
                    help="an aircraft that has held this many minutes, the lowest holding, with the runway open and "
                         "nothing that is not holding nearer the runway, is handed to the teacher, who brings it in "
                         "(Flight.stall_s; on at 5 minutes as standard from 10 December 2026, the user's decision; 0: off)")
+    a.add_argument("--stack-steps", action="store_true",
+                   help="an aircraft holding at a stack is stepped down a thousand feet where the level below it is "
+                        "free, the lowest first, one a stack at a look, as a controller works a stack as a ladder "
+                        "(Flight.step_stacks; the rows count the steps)")
     a.add_argument("--draws", type=int, default=TRY_DRAWS, metavar="N",
                    help="with --trying: the sets of crews each change is tried with (TRY_DRAWS, 2 as standard)")
     a.add_argument("--traffic-margin", action="store_true",
@@ -4424,6 +4472,7 @@ def main() -> None:
                             trying_traffic_turns=args.traffic_turns, trying_hold_weight=args.hold_weight,
                             trying_traffic_margin=TRAFFIC_MARGIN if args.traffic_margin else None,
                             stall_guard_s=args.stall_guard * 60.0, avoid=args.avoid, trying_draws=args.draws,
+                            stack_steps=args.stack_steps,
                             trying_shorter=args.shorter, level_margin_ft=args.level_margin,
                             trying_way_slowed=args.way_slowed,
                             stack_seen=True if args.stack_seen else None, trying_final_levels=args.final_levels,

@@ -2014,3 +2014,42 @@ def test_carried_on_and_told_on():
     m, h, lvl, spd = told_on([MODES.index("heading"), k, 4, 5], old, new)
     assert (m, lvl, spd) == (MODES.index("heading"), 4, 5) and abs(hdg_value(h, new) - hdg_value(k, old)) < 1e-6
     assert told_on([MODES.index("ils"), 0, 2, 3], old, new) == [0, 0, 2, 3]
+
+
+def test_stack_steps_bring_the_lowest_holder_down_where_the_level_below_is_free():
+    """fly --stack-steps (Flight._stack_steps): at a stack, the lowest aircraft holding there whose level a thousand
+    feet below is free is told down to it, one a stack at a look; not through another aircraft's level, not below
+    the stack's base, not one already changing level or told something about its level at this look."""
+    from types import SimpleNamespace
+
+    from approach.ai.pupil import FIXES, Flight, geometry
+
+    f = object.__new__(Flight)
+    f.geo = geometry("26L")
+    fa, fl = f.geo["fixes"][FIXES.index("WILLO")]
+    pilots = {}
+    f.session = SimpleNamespace(world=SimpleNamespace(pilots=pilots))
+    f.owner = {}
+    f.owned_by = lambda cs: "pupil"
+
+    def ac(cs, alt, target=None, holding="WILLO"):
+        pilots[cs] = SimpleNamespace(hold_fix=holding, hold_state="inbound")
+        return SimpleNamespace(cs=cs, along=fa + 1.0, lateral=fl, alt_ft=alt, target_alt=alt if target is None else target)
+
+    # A at FL90 over B at FL80 with nothing at FL70: B is the lowest and steps down; A waits its turn
+    views = [ac("A", 9000.0), ac("B", 8000.0)]
+    steps = f._stack_steps(views, [])
+    assert [(x.callsign, x.kind, x.value) for x in steps] == [("B", "altitude", 7000.0)]
+    # at the base already, B stays; A cannot step down onto B's level
+    views = [ac("A", 9000.0), ac("B", 7000.0)]
+    assert [(x.callsign, x.value) for x in f._stack_steps(views, [])] == [("A", 8000.0)]
+    views = [ac("A", 8000.0), ac("B", 7000.0)]
+    assert f._stack_steps(views, []) == []
+    # an aircraft on its way down through the level below (told FL80) keeps A where it is
+    views = [ac("A", 10000.0), ac("C", 11000.0, 8000.0, holding=None)]
+    assert f._stack_steps(views, []) == []
+    # already changing level, or told something this look: left alone
+    views = [ac("A", 9500.0, 9000.0)]
+    assert f._stack_steps(views, []) == []
+    views = [ac("A", 9000.0)]
+    assert f._stack_steps(views, [SimpleNamespace(callsign="A", kind="heading")]) == []
