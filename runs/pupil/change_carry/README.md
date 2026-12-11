@@ -77,5 +77,8 @@ change on its own (session 6: it sent both low aircraft to hold at WILLO anyway,
 straight down to 3,000 ft with an expedite through one at FL90), and over the eight hours it is no better with the
 cutoff than without. It stays off.
 
-Session 17 with the cutoff and without the carry-over is slow (30.6 minutes per arrival against 20.3): after the
-change the network leaves aircraft holding, and the stall guard brought two of them in.
+Session 17 with the cutoff and without the carry-over is slow for the arrivals (30.6 minutes per arrival against
+20.3): after the change it lands them a median 135 s apart instead of about 80, and six held 11 to 16 minutes (the
+stall guard brought two in). But it lets the departures go: all 11 went, waiting 1.1 minutes on average, where the
+change as it stands left 4 of 12 still waiting at the end of the hour, 11.8 minutes on average and 29 at the most. It
+is the network leaving gaps for the departures, not a stall.
