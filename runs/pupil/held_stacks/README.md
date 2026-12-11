@@ -60,3 +60,22 @@ ends the exits from above, brings the order part of the way (13.1% out of turn a
 5.9%) and has far fewer losses of separation, 3 against 10, all of the difference in the closed-runway and
 change-of-runway hours, where the stacks fill: it keeps a level an aircraft ahead in the stack holds from being given
 to the one behind it. It costs four more go-arounds, two more pairs inside the spacing and 0.3 minutes an arrival.
+
+### `built` on the hours it had not flown
+
+The rest of the 48 practice hours, an emergency and storms (eight busiest hours each), with `built`:
+
+| | Losses of separation | Go-arounds | Pairs inside the spacing | Minutes per arrival | Real holds | Out of turn | From above |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 48 practice hours, no rule (`../stall_guard/practice48`) | 0 | 1 | 1 | 17.08 | | | |
+| 48 practice hours, `built` | 0 | 1 | 1 | 17.21 | 26 | 6 | 0 |
+| An emergency, no rule / `built` | 0 / 0 | 0 / 0 | 0 / 1 | 18.69 / 18.53 | 12 / 12 | 0 / 0 | 0 / 0 |
+| Storms, no rule / `built` | 0 / 1 | 1 / 1 | 2 / 1 | 20.08 / 20.78 | 37 / 38 | 4 / 3 | 1 / 0 |
+
+All six kinds of hour together (the eight busiest of each, 48 hours), against no rule: 4 losses of separation of
+every kind against 10, 17 go-arounds against 13, 11 pairs inside the spacing against 9, 21.14 minutes per arrival
+against 20.84; of real holds 11.6% left out of turn against 16.1%, and none from above against 4.1%. The gain in
+safety is in the hours whose stacks fill (a closed runway, 0 against 5; a change of runway, 2 against 4); on ordinary
+traffic it changes nothing in safety and holds a few more aircraft, which then leave out of turn a little more often
+(6 of 26 real holds over the 48 practice hours). The stacks are still not in order as the real controllers keep them
+(5.9% out of turn).
