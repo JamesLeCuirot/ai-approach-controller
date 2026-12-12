@@ -2056,8 +2056,9 @@ def test_stack_steps_bring_the_lowest_holder_down_where_the_level_below_is_free(
 
 
 def test_the_cutoff_and_the_climb_out_check_are_standard(monkeypatch, tmp_path):
-    """The user's decision of 11 December 2026: fly has the runway change's cutoff and the departures' climb-out
-    check on unless told otherwise (--no-change-cutoff, --no-departures-clear)."""
+    """The user's decisions of 11 and 12 December 2026: fly has the runway change's cutoff, the departures' climb-out
+    check and the carry-over through a change on unless told otherwise (--no-change-cutoff, --no-departures-clear,
+    --no-change-carry)."""
     import sys
 
     import pytest
@@ -2076,13 +2077,13 @@ def test_the_cutoff_and_the_climb_out_check_are_standard(monkeypatch, tmp_path):
     monkeypatch.setattr(pupil, "fly", fake_fly)
     monkeypatch.setattr(pupil, "load_model", lambda p: None)
     monkeypatch.delenv("APPROACH_STACK_ORDER", raising=False)  # (main sets it: put back as it was afterwards)
-    for extra, on in (([], True), (["--no-change-cutoff", "--no-departures-clear"], False)):
+    for extra, on in (([], True), (["--no-change-cutoff", "--no-departures-clear", "--no-change-carry"], False)):
         got.clear()
         monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
                                           "--out", str(tmp_path / "f")] + extra)
         with pytest.raises(Flown):
             pupil.main()
-        assert (got["change_cutoff"], got["departures_clear"]) == (on, on)
+        assert (got["change_cutoff"], got["departures_clear"], got["change_carry"]) == (on, on, on)
 
 
 def test_the_built_stack_rule_is_standard(monkeypatch, tmp_path):

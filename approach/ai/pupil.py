@@ -4298,11 +4298,13 @@ def main() -> None:
                    help="with --change: the aircraft holding at the change keep holding where they are, and the "
                         "planner adopts them as holding (from its first look; with \"adopt_holders\": true it queues "
                         "them by height); off, every aircraft is handed over afresh on its track (fly change_holds)")
-    a.add_argument("--change-carry", action="store_true",
+    a.add_argument("--change-carry", action=argparse.BooleanOptionalAction, default=True,
                    help="with --change: every aircraft flies on through the change as it was: its crew, its handover "
                         "time and what it had been told carry over (one cleared for the old runway's approach comes on "
                         "its track at its level), and so does the network's record of what it told each; the holders "
-                        "are adopted as with --change-holds (fly change_carry)")
+                        "are adopted as with --change-holds (fly change_carry; standard from 12 December 2026, the "
+                        "user's decision, after 48 fresh hours with a change: 13 losses of separation against 27; "
+                        "--no-change-carry: every aircraft handed over afresh at the change, as before)")
     a.add_argument("--change-unseen", action="store_true",
                    help="with --change: the old runway's end is not shown to the network as a closure (the world, "
                         "the copies flown when trying and the planner still have it)")
