@@ -19,9 +19,11 @@ for f in sorted(glob.glob('$E/*_[0-9]*.csv')):
     if int(r['separation_losses']) <= 1: print(f[:-4])
 ")
 echo "$(date -u '+%F %T') learn: $(echo $keep | wc -w) flights kept" >> $E/eval.log
-.venv/bin/python -m approach.ai.pupil tried --flights $keep --out $L/round1.npz > $L/tried.log 2>&1 || { echo "$(date -u '+%F %T') learn: tried failed" >> $E/eval.log; exit 1; }
+if [ ! -f $L/round1.npz ]; then
+.venv/bin/python -m approach.ai.pupil tried --flights $keep --out $L/round1.npz.tmp.npz > $L/tried.log 2>&1 && mv $L/round1.npz.tmp.npz $L/round1.npz || { echo "$(date -u '+%F %T') learn: tried failed" >> $E/eval.log; exit 1; }
 echo "$(date -u '+%F %T') learn: tried $(tail -1 $L/tried.log | cut -c1-200)" >> $E/eval.log
-.venv/bin/python -m approach.ai.pupil fit --data $R/s6_alone.npz $R/s7_aboard.npz $R/s8_hard_aboard.npz $R/s30_alone_trial.npz $R/s31_aboard_trial.npz $L/round1.npz --tried $L/round1.npz --held-weight 10 --start runs/pupil/pupil_64_trial.pt --epochs 4 --out $L/pupil_65_round1.pt > $L/fit.log 2>&1 || { echo "$(date -u '+%F %T') learn: fit failed" >> $E/eval.log; exit 1; }
+fi
+[ -f $L/pupil_65_round1.pt ] || .venv/bin/python -m approach.ai.pupil fit --data $R/s6_alone.npz $R/s7_aboard.npz $R/s8_hard_aboard.npz $R/s30_alone_trial.npz $R/s31_aboard_trial.npz $L/round1.npz --tried $L/round1.npz --held-weight 10 --start runs/pupil/pupil_64_trial.pt --epochs 4 --out $L/pupil_65_round1.tmp.pt > $L/fit.log 2>&1 && mv $L/pupil_65_round1.tmp.pt $L/pupil_65_round1.pt || { echo "$(date -u '+%F %T') learn: fit failed" >> $E/eval.log; exit 1; }
 echo "$(date -u '+%F %T') learn: fit done $(tail -1 $L/fit.log | cut -c1-200)" >> $E/eval.log
 fly1() {  # <arm> <session...>
   arm=$1; shift
