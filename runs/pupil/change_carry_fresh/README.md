@@ -42,3 +42,10 @@ go-around climbing into the aircraft behind it before the change (hour 22).
 against 11, 9 go-arounds against 11, 2 pairs inside the spacing against 9, 20.88 minutes per arrival against 20.09.
 It cleared the hours it was aimed at (13 and 22) and lost separation 7 times in hour 17 (33 arrivals) where carry-over
 alone had once. Not a gain; it stays off.
+
+**The surprise network flying through a change** (`fly --surprise-for-changes`, off as standard; `fly_spec.sh`, records
+in `specialist/`), the choice of 7 December made again on fresh hours: on set 2's 32 hours with carry-over, 27 losses
+of separation of every kind against 11, 11 go-arounds either way, 23.38 minutes per arrival against 20.09; better in 5
+hours and worse in 9. The ordinary network stays the one that flies through a change. (A first attempt left out
+`--surprise-not-for-changes` only, which changes nothing: the surprise network answers a change only when told
+`--surprise-for-changes`.)
