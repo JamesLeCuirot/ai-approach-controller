@@ -3370,6 +3370,16 @@ With carry-over, the losses left in the change hours no longer come at the chang
 
 **Stack order against the real controllers, like for like** (12 December; `scripts/real_stack_practice48.py`, `scripts/real_ooturn_gaps.py`). The real controllers' yardstick (5.9% of 7,213 real exits from a stack out of turn) is from ordinary days, while most of the network's out-of-turn exits counted since 11 December were in hours with a surprise that never happened in reality (a closed runway, a landing rate, a change of runway). On the same 48 practice hours, with nothing added, the real controllers took 116 aircraft off a stack, 7 out of turn (6.0%) and 1 from above; the network under `built` held only 26, 6 of them taken off out of turn (23%) and none from above. So per hour the network takes an aircraft off out of turn about as often as the real controllers did (6 against 7 in 48 hours); it holds far fewer aircraft, which makes its share look worse. And the real controllers' out-of-turn exits are of the same kind as the network's: over every real day, the one that left first had reached the stack a median 94 seconds after the one still holding (half within 100 seconds), and was lower than it in 82% of cases.
 
+**The 120 test hours with the standard of 12 December** (the user's go; `runs/pupil/test120_44_standard_12_december.csv`, `runs/pupil/fly_test120_44.sh`, from `main` at b5f3cd6). The same network, pair and world as on 9 December, now with the stall guard, the `built` stack rule and the climb-out check (the cutoff and carry-over act only at a change of runway, and the test hours have none); flown once, to report only.
+
+| 120 test sessions, 1,785 arrivals | Landed | Losses of separation between arrivals | with a departure | with other traffic | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The trial-world network, 9 December | 1,784 | 2 | 0 | 0 | 2 | 3 | 17.08 |
+| The standard of 12 December | 1,785 | 2 | 1 | 0 | 3 | 3 | 17.11 |
+| The real controllers, the same hours scored by the same code | 1,785 | 4 | 5 | 0 | 14 | | 17.8 |
+
+Every arrival landed (the stall guard brought in the two that would have been left holding). 1,910 departures went, waiting 1.39 minutes on average; the departure controller held 102 for 313 minutes. The losses were in sessions 43, 74 (between arrivals; 74 lost separation on 9 December too) and 59 (with a departure). The network held 31 aircraft in stacks, 3 taken off out of turn and none from above; the real controllers on the same hours held 305, 26 taken off out of turn and 15 from above (`scripts/real_stack_test120.py`).
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
