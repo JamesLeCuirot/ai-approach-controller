@@ -7,14 +7,14 @@ decided world, the stall guard, the runway-change cutoff and climb-out check, th
 training-day hours with surprises (`fly.sh`; seeds 9301 to 9304; days `train` and `train2`, 13 arrivals or more; never
 the practice or test hours), every look kept. Records in `flown/`:
 
-| 80 training hours | Arrivals | Landed | Losses of separation | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| 80 training hours | Arrivals | Landed | Losses of separation (between arrivals / with departures / with other traffic) | Go-arounds | Pairs inside the spacing | Minutes per arrival |
 | --- | --- | --- | --- | --- | --- | --- |
-| Mixed surprises (32) | 647 | 645 | 2 | 12 | 2 | 18.58 |
-| A change of runway (16) | 293 | 293 | 6 | 5 | 5 | 19.25 |
+| Mixed surprises (32) | 647 | 645 | 3 (2 / 1 / 0) | 12 | 2 | 18.58 |
+| A change of runway (16) | 293 | 293 | 9 (6 / 2 / 1) | 5 | 5 | 19.25 |
 | Storms (16) | 289 | 289 | 0 | 1 | 1 | 16.84 |
 | Ordinary (16) | 288 | 288 | 0 | 1 | 0 | 17.02 |
 
-79 flights (all but the one with 2 losses) were made ready as flown (`pupil tried`): 28,598 steps, 7,799 answers held
+79 flights (all but the one with 2 losses of separation between arrivals) were made ready as flown (`pupil tried`): 28,598 steps, 7,799 answers held
 after trying, 6,088 aircraft and kinds of answer weighed among changes tried.
 
 **Four networks taught from it, and what they did on the eight busiest closed-runway hours** (against the standard on
@@ -38,3 +38,6 @@ aircraft and landed 21 of 26.
 December. The closed-runway hours also show how much a network changes with its lessons: four networks, each a small
 change from the standard, all lost separation there where the standard did not. None is kept as the standard; the
 two networks of the round are on the branch (`../pupil_65_round1.pt`, `../pupil_67_round1.pt`) for the record.
+
+(12 December: the losses with departures and with other traffic are counted apart from those between arrivals, and
+the first version of this table left them out.)
