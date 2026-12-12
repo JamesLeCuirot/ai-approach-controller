@@ -36,3 +36,9 @@ minutes after the change. 7 involve aircraft holding at a stack: two pairs holdi
 (WILLO at 9,000 ft in hour 13, TIMBA at 15,000 ft in hour 15), descents and climbs within a stack, a holding aircraft
 climbing into one being vectored past. The others are vectored aircraft descending together (hours 1 and 2) and a
 go-around climbing into the aircraft behind it before the change (hour 22).
+
+**One level to one aircraft in a stack, with carry-over** (`APPROACH_STACK_LEVELS=1`, off; `fly_levels.sh`, records in
+`levels1/`), for the two same-level pairs above, on set 2's 32 hours against carry-over alone: 15 losses of separation
+against 11, 9 go-arounds against 11, 2 pairs inside the spacing against 9, 20.88 minutes per arrival against 20.09.
+It cleared the hours it was aimed at (13 and 22) and lost separation 7 times in hour 17 (33 arrivals) where carry-over
+alone had once. Not a gain; it stays off.
