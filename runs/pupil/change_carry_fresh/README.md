@@ -26,3 +26,13 @@ Carry-over had fewer losses of separation in 13 of the 48 hours and more in 4. F
 difference at random gives a difference as large as 27 against 13 about 2% of the time, so it is unlikely to be
 chance. Every aircraft landed both ways. It acts only at a change of runway, so no other hour flies any differently.
 The user's to decide.
+
+**The user's decision of 12 December: carry-over is standard** (b5f3cd6: `fly --change-carry` on unless told
+`--no-change-carry`; the whole suite, 245 tests, and both check flights equal to their records).
+
+**What is left with carry-over.** Its 7 hours of set 2 that lost separation, flown again with every position kept
+(`trace_change_carry.sh`, records in `traced_carry/`; each came out as flown): 12 losses, none of them in the two
+minutes after the change. 7 involve aircraft holding at a stack: two pairs holding at the same level at the same fix
+(WILLO at 9,000 ft in hour 13, TIMBA at 15,000 ft in hour 15), descents and climbs within a stack, a holding aircraft
+climbing into one being vectored past. The others are vectored aircraft descending together (hours 1 and 2) and a
+go-around climbing into the aircraft behind it before the change (hour 22).
