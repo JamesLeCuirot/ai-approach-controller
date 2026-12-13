@@ -504,3 +504,30 @@ def test_with_new_party_an_aircraft_in_one_predicted_loss_is_not_given_another(a
     assert not SafetyCheck(airport, "26L").speed_check
     monkeypatch.delenv("APPROACH_SPEED_CHECK")
     assert not SafetyCheck(airport, "26L", lookahead="model").speed_check
+
+
+@needs_sector_file
+def test_with_no_deeper_a_predicted_loss_is_not_made_closer(airport, monkeypatch):
+    """APPROACH_NO_DEEPER (off): two side by side two miles apart and 700 ft, already in a loss of separation. As it
+    stands anything is let through that does not bring that loss sooner; with the option, an instruction that brings
+    them closer at their closest is blocked, and one that takes them apart is not."""
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+    for cs, y, alt in (("A", -12.0, 9000), ("B", -14.0, 8300)):
+        ll = airport.grid.to_latlon(-25.0, y)
+        world.spawn(cs, "A320", ll.lat, ll.lon, 90.0, alt, 220)
+    world.step(5)
+    views = world.views()
+    monkeypatch.delenv("APPROACH_NO_DEEPER", raising=False)
+    usual = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed")
+    assert usual.review(Instruction("A", "altitude", 8000), views)[0]  # as it stands: down through B
+    monkeypatch.setenv("APPROACH_NO_DEEPER", "1")
+    check = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed")
+    ok, why = check.review(Instruction("A", "altitude", 8000), views)
+    assert not ok and "B" in why
+    assert not check.review(Instruction("A", "heading", 120), views)[0]  # towards B
+    assert check.review(Instruction("A", "altitude", 10000), views)[0]  # up, away
+    assert check.review(Instruction("A", "heading", 60), views)[0]  # away
+    assert check.deeper_blocks == 2

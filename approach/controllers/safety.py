@@ -44,6 +44,7 @@ H_SEP_NM = 3.0
 V_SEP_FT = 1000.0
 # With lookahead="model": two aircraft holding this close to each other are in the same stack. The hold takes each
 # anywhere around the racetrack, so only height keeps them apart, and the check counts them as one above the other.
+NO_DEEPER = 0.1  # no_deeper: a predicted loss brought closer by more than this share of the minima (100 ft, 0.3 NM)
 SAME_STACK_NM = 10.0  # WILLO and TIMBA are 17 NM apart; a hold reaches up to about 8 NM from its fix
 DEP_TOWER_FT = 1500.0  # stage 3: a departure below this above the airfield is still the tower's
 STACK_BELOW_FT = 300.0  # stack_order "bottom": another holding more than this below it is below it
@@ -173,6 +174,12 @@ class SafetyCheck:
         # a fix or to hold at it is checked as a heading towards the fix would be (as with the level margin, whose
         # third rule it is, but alone). An aircraft sent to hold at a fix where another held at its level was not.
         self.check_routes = os.environ.get("APPROACH_CHECK_ROUTES", "") == "1" and lookahead == "model"
+        # no_deeper (off; APPROACH_NO_DEEPER set to 1; with the model's look-ahead): where the look-ahead has a loss
+        # of separation with the same aircraft both with an instruction and without it, coming no sooner with it,
+        # the instruction is still blocked if it brings the two closer at their closest (by more than NO_DEEPER of
+        # the way to the minima). On fresh hours of 13 December 2026, two side by side at the edge of the minima
+        # were turned or climbed into each other because a loss between them was already predicted.
+        self.no_deeper = os.environ.get("APPROACH_NO_DEEPER", "") == "1" and lookahead == "model"
         # stack_levels (off; on where the environment variable APPROACH_STACK_LEVELS is set to 1): one level to one
         # aircraft in a stack (_one_level). Two aircraft sent back for a closed runway were both given 6,000 ft at
         # one stack and held there 2 NM apart (the pair of networks, practice session 17, 7 December); the margin
@@ -205,6 +212,7 @@ class SafetyCheck:
         self.held_since: dict[str, tuple[str, float]] = {}
         self.order_blocks = 0
         self.new_party_blocks = 0  # new_party: instructions blocked for a loss with a new aircraft
+        self.deeper_blocks = 0  # no_deeper: instructions blocked for bringing a predicted loss closer
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
@@ -719,6 +727,15 @@ class SafetyCheck:
             departures (self.others), the first with a departure above DEP_TOWER_FT."""
             return next(losses(pred, mates, heights, fix), None)
 
+        def depths(pred, mates: set[str] = mates, heights=None, fix=None) -> dict[str, float]:
+            """no_deeper: for each aircraft (or departure) the prediction has this one losing separation with, how
+            close they come inside the minima: the least over those steps of the distance and the height between
+            them, each as a share of its minimum, taken together (math.hypot; 0: on top of each other)."""
+            out: dict[str, float] = {}
+            for _, other, h, v in losses(pred, mates, heights, fix):
+                out[other] = min(out.get(other, 2.0), math.hypot(h / H_SEP_NM, v / V_SEP_FT))
+            return out
+
         def parties(pred, mates: set[str] = mates, heights=None, fix=None) -> set[str]:
             """new_party: every aircraft (or departure) the prediction has this one losing separation with."""
             return {other for _, other, _, _ in losses(pred, mates, heights, fix)}
@@ -809,6 +826,13 @@ class SafetyCheck:
             if fresh:
                 self.new_party_blocks += 1
                 return False, f"would bring it a loss of separation with {min(fresh)} too, with one ahead already"
+            if self.no_deeper:
+                before, after = depths(without, heights=seen_without), depths(with_it, heights=seen_with)
+                for other in sorted(set(before) & set(after)):
+                    if after[other] < before[other] - NO_DEEPER:
+                        self.deeper_blocks += 1
+                        return False, (f"would bring it closer to {other} at their closest, with a loss of "
+                                       f"separation between them ahead already")
         if self.level_margin_ft > 0 and instr.kind in ("altitude", "expedite"):
             if self.stack_seen:  # (the heights at the rates seen, and the pairs that could be at one stack)
                 fix = (tracks[instr.callsign].fix or tracks[instr.callsign].left) if instr.callsign in tracks else None
