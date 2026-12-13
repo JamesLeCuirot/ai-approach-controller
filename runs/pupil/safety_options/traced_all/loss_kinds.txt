@@ -1,0 +1,6 @@
+ptrace part 2 t   172 3 min after the change       | EXS1Y vect          8000ft    +0 | EXS84R vect          8070ft -1143 | descent onto a level one | 2.9 NM and 32 ft
+ptrace part 2 t   292 5 min after the change       | EFW96LG vect         10713ft  -590 | EZY37NL hold@WILLO   11000ft    +0 | descent onto a level one | 2.6 NM and 303 ft
+ptrace part 2 t  1964 33 min after the change      | EXS4HW hold@WILLO   14000ft    +0 | EZY89KA vect         14000ft    +0 | level, converging | 2.8 NM and 0 ft
+ptrace part 2 t  1400 23 min after the change      | EZY6406 vect         15000ft    +0 | EZY93NU hold@TIMBA   15000ft    +0 | level, converging | 2.9 NM and 0 ft
+ptrace part 2 t  1484 25 min after the change      | EFW53G hold@TIMBA   14000ft    +0 | EZY63UH hold@TIMBA   14000ft    +0 | level, converging | 2.9 NM and 0 ft
+ptrace part 2 t  1708 28 min after the change      | EFW53G hold@TIMBA   14000ft    +0 | EZY63UH hold@TIMBA   14000ft    +0 | level, converging | 2.9 NM and 0 ft

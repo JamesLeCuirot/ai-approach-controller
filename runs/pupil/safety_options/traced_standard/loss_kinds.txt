@@ -1,0 +1,16 @@
+htrace part 1 t  2432                              | EFW9HF vect          3996ft  -901 | NSZ5WU vect          3257ft  -742 | both descending | 2.9 NM and 736 ft
+htrace part 1 t  1792                              | EZY59UC esta          5220ft  -980 | EZY75XQ vect          4329ft  -508 | both descending | 2.8 NM and 876 ft
+htrace part 1 t  1252                              | EZY18YX vect          4807ft  -513 | RAM802 vect          5715ft  -963 | both descending | 2.8 NM and 891 ft
+htrace part 1 t  2596                              | EJU8094 hold@WILLO    8199ft -1378 | EZY79RL vect          7264ft  -844 | both descending | 1.5 NM and 872 ft
+htrace part 1 t  1740                              | EZY56PB hold@TIMBA    5728ft  +944 | EZY82JC vect          5000ft    +0 | climb into a level one | 2.8 NM and 728 ft
+htrace part 1 t  1640                              | EZY36MF vect          3853ft  +808 | WZZ6620 vect          3000ft    +0 | climb into a level one | 2.8 NM and 853 ft
+htrace part 2 t    48 1 min after the change       | EZY87KZ vect          6583ft  -628 | WUK6587 vect          7519ft -1165 | both descending | 0.9 NM and 860 ft
+htrace part 2 t   656 11 min after the change      | EFW93ML hold@WILLO    8000ft    +0 | WUK7AK hold@WILLO    8000ft    +0 | level, converging | 2.9 NM and 0 ft
+htrace part 2 t  1864 31 min after the change      | EZY978K hold@WILLO    8568ft  -837 | RYR3CA hold@WILLO    9482ft -1132 | both descending | 1.5 NM and 892 ft
+htrace part 2 t  1540 26 min after the change      | EZY29MX hold@TIMBA   14033ft  +584 | EZY37RU hold@TIMBA   14864ft  -553 | one climbing, one descending | 0.8 NM and 831 ft
+htrace part 2 t  1636 27 min after the change      | EZY36BR hold@TIMBA   14000ft    +0 | EZY63UH hold@TIMBA   14000ft    +0 | level, converging | 2.9 NM and 0 ft
+htrace part 2 t  2176 36 min after the change      | BAW2278 vect          7784ft  -762 | EJU38MQ vect          8692ft -1008 | both descending | 1.5 NM and 898 ft
+htrace part 1 t  1060                              | BAW925 esta          3033ft  +607 | TAP36C esta          3922ft -1248 | one climbing, one descending | 1.1 NM and 889 ft
+htrace part 2 t   608 10 min after the change      | EFW9SA vect          7000ft    +0 | TOM045 vect          6289ft -1029 | descent onto a level one | 2.8 NM and 864 ft
+htrace part 2 t  2712 45 min after the change      | EXS57Q hold@WILLO    8348ft  -683 | EZY37NL hold@WILLO    9000ft    +0 | descent onto a level one | 2.8 NM and 674 ft
+htrace part 2 t    44 1 min after the change       | EZY67PQ vect          6935ft  -787 | VLG49HR hold@WILLO    7000ft    +0 | descent onto a level one | 2.6 NM and 132 ft
