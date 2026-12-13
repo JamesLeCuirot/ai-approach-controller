@@ -3396,6 +3396,8 @@ Every arrival landed (the stall guard brought in the two that would have been le
 
 A closed runway and a change of runway are where the losses are: about one loss of separation in every three or four such hours, against none in 64 hours of ordinary traffic, storms or a landing rate. The 8 aircraft not landed with a closed runway were all in one hour of 33 arrivals with the runway shut for 14 minutes, still holding when the hour ended.
 
+**The hold area** (13 December; `runs/pupil/hold_area`; `APPROACH_HOLD_AREA_NM`, off). The fresh closed-runway hours' losses, traced, were mostly at stacks: an aircraft in a hold changing level onto one passing close to its stack, or onto another holding just below it. With the option, the safety check's look-ahead takes an aircraft holding at a fix and any other within 5 NM of that fix to be separated by height alone, wherever their predicted tracks put them, as a real hold's airspace is protected. Over 112 fresh hours (two sets of closed-runway hours, a change of runway, mixed surprises and ordinary traffic): 17 losses of separation of every kind against 25, fewer in every set or level, with go-arounds, pairs inside the spacing and minutes per arrival about the same; but a difference this size comes by chance about 29% of the time. The user's to decide.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)

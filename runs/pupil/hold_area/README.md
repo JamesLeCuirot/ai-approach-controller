@@ -24,3 +24,21 @@ put them, as a real hold's airspace is protected: the holder flies a racetrack s
 17 losses of separation against 11 together; fewer in 7 hours, more in 4. Not enough to tell from chance, so a
 second round (`fly_hold2.sh`): a new set of 16 fresh closed-runway hours both ways, and the hours with mixed surprises
 and with none from self-improvement round 1, to see that it does no harm elsewhere.
+
+**Round 2** (`fly_hold2.sh`, records in `round2/`): a second set of 16 fresh closed-runway hours (seed 9411) flown both
+ways, and round 1's fresh hours with mixed surprises (seed 9301, 32 hours) and with none (seed 9304, 16 hours) flown
+with the hold area, against round 1's own flights of them. All the sets together:
+
+| Fresh hours | Losses of separation, standard / hold area | Hours fewer / more | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| Closed runway, set 1 (16) | 6 / 3 | 3 / 1 | 6 / 7 | 7 / 11 | 22.86 / 21.85 |
+| Closed runway, set 2 (16) | 5 / 4 | 1 / 2 | 16 / 18 | 6 / 4 | 20.88 / 20.68 |
+| Change of runway (32) | 11 / 8 | 4 / 3 | 11 / 9 | 9 / 5 | 20.09 / 20.68 |
+| Mixed surprises (32) | 3 / 2 | 1 / 0 | 12 / 14 | 2 / 5 | 18.58 / 18.56 |
+| Ordinary (16) | 0 / 0 | 0 / 0 | 1 / 2 | 0 / 0 | 17.02 / 17.03 |
+| All 112 hours | 25 / 17 | 9 / 6 | 46 / 50 | 24 / 25 | |
+
+Every set has as few or fewer losses with the hold area, and nothing else is worse beyond a go-around or two; every
+aircraft landed that landed without it, and two more. But 17 against 25 over 112 hours is a difference that chance
+alone would give about 29% of the time (each hour's difference given a random sign), so it is not proven. The user's
+to decide.
