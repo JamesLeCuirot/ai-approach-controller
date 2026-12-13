@@ -42,3 +42,21 @@ Every set has as few or fewer losses with the hold area, and nothing else is wor
 aircraft landed that landed without it, and two more. But 17 against 25 over 112 hours is a difference that chance
 alone would give about 29% of the time (each hour's difference given a random sign), so it is not proven. The user's
 to decide.
+
+**Round 3** (`fly_hold3.sh`, records in `round3/`): a third set of 16 fresh closed-runway hours (seed 9421) and a
+second set of 32 fresh change hours (seed 9306), each flown both ways. Everything together, 160 fresh hours:
+
+| Fresh hours | Losses of separation, standard / hold area | Hours fewer / more | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| Closed runway, set 1 (16) | 6 / 3 | 3 / 1 | 6 / 7 | 7 / 11 | 22.86 / 21.85 |
+| Closed runway, set 2 (16) | 5 / 4 | 1 / 2 | 16 / 18 | 6 / 4 | 20.88 / 20.68 |
+| Closed runway, set 3 (16) | 4 / 5 | 1 / 2 | 18 / 15 | 4 / 3 | 21.03 / 21.27 |
+| Change of runway, set 1 (32) | 11 / 8 | 4 / 3 | 11 / 9 | 9 / 5 | 20.09 / 20.68 |
+| Change of runway, set 2 (32) | 10 / 5 | 6 / 3 | 11 / 8 | 11 / 7 | 20.33 / 20.45 |
+| Mixed surprises (32) | 3 / 2 | 1 / 0 | 12 / 14 | 2 / 5 | 18.58 / 18.56 |
+| Ordinary (16) | 0 / 0 | 0 / 0 | 1 / 2 | 0 / 0 | 17.02 / 17.03 |
+| All 160 hours | 39 / 27 | 16 / 11 | 75 / 73 | 39 / 35 | |
+
+A third fewer losses of separation, with go-arounds and pairs inside the spacing a little fewer too and the time
+about the same; one set of the seven went the other way by one. A difference this size comes by chance about 20% of
+the time. The user's to decide.
