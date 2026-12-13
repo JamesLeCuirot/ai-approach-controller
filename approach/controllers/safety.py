@@ -151,6 +151,13 @@ class SafetyCheck:
         if stack_seen is None:
             stack_seen = os.environ.get("APPROACH_STACK_SEEN", "") == "1"
         self.stack_seen = bool(stack_seen) and self.level_margin_ft > 0
+        # hold_area_nm (off; the environment variable APPROACH_HOLD_AREA_NM): a hold's airspace is protected, as a
+        # real one is. With the model's look-ahead, an aircraft holding at a fix and any other within this distance
+        # of that fix are taken to be separated by height alone, wherever their predicted tracks put them: the
+        # holder flies a racetrack some eight miles long, and the predicted one may be a few miles off. Of the
+        # losses of separation traced on fresh hours (12 and 13 December 2026), one with a closed runway and several
+        # at a change of runway were an aircraft in a hold changing level onto one passing close to its stack.
+        self.hold_area_nm = float(os.environ.get("APPROACH_HOLD_AREA_NM", "0") or 0) if lookahead == "model" else 0.0
         # stack_levels (off; on where the environment variable APPROACH_STACK_LEVELS is set to 1): one level to one
         # aircraft in a stack (_one_level). Two aircraft sent back for a closed runway were both given 6,000 ft at
         # one stack and held there 2 NM apart (the pair of networks, practice session 17, 7 December); the margin
@@ -679,6 +686,16 @@ class SafetyCheck:
 
         floor = self.runway.elevation_ft + DEP_TOWER_FT
         others_at = None  # (stage 3: the departures on their climb-outs at each step, from the session's replay)
+        # hold_area_nm: each holding aircraft's fix, so that one within hold_area_nm of it and the holder are
+        # separated by height alone
+        held_at = {}
+        if self.hold_area_nm > 0:
+            for cs, t in tracks.items():
+                if t.holding and t.fix:
+                    try:
+                        held_at[cs] = self.airport.xy(self._fix(t.fix))
+                    except (KeyError, AttributeError):
+                        pass
 
         def conflicts(pred, mates: set[str] = mates, heights=None, fix=None) -> tuple[int, str, float, float] | None:
             """The first loss of separation in a prediction. ``heights`` (stack_seen): each aircraft's height at
@@ -705,6 +722,13 @@ class SafetyCheck:
                     v = abs(pred[j, k, 2] - me[k, 2])
                     if other in stack or (other in mates and h < SAME_STACK_NM):
                         h = 0.0
+                    if held_at and h < SAME_STACK_NM:
+                        f = held_at.get(other)
+                        if f is not None and math.hypot(me[k, 0] - f[0], me[k, 1] - f[1]) < self.hold_area_nm:
+                            h = 0.0
+                        f = held_at.get(instr.callsign)
+                        if f is not None and math.hypot(pred[j, k, 0] - f[0], pred[j, k, 1] - f[1]) < self.hold_area_nm:
+                            h = 0.0
                     if heights is not None and (h == 0.0 or at_one_stack(other, k, fix)):
                         h, v = 0.0, min(v, abs(heights[j, k] - heights[i, k]))
                     if h < H_SEP_NM and v < V_SEP_FT:
