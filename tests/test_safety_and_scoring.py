@@ -464,3 +464,43 @@ def test_with_the_ahead_stack_rule_a_stack_is_built_in_order_of_arrival_too():
     far.emergency = False
     c.stack_order = "built"  # built alone does not look at those on their way
     assert c._in_turn(Instruction("F", "altitude", 7000), far, by_cs)[0] is True
+
+
+@needs_sector_file
+def test_with_new_party_an_aircraft_in_one_predicted_loss_is_not_given_another(airport, monkeypatch):
+    """APPROACH_NEW_PARTY (off): the usual test only blocks a first loss of separation that comes sooner, so an
+    aircraft already in one (two holding at one level, A and B) could be told down through a third (C). With the
+    option, an instruction that brings a loss with an aircraft there is none with without it is blocked."""
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    fx, fy = airport.xy(airport.holds["TIMBA"].position)
+    world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+    for cs, dx, dy, alt in (("A", 0.3, 0.3, 15000), ("B", 0.0, 0.0, 15000), ("C", 0.6, 0.6, 14000)):
+        ll = airport.grid.to_latlon(fx + dx, fy + dy)
+        world.spawn(cs, "A320", ll.lat, ll.lon, 300.0, alt, 220)
+        world.instruct(Instruction(cs, "hold", "TIMBA"))
+    for _ in range(8):
+        world.step(5)
+    views = world.views()
+    assert {v.cs: v.phase for v in views}["A"] == "holding"
+    monkeypatch.delenv("APPROACH_NEW_PARTY", raising=False)
+    usual = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed")
+    assert usual.review(Instruction("A", "altitude", 14000), views)[0]  # as it stands
+    monkeypatch.setenv("APPROACH_NEW_PARTY", "1")
+    check = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed")
+    ok, why = check.review(Instruction("A", "altitude", 14000), views)
+    assert not ok and "C" in why
+    assert not check.review(Instruction("A", "altitude", 13000), views)[0]  # down through it
+    assert check.review(Instruction("A", "altitude", 16000), views)[0]  # up, away from both
+    assert check.new_party_blocks == 2
+    assert not SafetyCheck(airport, "26L", descents="by_speed").new_party  # the model's look-ahead only
+    monkeypatch.setenv("APPROACH_CHECK_ROUTES", "1")
+    assert SafetyCheck(airport, "26L", lookahead="model").check_routes
+    monkeypatch.delenv("APPROACH_CHECK_ROUTES")
+    assert not SafetyCheck(airport, "26L", lookahead="model").check_routes
+    monkeypatch.setenv("APPROACH_SPEED_CHECK", "1")
+    assert SafetyCheck(airport, "26L", lookahead="model").speed_check
+    assert not SafetyCheck(airport, "26L").speed_check
+    monkeypatch.delenv("APPROACH_SPEED_CHECK")
+    assert not SafetyCheck(airport, "26L", lookahead="model").speed_check

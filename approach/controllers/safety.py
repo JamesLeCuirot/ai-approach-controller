@@ -144,7 +144,10 @@ class SafetyCheck:
         # (_separation_model), once the departure is DEP_TOWER_FT above the airfield (below it the tower's).
         self.others = None
         self.lookahead = lookahead
-        self.speed_check = speed_check and lookahead == "model"
+        # speed_check: also on where the environment variable APPROACH_SPEED_CHECK is set to 1 (fly passes none; a
+        # speed changes how fast an aircraft comes down, and on fresh change hours of 13 December 2026 an aircraft
+        # sped up above another coming down caught it from above)
+        self.speed_check = (speed_check or os.environ.get("APPROACH_SPEED_CHECK", "") == "1") and lookahead == "model"
         if level_margin_ft is None:
             level_margin_ft = float(os.environ.get("APPROACH_LEVEL_MARGIN_FT", "0") or 0)
         self.level_margin_ft = float(level_margin_ft) if lookahead == "model" else 0.0
@@ -159,6 +162,17 @@ class SafetyCheck:
         # losses of separation traced on fresh hours (12 and 13 December 2026), one with a closed runway and several
         # at a change of runway were an aircraft in a hold changing level onto one passing close to its stack.
         self.hold_area_nm = float(os.environ.get("APPROACH_HOLD_AREA_NM", "0") or 0) if lookahead == "model" else 0.0
+        # new_party (off; the environment variable APPROACH_NEW_PARTY set to 1; with the model's look-ahead): an
+        # instruction is also blocked where it brings a loss of separation with an aircraft the look-ahead has no
+        # loss with without it. The usual test only blocks a first loss that comes sooner, so an aircraft already
+        # in one predicted loss (two at one level in a stack, say) could be given anything that did not bring that
+        # loss sooner: on a fresh change hour of 13 December 2026 one holding at FL150 beside another at FL150 five
+        # miles off was given FL140, onto a third holding there a mile away.
+        self.new_party = os.environ.get("APPROACH_NEW_PARTY", "") == "1" and lookahead == "model"
+        # check_routes (off; APPROACH_CHECK_ROUTES set to 1; with the model's look-ahead): an instruction to fly to
+        # a fix or to hold at it is checked as a heading towards the fix would be (as with the level margin, whose
+        # third rule it is, but alone). An aircraft sent to hold at a fix where another held at its level was not.
+        self.check_routes = os.environ.get("APPROACH_CHECK_ROUTES", "") == "1" and lookahead == "model"
         # stack_levels (off; on where the environment variable APPROACH_STACK_LEVELS is set to 1): one level to one
         # aircraft in a stack (_one_level). Two aircraft sent back for a closed runway were both given 6,000 ft at
         # one stack and held there 2 NM apart (the pair of networks, practice session 17, 7 December); the margin
@@ -190,6 +204,7 @@ class SafetyCheck:
             raise ValueError("APPROACH_STACK_ORDER must be 'first', 'bottom', 'built' or 'ahead'")
         self.held_since: dict[str, tuple[str, float]] = {}
         self.order_blocks = 0
+        self.new_party_blocks = 0  # new_party: instructions blocked for a loss with a new aircraft
         if lookahead == "model":
             from approach.response import ResponseModel, median_pilot
 
@@ -279,7 +294,7 @@ class SafetyCheck:
                 self.order_blocks += 1
         if ok and (instr.kind in ("heading", "altitude") or (instr.kind == "expedite" and self.lookahead == "model")
                    or (instr.kind == "speed" and self.speed_check)
-                   or (instr.kind in ("direct", "hold") and self.level_margin_ft > 0)):  # (joining a stack's aircraft)
+                   or (instr.kind in ("direct", "hold") and (self.level_margin_ft > 0 or self.check_routes))):  # (joining a stack's aircraft)
             ok, reason = self._separation(instr, views)
         if not ok:
             self.blocks += 1
@@ -702,6 +717,14 @@ class SafetyCheck:
             """The first loss of separation in a prediction. ``heights`` (stack_seen): each aircraft's height at
             each step with the rate it is seen changing height at (_seen), used for pairs at one stack. And with
             departures (self.others), the first with a departure above DEP_TOWER_FT."""
+            return next(losses(pred, mates, heights, fix), None)
+
+        def parties(pred, mates: set[str] = mates, heights=None, fix=None) -> set[str]:
+            """new_party: every aircraft (or departure) the prediction has this one losing separation with."""
+            return {other for _, other, _, _ in losses(pred, mates, heights, fix)}
+
+        def losses(pred, mates: set[str] = mates, heights=None, fix=None):
+            """Every loss of separation in a prediction, step by step, as conflicts judges them."""
             nonlocal others_at
             me = pred[i]
             if fix is None and instr.callsign in tracks:
@@ -715,7 +738,7 @@ class SafetyCheck:
                         continue
                     h, v = math.hypot(x - me[k, 0], y - me[k, 1]), abs(alt - me[k, 2])
                     if h < H_SEP_NM and v < V_SEP_FT:
-                        return k, (o[4] if len(o) > 4 else "departure") + " " + cs, h, v
+                        yield k, (o[4] if len(o) > 4 else "departure") + " " + cs, h, v
                 for j, other in enumerate(names):
                     if j == i:
                         continue
@@ -733,13 +756,20 @@ class SafetyCheck:
                     if heights is not None and (h == 0.0 or at_one_stack(other, k, fix)):
                         h, v = 0.0, min(v, abs(heights[j, k] - heights[i, k]))
                     if h < H_SEP_NM and v < V_SEP_FT:
-                        return k, other, h, v
-            return None
+                        yield k, other, h, v
 
         def worse(new, base) -> bool:
             """Whether an instruction is to be blocked for the first loss of separation ahead with it (``new``)
             beside the first without it (``base``): it brings one where there was none, or brings it sooner."""
             return new is not None and (base is None or new[0] < base[0])
+
+        def new_parties(pred_with, pred_without, mates_with=mates, heights_with=None, fix=None,
+                        heights_without=None) -> set[str]:
+            """new_party: the aircraft the instruction brings a loss of separation with that there is none with
+            without it (asked only where worse() lets it through with a loss ahead both ways)."""
+            if not self.new_party:
+                return set()
+            return parties(pred_with, mates_with, heights_with, fix) - parties(pred_without, heights=heights_without)
 
         without = self._model.predict(state, self._pilot)[0]
         seen_without = self._seen(without, views) if self.stack_seen else None
@@ -757,6 +787,13 @@ class SafetyCheck:
                 k, other, h, v = new
                 return False, (f"would bring it by {instr.value} within {v:,.0f} ft of {other}, bound for it too, "
                                f"in about {(k + 1) * STEP_S} s")
+            if new is not None and base is not None:
+                fresh = new_parties(towards, without, mates_of(str(instr.value)),
+                                    self._seen(towards, views) if self.stack_seen else None, str(instr.value),
+                                    seen_without)
+                if fresh:
+                    self.new_party_blocks += 1
+                    return False, f"would bring it by {instr.value} a loss of separation with {min(fresh)} too"
             return True, ""
         value = 0.0 if instr.kind == "expedite" else float(instr.value)
         with_it = self._model.predict(state, self._pilot, (i, instr.kind, value))[0]
@@ -767,6 +804,11 @@ class SafetyCheck:
         if worse(new, base):
             k, other, h, v = new
             return False, f"would bring it within {h:.1f} NM and {v:,.0f} ft of {other} in about {(k + 1) * STEP_S} s"
+        if new is not None and base is not None:
+            fresh = new_parties(with_it, without, heights_with=seen_with, heights_without=seen_without)
+            if fresh:
+                self.new_party_blocks += 1
+                return False, f"would bring it a loss of separation with {min(fresh)} too, with one ahead already"
         if self.level_margin_ft > 0 and instr.kind in ("altitude", "expedite"):
             if self.stack_seen:  # (the heights at the rates seen, and the pairs that could be at one stack)
                 fix = (tracks[instr.callsign].fix or tracks[instr.callsign].left) if instr.callsign in tracks else None
