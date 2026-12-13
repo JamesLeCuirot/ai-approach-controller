@@ -3382,6 +3382,20 @@ The surprise network flying through a change (`--surprise-for-changes`), the cho
 
 Every arrival landed (the stall guard brought in the two that would have been left holding). 1,910 departures went, waiting 1.39 minutes on average; the departure controller held 102 for 313 minutes. The losses were in sessions 43, 74 (between arrivals; 74 lost separation on 9 December too) and 59 (with a departure). The network held 31 aircraft in stacks, 3 taken off out of turn and none from above; the real controllers on the same hours held 305, 26 taken off out of turn and 15 from above (`scripts/real_stack_test120.py`).
 
+**Every surprise on fresh hours, with the standard of 12 December** (13 December; `runs/pupil/stocktake_fresh`, with round 1's and the change sets' records). Training-day hours never used to choose anything, so a fair baseline for each surprise (the eight busiest practice hours have chosen between many setups and favour the standard):
+
+| Fresh training-day hours | Hours | Arrivals | Landed | Losses of separation, every kind (hours with one) | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Ordinary (round 1) | 16 | 288 | 288 | 0 | 1 | 0 | 17.02 |
+| Storms (round 1 and seed 9404) | 32 | 602 | 602 | 0 | 1 | 2 | 17.26 |
+| A landing rate (seed 9402) | 16 | 304 | 304 | 0 | 0 | 3 | 19.40 |
+| An emergency (seed 9403) | 16 | 318 | 318 | 1 (1) | 1 | 1 | 17.85 |
+| Mixed surprises (round 1) | 32 | 647 | 645 | 3 (3) | 12 | 2 | 18.58 |
+| A closed runway (seed 9401) | 16 | 363 | 355 | 6 (4) | 6 | 7 | 22.86 |
+| A change of runway, with carry-over (seeds 9302, 9305) | 48 | 899 | 899 | 13 (9) | 16 | 11 | 19.86 |
+
+A closed runway and a change of runway are where the losses are: about one loss of separation in every three or four such hours, against none in 64 hours of ordinary traffic, storms or a landing rate. The 8 aircraft not landed with a closed runway were all in one hour of 33 arrivals with the runway shut for 14 minutes, still holding when the hour ended.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
