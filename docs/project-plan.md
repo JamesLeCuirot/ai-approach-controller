@@ -3400,6 +3400,8 @@ A closed runway and a change of runway are where the losses are: about one loss 
 
 **The user's decision of 13 December.** The hold area is standard: `fly` has it on at 5 NM (`--hold-area`, `pupil.HOLD_AREA_NM`; `--hold-area 0` turns it off, and an `APPROACH_HOLD_AREA_NM` set in the environment is kept). The safety check itself still has it off where nothing sets the variable, as with the stack rule, so the teacher and the tools that do not fly are unchanged.
 
+**The level margin on fresh hours** (13 December; `runs/pupil/level_margin_fresh`). The safeguards of 6 December (`--level-margin 300 --catch-up 300`) flown in the standard of 12 December, hold area off, on the hold area's first fresh closed and change hours. Stopped after 24 of 48: one closed-runway hour jammed, with two thirds of the network's instructions kept back and 13 losses of separation (the standard 3, the hold area none). Over the 24 hours: 16 losses against 8 for the standard and 5 for the hold area; without that hour, level and slower. It stays off.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
