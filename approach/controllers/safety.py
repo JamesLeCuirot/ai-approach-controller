@@ -151,7 +151,8 @@ class SafetyCheck:
         if stack_seen is None:
             stack_seen = os.environ.get("APPROACH_STACK_SEEN", "") == "1"
         self.stack_seen = bool(stack_seen) and self.level_margin_ft > 0
-        # hold_area_nm (off; the environment variable APPROACH_HOLD_AREA_NM): a hold's airspace is protected, as a
+        # hold_area_nm (the environment variable APPROACH_HOLD_AREA_NM, off where it is not set; fly sets it, at 5 NM
+        # as standard from 13 December 2026, the user's decision: pupil.HOLD_AREA_NM): a hold's airspace is protected, as a
         # real one is. With the model's look-ahead, an aircraft holding at a fix and any other within this distance
         # of that fix are taken to be separated by height alone, wherever their predicted tracks put them: the
         # holder flies a racetrack some eight miles long, and the predicted one may be a few miles off. Of the

@@ -3398,6 +3398,8 @@ A closed runway and a change of runway are where the losses are: about one loss 
 
 **The hold area** (13 December; `runs/pupil/hold_area`; `APPROACH_HOLD_AREA_NM`, off). The fresh closed-runway hours' losses, traced, were mostly at stacks: an aircraft in a hold changing level onto one passing close to its stack, or onto another holding just below it. With the option, the safety check's look-ahead takes an aircraft holding at a fix and any other within 5 NM of that fix to be separated by height alone, wherever their predicted tracks put them, as a real hold's airspace is protected. Over 160 fresh hours (three sets of closed-runway hours, two of a change of runway, mixed surprises and ordinary traffic): 27 losses of separation of every kind against 39, a third fewer, with go-arounds (73 against 75) and pairs inside the spacing (35 against 39) a little fewer and the time about the same; six of the seven sets had as few or fewer, one had one more. A difference this size comes by chance about 20% of the time. The user's to decide.
 
+**The user's decision of 13 December.** The hold area is standard: `fly` has it on at 5 NM (`--hold-area`, `pupil.HOLD_AREA_NM`; `--hold-area 0` turns it off, and an `APPROACH_HOLD_AREA_NM` set in the environment is kept). The safety check itself still has it off where nothing sets the variable, as with the stack rule, so the teacher and the tools that do not fly are unchanged.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)

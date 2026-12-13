@@ -1505,6 +1505,7 @@ JUDGE_SOON_S, JUDGE_LATEST_S = 10, 90  # paced by the judge: the soonest a look 
 TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
 STACK_RULE = "built"  # fly --stack-rule: standard from 11 December 2026 (the user's decision)
+HOLD_AREA_NM = 5.0  # fly --hold-area: standard from 13 December 2026 (the user's decision)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
@@ -4362,6 +4363,12 @@ def main() -> None:
                         "ahead of it there; ahead: as built, and among those still on their way to a stack, none given a level at or below one more than 2 NM nearer the fix; bottom: the first part only; first: none taken out before one that began to "
                         "hold there earlier; none: no rule, as before. Not given: the environment variable if set, else "
                         "STACK_RULE")
+    a.add_argument("--hold-area", type=float, default=None, metavar="NM",
+                   help="the safety check's hold area (APPROACH_HOLD_AREA_NM; SafetyCheck.hold_area_nm): an aircraft "
+                        "holding at a fix and any other within this distance of the fix are separated by height alone "
+                        "(5 NM, standard from 13 December 2026, the user's decision, after 160 fresh hours: 27 losses "
+                        "of separation against 39; 0: off, as before). Not given: the environment variable if set "
+                        "(empty: off), else HOLD_AREA_NM")
     a.add_argument("--stack-steps", action="store_true",
                    help="an aircraft holding at a stack is stepped down a thousand feet where the level below it is "
                         "free, the lowest first, one a stack at a look, as a controller works a stack as a ladder "
@@ -4460,6 +4467,14 @@ def main() -> None:
         else:
             rule = STACK_RULE
         os.environ["APPROACH_STACK_ORDER"] = "" if rule == "none" else rule
+        # the safety check's hold area, the same way (SafetyCheck reads APPROACH_HOLD_AREA_NM)
+        if args.hold_area is not None:
+            hold_nm = args.hold_area
+        elif "APPROACH_HOLD_AREA_NM" in os.environ:
+            hold_nm = float(os.environ["APPROACH_HOLD_AREA_NM"] or 0)
+        else:
+            hold_nm = HOLD_AREA_NM
+        os.environ["APPROACH_HOLD_AREA_NM"] = f"{max(0.0, hold_nm):g}"
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
         if args.test and args.share:
