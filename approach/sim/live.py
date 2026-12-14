@@ -8,6 +8,7 @@ between. Both go through this class, so training and the benchmark run the same 
 from __future__ import annotations
 
 import math
+import os
 
 from approach import scoring
 from approach.airports.model import Airport
@@ -19,6 +20,8 @@ from approach.sim.world import World
 
 DECISION_INTERVAL_S = 5  # how often the controller is asked
 FRAME_INTERVAL_S = 4  # how often a radar frame is logged
+FLOW_FIXES = ("WILLO", "TIMBA")  # flow_cap: the stacks it looks at
+FLOW_GAP_S = 60  # flow_cap: an arrival for a stack handed over this long ago is counted as bound for it
 
 
 def frame(t: float, views) -> dict:
@@ -68,6 +71,16 @@ class LiveSession:
                                    stack_seen) if use_safety else None)
         self.pending = sorted(scenario.arrivals, key=lambda a: a.release_s)
         self.released = 0
+        # flow_cap (off; the environment variable APPROACH_FLOW_CAP, a number of aircraft): flow control, as area
+        # control holds arrivals further back when a stack is full. An arrival due to be handed over for WILLO or
+        # TIMBA while that many are holding there or bound for it (or another is already waiting for it) is held
+        # back, and handed over when there is room, where and as it would have been; its minutes are counted from
+        # when it was due (scoring: "due_t"), and one still waiting at the end counts its minutes to the end. With a
+        # runway closed, every arrival still handed over at its time filled both stacks to FL150 and doubled their
+        # levels (a fresh closed hour of 13 December 2026, flown again: 13 losses of separation, all in the stacks).
+        self.flow_cap = int(os.environ.get("APPROACH_FLOW_CAP", "0") or 0)
+        self.waiting: list = []
+        self.flow_last: dict[str, float] = {}  # fix -> when an arrival for it was last handed over
         self.t = 0
         self.frames = frames
         self.views = []
@@ -81,36 +94,65 @@ class LiveSession:
     def done(self) -> bool:
         if self.t > self.scenario.duration_s:
             return True
-        return (self.released == len(self.pending) and not self.world.pilots
+        return (self.released == len(self.pending) and not self.world.pilots and not getattr(self, "waiting", None)
                 and self.t > (self.pending[-1].release_s if self.pending else 0) + 10)
+
+    def _flow_full(self, fix: str) -> bool:
+        """flow_cap: whether the stack at ``fix`` has no room for another arrival yet: as many holding there or
+        bound for it as the cap, or one handed over for it less than FLOW_GAP_S ago (not yet told where to go)."""
+        n = sum(1 for p in self.world.pilots.values()
+                if p.hold_fix == fix or getattr(p, "direct_fix", None) == fix)
+        return n >= self.flow_cap or self.t - self.flow_last.get(fix, -1e9) < FLOW_GAP_S
 
     def _release(self) -> None:
         airport, world, log, t = self.airport, self.world, self.log, self.t
+        cap = getattr(self, "flow_cap", 0)
+        if cap:  # (flow_cap: those held back first, in turn, while there is room)
+            for a in list(self.waiting):
+                if not self._flow_full(a.fix):
+                    self.waiting.remove(a)
+                    self._hand_over(a, due=a.release_s)
         while self.released < len(self.pending) and self.pending[self.released].release_s <= t:
             a = self.pending[self.released]
-            level = f"FL{a.level_ft // 100}" if a.level_ft > airport.transition_altitude_ft else f"{a.level_ft:,} ft"
-            if a.lat is not None:
-                hdg, cas = _real_entry(a, world.wind)
-                world.spawn(a.callsign, a.actype, a.lat, a.lon, hdg, a.level_ft, cas, vs_fpm=a.vrate_fpm)
-                x, y = airport.grid.to_xy(a.lat, a.lon)
-                where = f"{(x * x + y * y) ** 0.5:.0f} NM {_compass(x, y)}"
-                log.add_event(t, "takeover", a.callsign, f"{a.callsign} ({a.actype}) handed over {where}, {level}, "
-                              f"{cas:.0f} kt", actype=a.actype, fix=a.fix)
-                held = getattr(self, "carried_holds", {}).get(a.callsign)
-                if held and a.callsign in world.pilots:  # (carried on holding: fly change_holds)
-                    p = world.pilots[a.callsign]
-                    p.hold_fix, p.hold_state, p.hold_t = held["fix"], held["state"], world.t - held["since_s"]
-                kept = getattr(self, "carried", {}).get(a.callsign)
-                if kept and a.callsign in world.pilots:  # (carried on as it was: fly change_carry)
-                    world.carry_on(world.pilots[a.callsign], kept)
-            else:
-                hold = airport.holds[a.fix]
-                pos = hold.position
-                world.spawn(a.callsign, a.actype, pos.lat, pos.lon, airport.magnetic_to_true(hold.inbound_course_mag),
-                            a.level_ft, a.speed_kt)
-                log.add_event(t, "takeover", a.callsign, f"{a.callsign} ({a.actype}) released at {a.fix}, {level}, "
-                              f"{a.speed_kt} kt", actype=a.actype, fix=a.fix)
             self.released += 1
+            if cap and a.lat is not None and a.fix in airport.holds and a.fix in FLOW_FIXES and (
+                    any(w.fix == a.fix for w in self.waiting) or self._flow_full(a.fix)):
+                self.waiting.append(a)
+                log.add_event(t, "held_upstream", a.callsign, f"{a.callsign} ({a.actype}) held back: no room at "
+                              f"{a.fix}", actype=a.actype, fix=a.fix, due_t=round(a.release_s, 1))
+                continue
+            # (flow control: one held back before a change of runway is carried on with its time before the change
+            # as a release time behind now; its minutes still count from when it was due)
+            self._hand_over(a, due=a.release_s if cap and a.release_s < t - 1 else None)
+
+    def _hand_over(self, a, due: float | None = None) -> None:
+        """An arrival handed over (released) into the session; ``due``: when it was due, if it was held back."""
+        airport, world, log, t = self.airport, self.world, self.log, self.t
+        if getattr(self, "flow_cap", 0) and a.fix:
+            self.flow_last[a.fix] = t
+        extra = {"due_t": round(due, 1)} if due is not None else {}
+        level = f"FL{a.level_ft // 100}" if a.level_ft > airport.transition_altitude_ft else f"{a.level_ft:,} ft"
+        if a.lat is not None:
+            hdg, cas = _real_entry(a, world.wind)
+            world.spawn(a.callsign, a.actype, a.lat, a.lon, hdg, a.level_ft, cas, vs_fpm=a.vrate_fpm)
+            x, y = airport.grid.to_xy(a.lat, a.lon)
+            where = f"{(x * x + y * y) ** 0.5:.0f} NM {_compass(x, y)}"
+            log.add_event(t, "takeover", a.callsign, f"{a.callsign} ({a.actype}) handed over {where}, {level}, "
+                          f"{cas:.0f} kt", actype=a.actype, fix=a.fix, **extra)
+            held = getattr(self, "carried_holds", {}).get(a.callsign)
+            if held and a.callsign in world.pilots:  # (carried on holding: fly change_holds)
+                p = world.pilots[a.callsign]
+                p.hold_fix, p.hold_state, p.hold_t = held["fix"], held["state"], world.t - held["since_s"]
+            kept = getattr(self, "carried", {}).get(a.callsign)
+            if kept and a.callsign in world.pilots:  # (carried on as it was: fly change_carry)
+                world.carry_on(world.pilots[a.callsign], kept)
+        else:
+            hold = airport.holds[a.fix]
+            pos = hold.position
+            world.spawn(a.callsign, a.actype, pos.lat, pos.lon, airport.magnetic_to_true(hold.inbound_course_mag),
+                        a.level_ft, a.speed_kt)
+            log.add_event(t, "takeover", a.callsign, f"{a.callsign} ({a.actype}) released at {a.fix}, {level}, "
+                          f"{a.speed_kt} kt", actype=a.actype, fix=a.fix, **extra)
 
     def instruct(self, instr: Instruction, notify_controller: bool = True) -> tuple[bool, str]:
         """Check an instruction with the safety check and pass it to the pilot; log it either way."""

@@ -146,7 +146,9 @@ def score(log: SessionLog, airport: Airport, runway: str) -> dict:
                 px, py = last[a["cs"]]
                 miles[a["cs"]] += math.hypot(a["x"] - px, a["y"] - py)
             last[a["cs"]] = (a["x"], a["y"])
-    released = {e["cs"]: e["t"] for e in kinds["takeover"]}
+    # (flow control, live.LiveSession.flow_cap: an arrival held back before its handover counts its minutes from
+    # when it was due, "due_t")
+    released = {e["cs"]: e.get("due_t", e["t"]) for e in kinds["takeover"]}
     landed_cs = [e["cs"] for e in landings]
     track = [miles[c] for c in landed_cs]
     minutes = [(e["t"] - released[e["cs"]]) / 60 for e in landings if e["cs"] in released]
@@ -156,6 +158,10 @@ def score(log: SessionLog, airport: Airport, runway: str) -> dict:
     end_t = max([f["t"] for f in frames] + [e["t"] for e in events], default=0.0)
     landed_t = {e["cs"]: e["t"] for e in landings}
     all_minutes = [(landed_t.get(cs, end_t) - t0) / 60 for cs, t0 in released.items()]
+    # flow control: one held back and still waiting at the end counts its minutes from when it was due to the end
+    still_held = {e["cs"]: e.get("due_t", e["t"]) for e in kinds["held_upstream"] if e["cs"] not in released}
+    all_minutes += [(end_t - t0) / 60 for t0 in still_held.values()]
+    held_back = {e["cs"] for e in kinds["held_upstream"]}
     checks = kinds["stable_check"]
     arrivals = len(kinds["takeover"])
 
@@ -170,6 +176,9 @@ def score(log: SessionLog, airport: Airport, runway: str) -> dict:
         "track_miles_per_arrival": round(sum(track) / len(track), 1) if track else "",
         "minutes_per_arrival": round(sum(minutes) / len(minutes), 1) if minutes else "",
         "minutes_per_arrival_all": round(sum(all_minutes) / len(all_minutes), 1) if all_minutes else "",
+        **({"held_upstream": len(held_back), "still_held_at_end": len(still_held),
+            "upstream_minutes": round(sum(e.get("due_t") is not None and (e["t"] - e["due_t"]) or 0.0
+                                          for e in kinds["takeover"]) / 60, 1)} if held_back else {}),
         "instructions": len(kinds["instruction"]),
         "instructions_per_arrival": round(len(kinds["instruction"]) / arrivals, 1) if arrivals else "",
         "safety_blocks": len(kinds["blocked"]),

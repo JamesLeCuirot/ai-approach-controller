@@ -3587,6 +3587,8 @@ def after_change(env, runway: str):
                            level_ft=int(round(v.alt_ft / 100.0) * 100), speed_kt=0, lat=at.lat, lon=at.lon,
                            track=v.trk, gs_kt=v.gs_kt, vrate_fpm=v.vs_fpm))
     out += [dataclasses.replace(a, release_s=round(a.release_s - s.t, 1)) for a in s.pending[s.released:]]
+    # (flow control: those held back before their handover are still to be handed over, as due)
+    out += [dataclasses.replace(a, release_s=round(a.release_s - s.t, 1)) for a in getattr(s, "waiting", [])]
     return Scenario(name=f"{s.scenario.name}_then_{runway}", title=f"{s.scenario.title}, then runway {runway}",
                     runway=runway, arrivals=out, duration_s=max(s.scenario.duration_s - s.t, 0.0) + 1800.0,
                     weather=s.scenario.weather,

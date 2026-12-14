@@ -804,3 +804,43 @@ def test_carried_on_through_a_change_of_runway():
     s.world.step(30)
     v = {x.cs: x for x in s.world.views()}["V1"]
     assert v.alt_ft > 3800.0  # (climbing on to the 5,000 ft it had been told, not levelled where it was handed over)
+
+
+def test_flow_control_holds_an_arrival_back_while_its_stack_is_full(monkeypatch):
+    """APPROACH_FLOW_CAP (off): an arrival due while as many as the cap are holding at its stack or bound for it is
+    held back, and handed over when there is room; its minutes count from when it was due."""
+    from types import SimpleNamespace
+
+    from approach import scoring
+    from approach.airports import egkk
+    from approach.scenarios import Arrival, Scenario
+    from approach.session import SessionLog
+    from approach.sim.live import FLOW_GAP_S, LiveSession
+
+    ap = egkk.load()
+
+    def arrival(cs, t, x, y, level):
+        ll = ap.grid.to_latlon(x, y)
+        return Arrival(callsign=cs, actype="A320", fix="TIMBA", release_s=t, level_ft=level, speed_kt=0,
+                       lat=ll.lat, lon=ll.lon, track=300.0, gs_kt=250.0, vrate_fpm=0.0)
+
+    arrivals = [arrival("F1", 0.0, 35.0, -20.0, 15000), arrival("F2", 10.0, 36.0, -24.0, 16000)]
+    quiet = SimpleNamespace(name="quiet", decide=lambda t, views: [], on_event=lambda e: None)
+    for cap, held in ((0, False), (1, True)):
+        monkeypatch.setenv("APPROACH_FLOW_CAP", str(cap))
+        scenario = Scenario(name="t", title="t", runway="26L", arrivals=list(arrivals), duration_s=900.0, weather=None)
+        s = LiveSession(ap, scenario, quiet, SessionLog(meta={}, map={}), seed=1, use_safety=False)
+        for _ in range(20):
+            s.tick()
+        assert ("F2" in s.world.pilots) is (not held)
+        if held:
+            s.world.pilots["F1"].hold_fix = "TIMBA"  # (told to hold there: bound for the stack)
+            for _ in range(FLOW_GAP_S + 20):
+                s.tick()
+            assert "F2" not in s.world.pilots and [w.callsign for w in s.waiting] == ["F2"]
+            del s.world.pilots["F1"]  # (gone: room again)
+            s.tick()
+            assert "F2" in s.world.pilots and not s.waiting
+            over = [e for e in s.log.events if e["kind"] == "takeover" and e["cs"] == "F2"][0]
+            assert over["due_t"] == 10.0 and over["t"] > 90.0
+            assert [e["cs"] for e in s.log.events if e["kind"] == "held_upstream"] == ["F2"]
