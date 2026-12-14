@@ -3275,7 +3275,11 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         def aboard(k: int = 0):
             ctl = take_over(env, model, share, rng, noise, drill, steady, caution, explore, turn_in, no_climbs)
             ctl.stall_s, ctl.avoid, ctl.step_stacks = stall_guard_s, avoid, stack_steps
-            tries = (Trying(env, ctl, workers=trying, draws=trying_draws, seed=seed * 31 + n + 7919 * k, gaps=trying_gaps,
+            # (APPROACH_TRY_RESEED, a control: trying's draws of crews for its copies taken from another seed, all
+            # else the same, to see how far a flight moves on that alone)
+            reseed = int(os.environ.get("APPROACH_TRY_RESEED", "0") or 0)
+            tries = (Trying(env, ctl, workers=trying, draws=trying_draws, seed=seed * 31 + n + 7919 * k + 104729 * reseed,
+                            gaps=trying_gaps,
                             idle=trying_idle,
                             turn_ins=trying_turn_ins, to_go=trying_to_go, margin_nm=trying_margin_nm,
                             catch_ft=trying_catch_ft,
