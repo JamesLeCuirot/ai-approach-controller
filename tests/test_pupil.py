@@ -344,6 +344,29 @@ def test_with_to_go_the_minutes_left_to_fly_when_a_copy_ends_count_against_a_cha
     assert abs(tries.changes[0]["gain"] - (3.0 - 0.1 * 6.0)) < 1e-9
 
 
+def test_with_look_soon_the_first_look_with_aircraft_comes_at_once_and_trouble_is_looked_at_again_soon():
+    """Trying's look_soon (off): a look with none of the pupil's aircraft about is not counted, and a look that finds
+    trouble ahead is followed by another LOOK_SOON_S after it, not LOOK_EVERY_S."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 100.0}
+    trouble = {**quiet, "losses": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+    looks = {}
+    for soon in (False, True):
+        tries, forced = _trying(standing, trouble, lambda change: dict(trouble))
+        tries.look_soon, tries.trouble_at = soon, None
+        owner = dict(tries.flight.owner)
+        tries.flight.owner.clear()
+        tries.look()  # at 600 s, none of the pupil's aircraft about
+        tries.flight.owner.update(owner)
+        for t in (610.0, 620.0, 630.0, 640.0):
+            tries.env.session.t = t
+            tries.look()
+        looks[soon] = tries.stats["looks"]
+    assert looks[False] == 1  # the empty look at 600 s counted: the next at 630 s, then none till 660 s
+    assert looks[True] == 4  # at 610 s at once, then every 10 s while there is trouble ahead
+    assert P.LOOK_SOON_S == 10
+
+
 def test_a_pair_that_passes_within_the_margin_of_a_loss_of_separation_counts_in_a_copy():
     def ac(cs, x, y, alt, loc=False):
         return SimpleNamespace(cs=cs, x=x, y=y, alt_ft=alt, loc=loc)

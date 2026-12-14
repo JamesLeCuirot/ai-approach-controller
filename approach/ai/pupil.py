@@ -1502,6 +1502,7 @@ def _hour_counts() -> dict[tuple[str, int], tuple[str, int]]:
 # ---- trying before speaking ----------------------------------------------------------------------------------
 LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
 JUDGE_SOON_S, JUDGE_LATEST_S = 10, 90  # paced by the judge: the soonest a look follows another, and the longest wait
+LOOK_SOON_S = 10  # fly --look-soon: how soon a look follows one that found trouble ahead
 TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
 STACK_RULE = "built"  # fly --stack-rule: standard from 11 December 2026 (the user's decision)
@@ -2103,7 +2104,7 @@ class Trying:
                  level_holds: bool = True, second: bool = False, record: bool = False,
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
                  way_in: bool = False, shorter: bool = False, priority: bool = False, urgent_weight: float = 0.0,
-                 urgent_way: bool = False, traffic_turns: bool = False, hold_weight: float = 0.0,
+                 urgent_way: bool = False, traffic_turns: bool = False, hold_weight: float = 0.0, look_soon: bool = False,
                  traffic_margin: tuple[float, float] | None = None):
         from approach.ai.lookahead import LookAhead
 
@@ -2120,6 +2121,11 @@ class Trying:
         # (practice sessions 15 and 41, 7 December 2026: an arrival coming down north-west of the field through a
         # Heathrow departure)
         self.traffic_turns = traffic_turns
+        # look_soon (off): a look with none of the pupil's aircraft about is not counted, so the first look with
+        # some comes at once (at the start of a session, and after a change of runway, the first came some 40 s in:
+        # on a fresh change hour of 13 December 2026 a loss began at 40 s with nothing looked at since the change);
+        # and a look that finds trouble ahead is followed by another LOOK_SOON_S after it, not LOOK_EVERY_S.
+        self.look_soon, self.trouble_at = look_soon, None
         # hold_weight, traffic_margin (stage 3, off): see HOLD_TROUBLE_S and TRAFFIC_MARGIN. Arrivals the departure
         # controller stops departures for, in the departures' way at 6,000 to 7,000 ft where real arrivals keep to
         # 9,000 to 14,000 ft (on the 48 practice hours it stopped 60 departures for 185 minutes, the real arrivals
@@ -2279,8 +2285,12 @@ class Trying:
         here = {v.cs for v in world.views() if flight.owner.get(v.cs) == "pupil"}
         marked = False
         if self.judge is None:
-            if since < LOOK_EVERY_S:
+            soon = getattr(self, "look_soon", False) and self.trouble_at is not None and self.trouble_at == self.last_look
+            if since < (LOOK_SOON_S if soon else LOOK_EVERY_S):
                 return
+            if getattr(self, "look_soon", False) and not here:
+                return  # (not counted: the first look with some of the pupil's aircraft comes at once)
+            self.stats["looks_soon"] += soon
         else:  # (an aircraft the judge has not seen yet counts as marked: it is looked at)
             top = max((flight.judged.get(cs, 1.0) for cs in here), default=0.0)
             marked = top >= self.judge[1]
@@ -2322,6 +2332,8 @@ class Trying:
             involved.update(b.get("cells", ()))
             involved.update(a for a, _ in b.get("holds", ()))  # (hold_weight: an arrival a departure is stopped for)
         involved &= here
+        if involved and getattr(self, "look_soon", False):
+            self.trouble_at = t
         if not involved:
             if getattr(self, "way_in", False) and self._way_in(t, here, seeds, base):
                 return
@@ -3168,6 +3180,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_second: bool = False, trying_judge: tuple[float, float] | None = None,
         trying_sift: bool = False, trying_quicker: bool = False,
         trying_way_in: bool = False, trying_shorter: bool = False, trying_traffic_turns: bool = False,
+        trying_look_soon: bool = False,
         trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None, stall_guard_s: float = 0.0, avoid: bool = False, stack_steps: bool = False,
         trying_draws: int = TRY_DRAWS,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
@@ -3270,6 +3283,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                             quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
                             traffic_turns=trying_traffic_turns, hold_weight=trying_hold_weight,
+                            look_soon=trying_look_soon,
                             traffic_margin=trying_traffic_margin,
                             way_slowed=trying_way_slowed, final_levels=trying_final_levels,
                             priority=trying_priority, urgent_weight=trying_urgent_weight,
@@ -4341,6 +4355,10 @@ def main() -> None:
     a.add_argument("--sift", action="store_true",
                    help="with --trying: try each change with the first set of crews alone, and fly the other sets "
                         "only for the six that helped most there")
+    a.add_argument("--look-soon", action="store_true",
+                   help="with --trying: a look with none of the pupil's aircraft about is not counted, so the first "
+                        "with some comes at once (after a change of runway too), and a look that finds trouble ahead "
+                        "is followed by another LOOK_SOON_S after it (Trying look_soon, off)")
     a.add_argument("--traffic-turns", action="store_true",
                    help="with --trying and --departures or --others: an aircraft a copy shows losing separation with "
                         "a departure or the other traffic is tried on turns of 30 and 60 degrees either way, held for "
@@ -4506,6 +4524,7 @@ def main() -> None:
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
                             trying_traffic_turns=args.traffic_turns, trying_hold_weight=args.hold_weight,
+                            trying_look_soon=args.look_soon,
                             trying_traffic_margin=TRAFFIC_MARGIN if args.traffic_margin else None,
                             stall_guard_s=args.stall_guard * 60.0, avoid=args.avoid, trying_draws=args.draws,
                             stack_steps=args.stack_steps,
