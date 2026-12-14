@@ -3423,10 +3423,14 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                 samples += a.samples
         row = episode_row(info)
         urgent = (info.get("emergencies") or [None])[0]
+        flow = info.get("scores") or {}  # (flow control: arrivals held back before their handover, and their minutes)
         rows.append({"session": s["id"], "runway": turned["runway"] if turned else ctl.geo["runway"],
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
                      "approaches_broken_off": broken.total(),
+                     **({"held_upstream": flow.get("held_upstream", 0), "still_held_at_end": flow.get("still_held_at_end", 0),
+                         "upstream_minutes": flow.get("upstream_minutes", 0.0)}
+                        if (os.environ.get("APPROACH_FLOW_CAP") or "0") != "0" else {}),
                      **({"stack_steps": len(ctl.steps) + (len(first["ctl"].steps) if first else 0)}
                         if stack_steps else {}),
                      **({"stalls_taken_in": len(ctl.stalls) + (len(first["ctl"].stalls) if first else 0)}
@@ -3587,8 +3591,9 @@ def after_change(env, runway: str):
                            level_ft=int(round(v.alt_ft / 100.0) * 100), speed_kt=0, lat=at.lat, lon=at.lon,
                            track=v.trk, gs_kt=v.gs_kt, vrate_fpm=v.vs_fpm))
     out += [dataclasses.replace(a, release_s=round(a.release_s - s.t, 1)) for a in s.pending[s.released:]]
-    # (flow control: those held back before their handover are still to be handed over, as due)
-    out += [dataclasses.replace(a, release_s=round(a.release_s - s.t, 1)) for a in getattr(s, "waiting", [])]
+    # (flow control: those held back before their handover are still to be handed over, at once; the first part
+    # counted their minutes to the change, so the second counts them from it)
+    out += [dataclasses.replace(a, release_s=0.0) for a in getattr(s, "waiting", [])]
     return Scenario(name=f"{s.scenario.name}_then_{runway}", title=f"{s.scenario.title}, then runway {runway}",
                     runway=runway, arrivals=out, duration_s=max(s.scenario.duration_s - s.t, 0.0) + 1800.0,
                     weather=s.scenario.weather,
@@ -3633,8 +3638,11 @@ def joined(before: dict, after: dict, carried: int) -> dict:
     both count). The other scores are the second part's."""
     a, b = before["scores"], after["scores"]
     n_a, n_b = int(a.get("arrivals") or 0), int(b.get("arrivals") or 0)
-    n = max(n_a + n_b - carried, 1)
-    minutes = float(a.get("minutes_per_arrival_all") or 0.0) * n_a + float(b.get("minutes_per_arrival_all") or 0.0) * n_b
+    # (flow control: minutes per arrival is over those handed over and those still held back at the end of a part;
+    # those held back at the change are handed over in the second part, and counted once)
+    all_a, all_b = int(a.get("minutes_all_n") or n_a), int(b.get("minutes_all_n") or n_b)
+    n = max(all_a + all_b - carried - int(a.get("still_held_at_end") or 0), 1)
+    minutes = float(a.get("minutes_per_arrival_all") or 0.0) * all_a + float(b.get("minutes_per_arrival_all") or 0.0) * all_b
     counts = dict(after["counts"])
     for k, v in before["counts"].items():
         if isinstance(v, (int, float)) and not isinstance(v, bool):
@@ -3646,7 +3654,11 @@ def joined(before: dict, after: dict, carried: int) -> dict:
         stacks["who"] = list(before["stacks"]["who"]) + list(after["stacks"]["who"])
     return {**after, "counts": counts, "gaps": list(before.get("gaps", [])) + list(after.get("gaps", [])),
             "stacks": stacks,
-            "scores": {**b, "arrivals": n_a + n_b - carried, "minutes_per_arrival_all": round(minutes / n, 1)},
+            "scores": {**b, "arrivals": n_a + n_b - carried, "minutes_per_arrival_all": round(minutes / n, 1),
+                       **({"held_upstream": int(a.get("held_upstream") or 0) + int(b.get("held_upstream") or 0),
+                           "upstream_minutes": round(float(a.get("upstream_minutes") or 0)
+                                                     + float(b.get("upstream_minutes") or 0), 1)}
+                          if a.get("held_upstream") or b.get("held_upstream") else {})},
             **({"emergencies": before["emergencies"]} if before.get("emergencies") else {})}
 
 

@@ -176,7 +176,7 @@ def score(log: SessionLog, airport: Airport, runway: str) -> dict:
         "track_miles_per_arrival": round(sum(track) / len(track), 1) if track else "",
         "minutes_per_arrival": round(sum(minutes) / len(minutes), 1) if minutes else "",
         "minutes_per_arrival_all": round(sum(all_minutes) / len(all_minutes), 1) if all_minutes else "",
-        **({"held_upstream": len(held_back), "still_held_at_end": len(still_held),
+        **({"held_upstream": len(held_back), "still_held_at_end": len(still_held), "minutes_all_n": len(all_minutes),
             "upstream_minutes": round(sum(e.get("due_t") is not None and (e["t"] - e["due_t"]) or 0.0
                                           for e in kinds["takeover"]) / 60, 1)} if held_back else {}),
         "instructions": len(kinds["instruction"]),
