@@ -33,5 +33,18 @@ stacks: pairs at one level drifting within three miles, and climbs and descents 
 
 The rule against making a predicted loss closer is below all three flights of the standard, and had no cascade.
 Flown again reseeded (`deeperr`), it did cascade on the closed hour 1 (9 losses, the control 13 on the same draws)
-and had 4 on change hour 15 (the control 8). Paused there for the test hours; to be finished. Flow control as built
+and had 4 on change hour 15 (the control 8). Finished on 15 December, the rule's two flights against the standard's
+three on the same 48 hours:
+
+| 48 fresh hours | Losses of separation | Hours with one | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- |
+| The standard: own flights, reseeded once, twice | 11, 40, 23 (mean 25) | 9, 15, 11 | 16, 16, 13 | 16, 9, 14 | 21.04, 20.73, 20.73 |
+| No closer: on the standard's draws, on the first reseed's | 9, 27 (mean 18) | 8, 14 | 22, 19 | 12, 17 | 21.18, 20.78 |
+
+On the same draws it had fewer losses both times (9 against 11, 27 against 40); hour by hour on the first reseed's
+draws it was better in 9 hours and worse in 3, on the standard's in 7 and 6. The gain is mostly in the cascades
+(the closed hour 1 with 9 against 13, change hour 15 with 4 against 8), not in fewer hours with a loss, and it costs
+some five go-arounds in 48 hours. A third fewer losses on the mean, but with this much noise not proven.
+
+Flow control as built
 (a stack counted full at eight holding or bound for it) does not stop the cascades.
