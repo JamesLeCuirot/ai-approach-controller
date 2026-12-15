@@ -46,5 +46,10 @@ draws it was better in 9 hours and worse in 3, on the standard's in 7 and 6. The
 (the closed hour 1 with 9 against 13, change hour 15 with 4 against 8), not in fewer hours with a loss, and it costs
 some five go-arounds in 48 hours. A third fewer losses on the mean, but with this much noise not proven.
 
+No harm elsewhere: on the hold area's fresh hours with no surprise (seed 9304, 16 hours) the rule flew as the standard
+did (no loss, 2 go-arounds, 17.04 against 17.03 minutes per arrival), and on those with mixed surprises (seed 9301,
+32 hours) it had 3 losses against 2, 13 go-arounds against 14, 4 pairs inside the spacing against 5, 18.58 against
+18.56 minutes.
+
 Flow control as built
 (a stack counted full at eight holding or bound for it) does not stop the cascades.
