@@ -174,7 +174,8 @@ class SafetyCheck:
         # a fix or to hold at it is checked as a heading towards the fix would be (as with the level margin, whose
         # third rule it is, but alone). An aircraft sent to hold at a fix where another held at its level was not.
         self.check_routes = os.environ.get("APPROACH_CHECK_ROUTES", "") == "1" and lookahead == "model"
-        # no_deeper (off; APPROACH_NO_DEEPER set to 1; with the model's look-ahead): where the look-ahead has a loss
+        # no_deeper (APPROACH_NO_DEEPER set to 1, which fly does as standard from 15 December 2026, the user's
+        # decision; off where it is not set; with the model's look-ahead): where the look-ahead has a loss
         # of separation with the same aircraft both with an instruction and without it, coming no sooner with it,
         # the instruction is still blocked if it brings the two closer at their closest (by more than NO_DEEPER of
         # the way to the minima). On fresh hours of 13 December 2026, two side by side at the edge of the minima

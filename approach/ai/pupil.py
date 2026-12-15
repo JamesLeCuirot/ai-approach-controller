@@ -1507,6 +1507,7 @@ TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
 STACK_RULE = "built"  # fly --stack-rule: standard from 11 December 2026 (the user's decision)
 HOLD_AREA_NM = 5.0  # fly --hold-area: standard from 13 December 2026 (the user's decision)
+NO_CLOSER = True  # fly --no-closer: standard from 15 December 2026 (the user's decision)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
@@ -4405,6 +4406,13 @@ def main() -> None:
                         "(5 NM, standard from 13 December 2026, the user's decision, after 160 fresh hours: 27 losses "
                         "of separation against 39; 0: off, as before). Not given: the environment variable if set "
                         "(empty: off), else HOLD_AREA_NM")
+    a.add_argument("--no-closer", choices=("on", "off"), default=None,
+                   help="the safety check's no-closer rule (APPROACH_NO_DEEPER; SafetyCheck.no_deeper): where the "
+                        "look-ahead already has a loss of separation between two aircraft, an instruction that brings "
+                        "them closer at their closest is blocked (on, standard from 15 December 2026, the user's "
+                        "decision, after 48 fresh surprise hours each flown twice: 36 losses of separation against "
+                        "51 on the same draws, and 48 more hours without harm; off: as before). Not given: the environment "
+                        "variable if set (1: on, anything else off), else NO_CLOSER")
     a.add_argument("--stack-steps", action="store_true",
                    help="an aircraft holding at a stack is stepped down a thousand feet where the level below it is "
                         "free, the lowest first, one a stack at a look, as a controller works a stack as a ladder "
@@ -4511,6 +4519,14 @@ def main() -> None:
         else:
             hold_nm = HOLD_AREA_NM
         os.environ["APPROACH_HOLD_AREA_NM"] = f"{max(0.0, hold_nm):g}"
+        # the safety check's no-closer rule, the same way (SafetyCheck reads APPROACH_NO_DEEPER)
+        if args.no_closer is not None:
+            no_closer = args.no_closer == "on"
+        elif "APPROACH_NO_DEEPER" in os.environ:
+            no_closer = os.environ["APPROACH_NO_DEEPER"] == "1"
+        else:
+            no_closer = NO_CLOSER
+        os.environ["APPROACH_NO_DEEPER"] = "1" if no_closer else ""
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
         if args.test and args.share:
