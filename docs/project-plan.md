@@ -3382,6 +3382,16 @@ The surprise network flying through a change (`--surprise-for-changes`), the cho
 
 Every arrival landed (the stall guard brought in the two that would have been left holding). 1,910 departures went, waiting 1.39 minutes on average; the departure controller held 102 for 313 minutes. The losses were in sessions 43, 74 (between arrivals; 74 lost separation on 9 December too) and 59 (with a departure). The network held 31 aircraft in stacks, 3 taken off out of turn and none from above; the real controllers on the same hours held 305, 26 taken off out of turn and 15 from above (`scripts/real_stack_test120.py`).
 
+**The 120 test hours with the standard of 15 December** (the user's go of 16 December; `runs/pupil/test120_45_standard_15_december.csv`, `runs/pupil/fly_test120_45.sh`, from `main` at b858f60). As on 12 December, with the hold area and the no-closer rule added; flown once, to report only.
+
+| 120 test sessions, 1,785 arrivals | Landed | Losses of separation between arrivals | with a departure | with other traffic | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The standard of 12 December (its three flights) | 1,785 | 2, 4, 0 | 1, 0, 0 | 0, 1, 1 | 3, 0, 2 | 3, 6, 12 | 17.11, 17.10, 17.16 |
+| The standard of 15 December | 1,785 | 1 | 0 | 0 | 5 | 3 | 17.14 |
+| The real controllers, the same hours scored by the same code | 1,785 | 4 | 5 | 0 | 14 | | 17.8 |
+
+One loss of separation of every kind (session 34, between arrivals), against the real controllers' 9, and five go-arounds against their 14. That's within the spread of the 12 December standard's three flights, so the hold area and the no-closer rule neither help nor harm on ordinary traffic, as their fresh-hour checks found. 1,909 departures went, waiting 1.37 minutes on average; the departure controller held 98 for 295 minutes. The network held 34 aircraft in stacks, 3 taken off out of turn and none from above (the real controllers on the same hours held 305, 26 out of turn and 15 from above).
+
 **Every surprise on fresh hours, with the standard of 12 December** (13 December; `runs/pupil/stocktake_fresh`, with round 1's and the change sets' records). Training-day hours never used to choose anything, so a fair baseline for each surprise (the eight busiest practice hours have chosen between many setups and favour the standard):
 
 | Fresh training-day hours | Hours | Arrivals | Landed | Losses of separation, every kind (hours with one) | Go-arounds | Pairs inside the spacing | Minutes per arrival |
