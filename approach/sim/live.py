@@ -81,6 +81,13 @@ class LiveSession:
         self.flow_cap = int(os.environ.get("APPROACH_FLOW_CAP", "0") or 0)
         self.waiting: list = []
         self.flow_last: dict[str, float] = {}  # fix -> when an arrival for it was last handed over
+        # flow_recent (with flow_cap; the environment variable APPROACH_FLOW_RECENT set to "count"): an arrival for a
+        # stack handed over less than FLOW_GAP_S ago, and not yet holding there or bound for it, is counted towards
+        # the cap, rather than holding back the next for FLOW_GAP_S whatever the count. As first built, flow control
+        # also held back arrivals on fresh ordinary hours (16 December 2026), one or two an hour, where no stack was
+        # anywhere near full, and the hours lost separation that the standard's did not.
+        self.flow_count_recent = os.environ.get("APPROACH_FLOW_RECENT", "") == "count"
+        self.flow_recent: dict[str, list] = {}  # flow_recent: fix -> [(time handed over, callsign)]
         self.t = 0
         self.frames = frames
         self.views = []
@@ -99,10 +106,16 @@ class LiveSession:
 
     def _flow_full(self, fix: str) -> bool:
         """flow_cap: whether the stack at ``fix`` has no room for another arrival yet: as many holding there or
-        bound for it as the cap, or one handed over for it less than FLOW_GAP_S ago (not yet told where to go)."""
-        n = sum(1 for p in self.world.pilots.values()
-                if p.hold_fix == fix or getattr(p, "direct_fix", None) == fix)
-        return n >= self.flow_cap or self.t - self.flow_last.get(fix, -1e9) < FLOW_GAP_S
+        bound for it as the cap, or one handed over for it less than FLOW_GAP_S ago (not yet told where to go).
+        flow_recent: as many holding there, bound for it or handed over for it less than FLOW_GAP_S ago as the
+        cap."""
+        bound = {cs for cs, p in self.world.pilots.items()
+                 if p.hold_fix == fix or getattr(p, "direct_fix", None) == fix}
+        if getattr(self, "flow_count_recent", False):
+            recent = {cs for t0, cs in self.flow_recent.get(fix, ())
+                      if self.t - t0 < FLOW_GAP_S and cs in self.world.pilots and cs not in bound}
+            return len(bound) + len(recent) >= self.flow_cap
+        return len(bound) >= self.flow_cap or self.t - self.flow_last.get(fix, -1e9) < FLOW_GAP_S
 
     def _release(self) -> None:
         airport, world, log, t = self.airport, self.world, self.log, self.t
@@ -130,6 +143,9 @@ class LiveSession:
         airport, world, log, t = self.airport, self.world, self.log, self.t
         if getattr(self, "flow_cap", 0) and a.fix:
             self.flow_last[a.fix] = t
+            if getattr(self, "flow_count_recent", False):
+                self.flow_recent[a.fix] = [(t0, cs) for t0, cs in self.flow_recent.get(a.fix, ())
+                                           if t - t0 < FLOW_GAP_S] + [(t, a.callsign)]
         extra = {"due_t": round(due, 1)} if due is not None else {}
         level = f"FL{a.level_ft // 100}" if a.level_ft > airport.transition_altitude_ft else f"{a.level_ft:,} ft"
         if a.lat is not None:

@@ -844,3 +844,43 @@ def test_flow_control_holds_an_arrival_back_while_its_stack_is_full(monkeypatch)
             over = [e for e in s.log.events if e["kind"] == "takeover" and e["cs"] == "F2"][0]
             assert over["due_t"] == 10.0 and over["t"] > 90.0
             assert [e["cs"] for e in s.log.events if e["kind"] == "held_upstream"] == ["F2"]
+
+
+def test_flow_control_counting_recent_handovers_lets_a_quiet_stack_take_two(monkeypatch):
+    """APPROACH_FLOW_RECENT=count (with APPROACH_FLOW_CAP): an arrival handed over for a stack less than FLOW_GAP_S
+    ago counts towards the cap instead of holding back the next whatever the count, so a stack with room takes two
+    handed over ten seconds apart, and a full one still holds the second back."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.scenarios import Arrival, Scenario
+    from approach.session import SessionLog
+    from approach.sim.live import LiveSession
+
+    ap = egkk.load()
+
+    def arrival(cs, t, x, y, level):
+        ll = ap.grid.to_latlon(x, y)
+        return Arrival(callsign=cs, actype="A320", fix="TIMBA", release_s=t, level_ft=level, speed_kt=0,
+                       lat=ll.lat, lon=ll.lon, track=300.0, gs_kt=250.0, vrate_fpm=0.0)
+
+    arrivals = [arrival("F1", 0.0, 35.0, -20.0, 15000), arrival("F2", 10.0, 36.0, -24.0, 16000)]
+    quiet = SimpleNamespace(name="quiet", decide=lambda t, views: [], on_event=lambda e: None)
+    monkeypatch.setenv("APPROACH_FLOW_RECENT", "count")
+    for cap, held in ((2, False), (1, True)):
+        monkeypatch.setenv("APPROACH_FLOW_CAP", str(cap))
+        scenario = Scenario(name="t", title="t", runway="26L", arrivals=list(arrivals), duration_s=900.0, weather=None)
+        s = LiveSession(ap, scenario, quiet, SessionLog(meta={}, map={}), seed=1, use_safety=False)
+        for _ in range(20):
+            s.tick()
+        assert ("F2" in s.world.pilots) is (not held)
+        assert [w.callsign for w in s.waiting] == (["F2"] if held else [])
+    # without it, as first built: the second is held back for FLOW_GAP_S even with room
+    monkeypatch.delenv("APPROACH_FLOW_RECENT")
+    monkeypatch.setenv("APPROACH_FLOW_CAP", "2")
+    scenario = Scenario(name="t", title="t", runway="26L", arrivals=list(arrivals), duration_s=900.0, weather=None)
+    s = LiveSession(ap, scenario, quiet, SessionLog(meta={}, map={}), seed=1, use_safety=False)
+    for _ in range(20):
+        s.tick()
+    assert "F2" not in s.world.pilots
+
