@@ -884,3 +884,66 @@ def test_flow_control_counting_recent_handovers_lets_a_quiet_stack_take_two(monk
         s.tick()
     assert "F2" not in s.world.pilots
 
+
+def test_closure_hold_holds_arrivals_back_while_the_runway_is_closed(monkeypatch):
+    """APPROACH_CLOSURE_HOLD (off): an arrival due while a closure is told and not yet reopening (less the hold's
+    minutes) is held back, and those held back are handed over in turn after it, one every CLOSURE_GAP_S, with their
+    minutes counted from when they were due. A change of runway (a closure longer than CLOSURE_LONGEST_S) is not
+    held for, and without the variable nothing is held."""
+    from types import SimpleNamespace
+
+    from approach.airports import egkk
+    from approach.scenarios import Arrival, Scenario
+    from approach.session import SessionLog
+    from approach.sim.live import CLOSURE_GAP_S, LiveSession
+
+    ap = egkk.load()
+
+    def arrival(cs, t, x, y):
+        ll = ap.grid.to_latlon(x, y)
+        return Arrival(callsign=cs, actype="A320", fix="TIMBA", release_s=t, level_ft=15000, speed_kt=0,
+                       lat=ll.lat, lon=ll.lon, track=300.0, gs_kt=250.0, vrate_fpm=0.0)
+
+    arrivals = [arrival("C0", 0.0, 35.0, -20.0), arrival("C1", 120.0, 36.0, -24.0), arrival("C2", 130.0, 37.0, -26.0)]
+    quiet = SimpleNamespace(name="quiet", decide=lambda t, views: [], on_event=lambda e: None)
+
+    def session(closed, hold):
+        if hold is None:
+            monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)
+        else:
+            monkeypatch.setenv("APPROACH_CLOSURE_HOLD", hold)
+        scenario = Scenario(name="t", title="t", runway="26L", arrivals=list(arrivals), duration_s=1800.0, weather=None)
+        s = LiveSession(ap, scenario, quiet, SessionLog(meta={}, map={}), seed=1, use_safety=False)
+        s.world.closed = closed
+        return s
+
+    shut = [{"from_s": 200.0, "to_s": 500.0, "told_s": 100.0}]
+    s = session(shut, "0")
+    for _ in range(150):
+        s.tick()
+    assert "C0" in s.world.pilots and [a.callsign for a in s.closure_waiting] == ["C1", "C2"]
+    while s.t < 500:
+        s.tick()
+    assert [a.callsign for a in s.closure_waiting] == ["C1", "C2"]  # (held until it reopens)
+    s.tick()
+    assert "C1" in s.world.pilots and [a.callsign for a in s.closure_waiting] == ["C2"]
+    for _ in range(CLOSURE_GAP_S - 2):
+        s.tick()
+    assert "C2" not in s.world.pilots  # (one at a time)
+    for _ in range(3):
+        s.tick()
+    assert "C2" in s.world.pilots and not s.closure_waiting
+    over = [e for e in s.log.events if e["kind"] == "takeover" and e["cs"] == "C1"][0]
+    assert over["due_t"] == 120.0 and over["t"] >= 500.0
+    # with five minutes' lead, handed over from five minutes before it reopens
+    s = session(shut, "5")
+    while s.t < 205:
+        s.tick()
+    assert "C1" in s.world.pilots and [a.callsign for a in s.closure_waiting] == ["C2"]
+    # a change of runway is not held for, and nothing is held without the variable
+    for closed, hold in (([{"from_s": 100.0, "to_s": 100.0 + 3600.0, "told_s": 100.0}], "0"), (shut, None)):
+        s = session(closed, hold)
+        for _ in range(150):
+            s.tick()
+        assert "C2" in s.world.pilots and not s.closure_waiting
+

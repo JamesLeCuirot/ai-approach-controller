@@ -22,6 +22,8 @@ DECISION_INTERVAL_S = 5  # how often the controller is asked
 FRAME_INTERVAL_S = 4  # how often a radar frame is logged
 FLOW_FIXES = ("WILLO", "TIMBA")  # flow_cap: the stacks it looks at
 FLOW_GAP_S = 60  # flow_cap: an arrival for a stack handed over this long ago is counted as bound for it
+CLOSURE_GAP_S = 90  # closure_hold: after the runway reopens, those held back are handed over one this often
+CLOSURE_LONGEST_S = 1800  # closure_hold: a closure longer than this is a change of runway, not held for
 
 
 def frame(t: float, views) -> dict:
@@ -87,6 +89,17 @@ class LiveSession:
         # also held back arrivals on fresh ordinary hours (16 December 2026), one or two an hour, where no stack was
         # anywhere near full, and the hours lost separation that the standard's did not.
         self.flow_count_recent = os.environ.get("APPROACH_FLOW_RECENT", "") == "count"
+        # closure_hold (off; the environment variable APPROACH_CLOSURE_HOLD, a number of minutes, 0 or more): with
+        # the runway closed, area control stops sending arrivals in. An arrival due to be handed over from when a
+        # closure is told (or begins, if not told) until that many minutes before it reopens is held back, and those
+        # held back are handed over after that, in turn, one every CLOSURE_GAP_S, where and as they would have been;
+        # their minutes are counted from when they were due, as with flow control. A closure that is a change of
+        # runway (with a cutoff, or longer than CLOSURE_LONGEST_S) is not held for: the other end is open. The user's
+        # go of 16 December 2026, after the stacks overflowed on closed hours whatever the controllers' rules did.
+        hold = os.environ.get("APPROACH_CLOSURE_HOLD", "")
+        self.closure_hold = float(hold) * 60.0 if hold != "" else None
+        self.closure_waiting: list = []
+        self.closure_last = -1e9  # closure_hold: when one held back was last handed over
         self.flow_recent: dict[str, list] = {}  # flow_recent: fix -> [(time handed over, callsign)]
         self.t = 0
         self.frames = frames
@@ -102,6 +115,7 @@ class LiveSession:
         if self.t > self.scenario.duration_s:
             return True
         return (self.released == len(self.pending) and not self.world.pilots and not getattr(self, "waiting", None)
+                and not getattr(self, "closure_waiting", None)
                 and self.t > (self.pending[-1].release_s if self.pending else 0) + 10)
 
     def _flow_full(self, fix: str) -> bool:
@@ -117,8 +131,27 @@ class LiveSession:
             return len(bound) + len(recent) >= self.flow_cap
         return len(bound) >= self.flow_cap or self.t - self.flow_last.get(fix, -1e9) < FLOW_GAP_S
 
+    def _closure_until(self, t: float) -> float | None:
+        """closure_hold: while arrivals are held back for a closure, when that stops (the closure's reopening less
+        the hold's lead); None when none is."""
+        lead = getattr(self, "closure_hold", None)
+        if lead is None:
+            return None
+        for c in self.world.closed:
+            if c.get("after") is not None or c["to_s"] - c["from_s"] > CLOSURE_LONGEST_S:
+                continue
+            start, end = min(c["from_s"], c.get("told_s", c["from_s"])), c["to_s"] - lead
+            if start <= t < end:
+                return end
+        return None
+
     def _release(self) -> None:
         airport, world, log, t = self.airport, self.world, self.log, self.t
+        if getattr(self, "closure_hold", None) is not None and self.closure_waiting and self._closure_until(t) is None \
+                and t - self.closure_last >= CLOSURE_GAP_S:  # (closure_hold: the next held back, in turn)
+            a = self.closure_waiting.pop(0)
+            self.closure_last = t
+            self._hand_over(a, due=a.release_s)
         cap = getattr(self, "flow_cap", 0)
         if cap:  # (flow_cap: those held back first, in turn, while there is room)
             for a in list(self.waiting):
@@ -128,6 +161,12 @@ class LiveSession:
         while self.released < len(self.pending) and self.pending[self.released].release_s <= t:
             a = self.pending[self.released]
             self.released += 1
+            if getattr(self, "closure_hold", None) is not None and (
+                    self._closure_until(t) is not None or self.closure_waiting):
+                self.closure_waiting.append(a)
+                log.add_event(t, "held_upstream", a.callsign, f"{a.callsign} ({a.actype}) held back: the runway is "
+                              f"closed", actype=a.actype, fix=a.fix, due_t=round(a.release_s, 1))
+                continue
             if cap and a.lat is not None and a.fix in airport.holds and a.fix in FLOW_FIXES and (
                     any(w.fix == a.fix for w in self.waiting) or self._flow_full(a.fix)):
                 self.waiting.append(a)

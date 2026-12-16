@@ -3431,7 +3431,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      "approaches_broken_off": broken.total(),
                      **({"held_upstream": flow.get("held_upstream", 0), "still_held_at_end": flow.get("still_held_at_end", 0),
                          "upstream_minutes": flow.get("upstream_minutes", 0.0)}
-                        if (os.environ.get("APPROACH_FLOW_CAP") or "0") != "0" else {}),
+                        if (os.environ.get("APPROACH_FLOW_CAP") or "0") != "0"
+                        or os.environ.get("APPROACH_CLOSURE_HOLD", "") != "" else {}),
                      **({"stack_steps": len(ctl.steps) + (len(first["ctl"].steps) if first else 0)}
                         if stack_steps else {}),
                      **({"stalls_taken_in": len(ctl.stalls) + (len(first["ctl"].stalls) if first else 0)}
@@ -3595,6 +3596,7 @@ def after_change(env, runway: str):
     # (flow control: those held back before their handover are still to be handed over, at once; the first part
     # counted their minutes to the change, so the second counts them from it)
     out += [dataclasses.replace(a, release_s=0.0) for a in getattr(s, "waiting", [])]
+    out += [dataclasses.replace(a, release_s=0.0) for a in getattr(s, "closure_waiting", [])]
     return Scenario(name=f"{s.scenario.name}_then_{runway}", title=f"{s.scenario.title}, then runway {runway}",
                     runway=runway, arrivals=out, duration_s=max(s.scenario.duration_s - s.t, 0.0) + 1800.0,
                     weather=s.scenario.weather,
