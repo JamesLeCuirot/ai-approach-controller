@@ -190,7 +190,13 @@ class SafetyCheck:
         # "free" (APPROACH_STACK_LEVELS=free): as "left", and ``free_levels`` tells a controller it may ask for a level
         # that is free (free_level) when its hold or direct is refused for the level: a refusal alone left an arrival
         # with no place to wait, flying on to the stack at the level that was taken.
-        self.stack_levels = {"1": "1", "left": "left", "free": "left"}.get(os.environ.get("APPROACH_STACK_LEVELS", ""), "")
+        # "holders" (APPROACH_STACK_LEVELS=holders): only a level change for an aircraft holding at a fix, onto a level
+        # another holding there has or has not yet left (within STACK_VACATED_FT): the move that set off a closed
+        # runway's cascade on 15 December 2026 (one in a hold climbed onto the level of the next above, let through
+        # as each was already in a predicted loss). "1", "left" and "free" also refused arrivals' directs and holds,
+        # and on fresh ordinary and change hours blocked ten times as many instructions as the standard did.
+        self.stack_levels = {"1": "1", "left": "left", "free": "left", "holders": "holders"}.get(
+            os.environ.get("APPROACH_STACK_LEVELS", ""), "")
         self.free_levels = os.environ.get("APPROACH_STACK_LEVELS", "") == "free"
         self.of_stack: dict[str, str] = {}
         # stack_order (off; the environment variable APPROACH_STACK_ORDER set to "first", "bottom" or "built"): a
@@ -496,6 +502,15 @@ class SafetyCheck:
         of separation were of this kind: an aircraft stepped down to 8,000 ft while the one leaving that level
         was 700 ft below it, and one taken off the stack a minute and a half after another, given the same
         6,000 ft, that turned inside it (2.9 NM)."""
+        if getattr(self, "stack_levels", "") == "holders":
+            if instr.kind != "altitude" or getattr(me, "phase", "") != "holding" or not getattr(me, "fix", None):
+                return True, ""
+            level = float(instr.value)
+            for v in by_cs.values():
+                if v.cs != me.cs and getattr(v, "phase", "") == "holding" and getattr(v, "fix", None) == me.fix and (
+                        abs(float(v.target_alt) - level) < 500.0 or abs(float(v.alt_ft) - level) < STACK_VACATED_FT):
+                    return False, f"{v.cs} is holding at that level at {me.fix}"
+            return True, ""
         if instr.kind == "altitude":
             fix, level = self._of(me), float(instr.value)
         elif instr.kind in ("hold", "direct"):

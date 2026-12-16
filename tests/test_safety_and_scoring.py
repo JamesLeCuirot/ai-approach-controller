@@ -219,6 +219,32 @@ def test_with_stack_levels_one_level_goes_to_one_aircraft_in_a_stack():
     assert rule(Instruction("B", "altitude", 7000), by_cs["B"], by_cs)[0] is True
 
 
+
+def test_with_stack_levels_holders_only_a_holder_is_kept_off_another_holders_level():
+    """stack_levels "holders" (APPROACH_STACK_LEVELS=holders): an aircraft holding at a fix is refused a level another
+    holding there has, or has not yet left; nothing else is looked at (an arrival on its way, a hold or a direct)."""
+    from types import SimpleNamespace
+
+    from approach.controllers.base import Instruction
+    from approach.controllers.safety import SafetyCheck
+
+    def view(cs, fix, level, phase="holding", alt=None):
+        return SimpleNamespace(cs=cs, fix=fix, target_alt=level, alt_ft=level if alt is None else alt, phase=phase)
+
+    by_cs = {v.cs: v for v in (view("A", "TIMBA", 13000.0), view("B", "TIMBA", 12000.0),
+                               view("C", "TIMBA", 14000.0, alt=14600.0), view("D", "TIMBA", 14000.0, phase="arriving"),
+                               view("W", "WILLO", 15000.0))}
+    check = SafetyCheck.__new__(SafetyCheck)
+    check.stack_levels, check.of_stack = "holders", {}
+    rule = check._one_level
+    assert rule(Instruction("B", "altitude", 13000), by_cs["B"], by_cs)[0] is False  # A holds at FL130
+    assert rule(Instruction("A", "altitude", 15000), by_cs["A"], by_cs)[0] is False  # C, at 14,600 ft, has not left the levels near it
+    assert rule(Instruction("A", "altitude", 16000), by_cs["A"], by_cs)[0] is True
+    assert rule(Instruction("W", "altitude", 13000), by_cs["W"], by_cs)[0] is True  # another stack
+    assert rule(Instruction("D", "altitude", 13000), by_cs["D"], by_cs)[0] is True  # not yet holding
+    assert rule(Instruction("D", "hold", "TIMBA"), by_cs["D"], by_cs)[0] is True
+    assert rule(Instruction("B", "heading", 90), by_cs["B"], by_cs)[0] is True
+
 def test_with_stack_levels_left_a_level_is_an_aircrafts_until_it_has_left_it_behind():
     """stack_levels "left" (APPROACH_STACK_LEVELS=left): a level is refused while another aircraft of the stack is
     still within 900 ft of it, whatever it has been given since; and an aircraft taken out of its hold still counts
