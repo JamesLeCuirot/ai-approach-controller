@@ -547,6 +547,40 @@ def test_a_crew_turns_away_from_a_storm_cell_and_back_onto_its_way(airport):
     assert storms.inside(world.storms, world.storms[0]["x"], world.storms[0]["y"], world.t)
 
 
+
+def test_with_handover_clear_an_arrival_is_handed_over_already_round_a_cell(airport):
+    """handover_clear (with avoid_weather): an arrival handed over with a storm cell just ahead is put straight onto the
+    heading its crew would take round it, and does not go in; without it, the crew is still turning from its handover
+    heading when it reaches the cell's edge, as on the fresh storm hours of 17 December 2026."""
+    import math
+
+    from approach.geo import heading_difference
+    from approach.sim.world import World
+
+    hold = airport.holds["WILLO"]
+    hdg = airport.magnetic_to_true(hold.inbound_course_mag)
+    x0, y0 = airport.xy(hold.position)
+    ahead = math.radians(hdg)
+
+    def fly(clear: bool):
+        world = World(airport, "26L", seed=4)
+        # a cell of 3 NM radius, standing still, its edge 1.5 NM ahead of where the arrival is handed over
+        world.storms = [{"x": x0 + 4.5 * math.sin(ahead), "y": y0 + 4.5 * math.cos(ahead), "r": 3.0, "vx": 0.0, "vy": 0.0}]
+        world.avoid_weather, world.handover_clear = True, clear
+        world.spawn("TEST1", "A320", hold.position.lat, hold.position.lon, hdg, 8000, 220)
+        world.step(1)
+        first = world.views()[0].hdg
+        inside = False
+        for _ in range(24):
+            world.step(5)
+            inside = inside or world.views()[0].in_cell
+        return first, inside
+
+    first, inside = fly(True)
+    assert abs(heading_difference(first, hdg)) >= 10.0 and not inside  # round it from the start
+    first, inside = fly(False)
+    assert abs(heading_difference(first, hdg)) < 10.0 and inside  # still turning when it gets there
+
 def test_a_crew_leaves_its_hold_when_a_storm_cell_comes_to_it(airport):
     """With avoid_weather a crew holding leaves the hold when a cell reaches its holding area: it flies away from the
     cell and says so; the view no longer shows it holding."""

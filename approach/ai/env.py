@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import csv
 import math
+import os
 import random
 from datetime import date, datetime, timezone
 
@@ -503,6 +504,9 @@ class SpeedEnv(gym.Env if gym else object):
         # crews_avoid: the simulated crews turn away from a cell by themselves (World.avoid_weather), as real ones
         # do; each time one turns off its way is counted (counts["weather_deviations"], at the session's end)
         self.session.world.avoid_weather = bool(options.get("crews_avoid"))
+        # handover_clear (APPROACH_HANDOVER_CLEAR set to 1; with crews_avoid): arrivals handed over clear of cells
+        self.session.world.handover_clear = bool(options.get("crews_avoid")) and \
+            os.environ.get("APPROACH_HANDOVER_CLEAR", "") == "1"
         getattr(self.controller, "rules", self.controller).storms = self.storms  # (a planner with weather=True)
         if getattr(self.session, "safety", None) is not None:
             self.session.safety.storms = self.storms

@@ -595,6 +595,13 @@ class World:
         # avoid_weather: crews turn away from a storm cell by themselves (see AVOID_AHEAD_S); off, they fly into one
         # if they are told to, or if it drifts over their way (every result before 6 December 2026, evening)
         self.avoid_weather = False
+        # handover_clear (with avoid_weather; off unless set): an arrival whose way ahead runs into a storm cell when
+        # it is handed over is handed over already flying the heading its crew would take round it, as if the crew
+        # had been going round it before the boundary, not still turning from its handover heading. On 100 fresh
+        # storm hours (17 December 2026) every cell entry was an arrival handed over under two miles from a drifting
+        # cell and inside it within 32 seconds, still turning (the user's decision: hand over clear of cells).
+        self.handover_clear = False
+        self._clear_pending: set[str] = set()
         self.deviations = 0  # how many times a crew has turned off its way for weather
         self._wanted: dict[str, float] = {}  # avoid_weather: the heading each crew would be flying but for weather
         self._seen: dict[str, AircraftView] = {}  # ... and where each aircraft is, this second
@@ -695,6 +702,8 @@ class World:
             p.spd_set = cas_kt
         self.pilots[cs] = p
         self._wanted[cs] = hdg_true % 360.0  # (avoid_weather: until it is told anything, the heading it came on)
+        if self.avoid_weather and self.storms and getattr(self, "handover_clear", False):
+            self._clear_pending.add(cs)  # (handover_clear: put on its way round any cell at its first look)
 
     CREW_FIELDS = tuple(_BOUNDS) + ("descent_u", "descent_profile", "expedite_profile", "drift_lasting", "drift_z",
                                     "final_slowing_kt_s", "final_cap_kt_s")
@@ -989,7 +998,17 @@ class World:
                 events += self._go_around_tick(p, v)
             elif p.cleared:
                 events += self._approach_tick(p, v)
-            if watch and cs in self._wanted and int(self.t) % AVOID_EVERY_S == 0:
+            if watch and cs in getattr(self, "_clear_pending", ()):
+                self._clear_pending.discard(cs)
+                if cs in self._wanted and not (p.loc or p.gs or p.phase == "go_around"):
+                    got = self._round_weather(p, v, self._wanted[cs])
+                    i = self._idx(cs)
+                    if p.around is not None and i >= 0:  # (already round it: no turn to fly first)
+                        self.bs.traf.hdg[i] = got
+                        self.bs.traf.ap.trk[i] = got
+                        self._last_hdg.pop(cs, None)
+                        self._hdg(cs, self._wanted[cs])
+            elif watch and cs in self._wanted and int(self.t) % AVOID_EVERY_S == 0:
                 self._hdg(cs, self._wanted[cs])  # the crew looks again: round the weather, or back onto its way
 
         if self._weather_said:
