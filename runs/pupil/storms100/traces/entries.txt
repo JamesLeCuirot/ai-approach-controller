@@ -1,0 +1,8 @@
+storms_34 EZY39WB entered at 2050: 11 s after handover, deepest 0.99 NM inside, vect
+storms_34 EZY83LH entered at 3110: 30 s after handover, deepest 1.09 NM inside, vect
+storms_49 EZY41MV entered at 1010: 32 s after handover, deepest 0.75 NM inside, vect
+storms_55 EZY26HM entered at 2450: 26 s after handover, deepest 0.38 NM inside, vect
+storms_57 EZY18UG entered at 2100: 14 s after handover, deepest 0.01 NM inside, vect
+storms_58 WUK7PW entered at 1840: 17 s after handover, deepest 0.52 NM inside, vect
+storms_58 EZY18WN entered at 1970: 14 s after handover, deepest 0.94 NM inside, vect
+storms_97 EFW83X entered at 820: 17 s after handover, deepest 0.44 NM inside, vect

@@ -19,4 +19,14 @@ The gate isn't met. The 16 storm hours of the stocktake (`../stocktake_17dec`) h
 which these 100 show was partly luck: about one hour in sixteen has an entry and one in fourteen a loss.
 
 An entry is counted when an aircraft that was outside every cell is inside one, so it includes a cell moving onto an
-aircraft as well as an aircraft flown into a cell. Which of these the 9 were is the next thing to trace.
+aircraft as well as an aircraft flown into a cell.
+
+**What the entries were** (`traces/`: the six hours flown again with every position, each aircraft's `in_cell` and the
+cells kept, by `keep_storm.py`; each came out as it had). Every entry traced was an arrival handed over less than two
+miles from the edge of a cell drifting towards it, and inside it 11 to 32 seconds after handover, 0.01 to 1.09 NM deep,
+still on the heading it was handed over on (`entries.txt`; 8 of the 9, the ninth too brief for positions kept every
+five seconds). The crews were already turning away (one from 154° to 225° in the first minute) and the network's
+directs to the stacks were being refused because their way went through the weather. No aircraft was flown into a cell
+by an instruction. In reality the crew and the area controller would have been going round the cell before the
+handover. Whether the simulated world should do the same (hand an arrival over already clear of a cell, or draw cells
+clear of where arrivals are handed over) is a change to the world, so the user's decision.
