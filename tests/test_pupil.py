@@ -2103,6 +2103,7 @@ def test_the_cutoff_and_the_climb_out_check_are_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_HOLD_AREA_NM", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_NO_DEEPER", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)  # (main sets it too)
     for extra, on in (([], True), (["--no-change-cutoff", "--no-departures-clear", "--no-change-carry"], False)):
         got.clear()
         monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
@@ -2133,6 +2134,7 @@ def test_the_built_stack_rule_is_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_HOLD_AREA_NM", raising=False)  # (main sets it: put back as it was afterwards)
     monkeypatch.delenv("APPROACH_NO_DEEPER", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)  # (main sets it too)
     for env, extra, want in ((None, [], "built"), (None, ["--stack-rule", "none"], ""),
                              (None, ["--stack-rule", "bottom"], "bottom"), ("", [], ""), ("first", [], "first"),
                              ("first", ["--stack-rule", "built"], "built")):
@@ -2169,6 +2171,7 @@ def test_the_hold_area_is_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_STACK_ORDER", raising=False)  # (main sets it: put back as it was afterwards)
     monkeypatch.delenv("APPROACH_NO_DEEPER", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)  # (main sets it too)
     for env, extra, want in ((None, [], "5"), (None, ["--hold-area", "0"], "0"), (None, ["--hold-area", "3"], "3"),
                              ("", [], "0"), ("0", [], "0"), ("4", [], "4"), ("0", ["--hold-area", "5"], "5")):
         if env is None:
@@ -2214,6 +2217,7 @@ def test_the_no_closer_rule_is_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_STACK_ORDER", raising=False)  # (main sets it: put back as it was afterwards)
     monkeypatch.delenv("APPROACH_HOLD_AREA_NM", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)  # (main sets it too)
     for env, extra, want in ((None, [], "1"), (None, ["--no-closer", "off"], ""), (None, ["--no-closer", "on"], "1"),
                              ("", [], ""), ("0", [], ""), ("1", [], "1"), ("", ["--no-closer", "on"], "1"),
                              ("1", ["--no-closer", "off"], "")):
@@ -2257,7 +2261,7 @@ def test_the_closure_hold_is_standard(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pupil, "fly", fake_fly)
     monkeypatch.setattr(pupil, "load_model", lambda p: None)
-    for var in ("APPROACH_STACK_ORDER", "APPROACH_HOLD_AREA_NM", "APPROACH_NO_DEEPER"):
+    for var in ("APPROACH_STACK_ORDER", "APPROACH_HOLD_AREA_NM", "APPROACH_NO_DEEPER", "APPROACH_HANDOVER_CLEAR"):
         monkeypatch.delenv(var, raising=False)  # (main sets them: put back as they were afterwards)
     for env, extra, want in ((None, [], "5"), (None, ["--closure-hold", "off"], ""),
                              (None, ["--closure-hold", "0"], "0"), (None, ["--closure-hold", "3"], "3"),
@@ -2295,3 +2299,38 @@ def test_the_closure_hold_is_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD")
     assert hold() is None
 
+
+def test_handover_clear_of_storm_cells_is_standard(monkeypatch, tmp_path):
+    """The user's decision of 17 December 2026: fly has arrivals handed over clear of storm cells unless told otherwise
+    (--handover-clear off; an APPROACH_HANDOVER_CLEAR set in the environment is kept, 1 being on). The world's side is
+    test_with_handover_clear_an_arrival_is_handed_over_already_round_a_cell in test_world.py."""
+    import os
+    import sys
+
+    import pytest
+
+    from approach.ai import pupil
+
+    class Flown(Exception):
+        pass
+
+    def fake_fly(model, sessions, *a, **k):
+        raise Flown
+
+    monkeypatch.setattr(pupil, "fly", fake_fly)
+    monkeypatch.setattr(pupil, "load_model", lambda p: None)
+    for var in ("APPROACH_STACK_ORDER", "APPROACH_HOLD_AREA_NM", "APPROACH_NO_DEEPER", "APPROACH_CLOSURE_HOLD"):
+        monkeypatch.delenv(var, raising=False)  # (main sets them: put back as they were afterwards)
+    for env, extra, want in ((None, [], "1"), (None, ["--handover-clear", "off"], ""),
+                             (None, ["--handover-clear", "on"], "1"), ("", [], ""), ("1", [], "1"),
+                             ("", ["--handover-clear", "on"], "1"), ("1", ["--handover-clear", "off"], "")):
+        if env is None:
+            monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)
+        else:
+            monkeypatch.setenv("APPROACH_HANDOVER_CLEAR", env)
+        monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
+                                          "--out", str(tmp_path / "f")] + extra)
+        with pytest.raises(Flown):
+            pupil.main()
+        assert os.environ["APPROACH_HANDOVER_CLEAR"] == want
+    assert pupil.HANDOVER_CLEAR is True

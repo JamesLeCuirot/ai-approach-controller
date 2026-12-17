@@ -1508,6 +1508,7 @@ TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble
 STACK_RULE = "built"  # fly --stack-rule: standard from 11 December 2026 (the user's decision)
 HOLD_AREA_NM = 5.0  # fly --hold-area: standard from 13 December 2026 (the user's decision)
 NO_CLOSER = True  # fly --no-closer: standard from 15 December 2026 (the user's decision)
+HANDOVER_CLEAR = True  # fly --handover-clear: standard from 17 December 2026 (the user's decision)
 CLOSURE_HOLD_MIN = 5.0  # fly --closure-hold: standard from 17 December 2026 (the user's decision)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
@@ -4416,6 +4417,14 @@ def main() -> None:
                         "user's decision, after 32 fresh closed-runway hours: 7 losses of separation against 18, at "
                         "half a minute more per arrival; off: every arrival handed over at its time, as before). Not "
                         "given: the environment variable if set (empty: off), else CLOSURE_HOLD_MIN")
+    a.add_argument("--handover-clear", choices=("on", "off"), default=None,
+                   help="the world's handover clear of storm cells (APPROACH_HANDOVER_CLEAR; with --crews-avoid and "
+                        "storms): an arrival whose way ahead at handover runs into a cell is handed over already on the "
+                        "heading its crew would take round it, as if it had been deviating before the boundary (on, "
+                        "standard from 17 December 2026, the user's decision, after 100 fresh storm hours: no aircraft "
+                        "into a cell against 9, losses of separation level at 8; off: handed over on its heading, as "
+                        "before). Not given: the environment variable if set (1: on, anything else off), else "
+                        "HANDOVER_CLEAR")
     a.add_argument("--no-closer", choices=("on", "off"), default=None,
                    help="the safety check's no-closer rule (APPROACH_NO_DEEPER; SafetyCheck.no_deeper): where the "
                         "look-ahead already has a loss of separation between two aircraft, an instruction that brings "
@@ -4545,6 +4554,14 @@ def main() -> None:
         else:
             hold = f"{CLOSURE_HOLD_MIN:g}"
         os.environ["APPROACH_CLOSURE_HOLD"] = hold
+        # the world's handover clear of storm cells, the same way (env.py reads APPROACH_HANDOVER_CLEAR)
+        if args.handover_clear is not None:
+            clear = args.handover_clear == "on"
+        elif "APPROACH_HANDOVER_CLEAR" in os.environ:
+            clear = os.environ["APPROACH_HANDOVER_CLEAR"] == "1"
+        else:
+            clear = HANDOVER_CLEAR
+        os.environ["APPROACH_HANDOVER_CLEAR"] = "1" if clear else ""
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
         if args.test and args.share:
