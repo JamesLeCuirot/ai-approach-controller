@@ -1,0 +1,35 @@
+
+=== arrivals part 1 t 1668: EZY6474 / VLG77EC
+ 1510 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.1 | VLG77EC  vect  8194ft  -985 hdg  60 220kt tgt  8000 WILLO cell 25.8 || 15.14 NM 1194 ft
+ 1520 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.1 | VLG77EC  vect  8025ft -1022 hdg  60 220kt tgt  8000 WILLO cell 25.3 || 14.47 NM 1025 ft
+ 1530 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.1 | VLG77EC  vect  8000ft    +0 hdg  61 220kt tgt  8000 WILLO cell 24.8 || 13.80 NM 1000 ft
+ 1540 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.1 | VLG77EC  vect  8000ft    +0 hdg  61 220kt tgt  8000 WILLO cell 24.3 || 13.17 NM 1000 ft
+ 1550 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.2 | VLG77EC  hold  7939ft -1008 hdg  61 222kt tgt  7000       cell 23.8 || 12.55 NM  939 ft
+ 1560 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.2 | VLG77EC  hold  7771ft  -989 hdg  61 227kt tgt  7000       cell 23.3 || 11.95 NM  771 ft
+ 1570 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.3 | VLG77EC  hold  7595ft -1023 hdg  61 230kt tgt  3000       cell 22.8 || 11.38 NM  595 ft
+ 1580 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.4 | VLG77EC  hold  7410ft -1153 hdg  63 230kt tgt  7000       cell 22.3 || 10.86 NM  410 ft
+ 1590 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.5 | VLG77EC  vect  7231ft -1059 hdg  59 230kt tgt  3000       cell 21.9 || 10.43 NM  231 ft
+ 1600 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.7 | VLG77EC  vect  7075ft  -907 hdg  41 230kt tgt  3000       cell 21.3 || 9.84 NM   75 ft
+ 1610 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 18.8 | VLG77EC  vect  6930ft  -888 hdg  23 228kt tgt  3000       cell 20.7 || 9.11 NM   70 ft
+ 1620 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 19.0 | VLG77EC  vect  6759ft -1034 hdg   4 223kt tgt  3000       cell 20.0 || 8.20 NM  241 ft
+ 1630 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 19.2 | VLG77EC  vect  6612ft  -662 hdg 344 218kt tgt  3000       cell 19.4 || 7.15 NM  388 ft
+ 1640 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 19.4 | VLG77EC  vect  6499ft  -732 hdg 324 214kt tgt  3000       cell 18.9 || 6.04 NM  501 ft
+ 1650 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 19.6 | VLG77EC  vect  6376ft  -682 hdg 304 210kt tgt  3000       cell 18.6 || 4.89 NM  624 ft
+ 1660 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 19.8 | VLG77EC  vect  6244ft  -804 hdg 283 210kt tgt  3000       cell 18.5 || 3.74 NM  756 ft
+ 1670 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 20.0 | VLG77EC  vect  6103ft  -753 hdg 266 213kt tgt  3000       cell 18.7 || 2.64 NM  897 ft
+ 1680 | EZY6474  vect  7000ft    +0 hdg 134 220kt tgt  7000 WILLO cell 20.2 | VLG77EC  vect  6001ft  -532 hdg 260 217kt tgt  3000       cell 19.0 || 1.64 NM  999 ft
+      1540 instruction VLG77EC, hold at WILLO
+      1540 instruction VLG77EC, descend flight level 70
+      1540 instruction VLG77EC, speed 230 knots
+      1560 blocked     VLG77EC, turn left heading 275 (blocked: would bring it within 2.9 NM and 0 ft of EZY6474 in about 80 s)
+      1560 instruction VLG77EC, descend altitude 3,000 ft
+      1570 blocked     VLG77EC, turn left heading 275 (blocked: would bring it within 2.6 NM and 675 ft of EZY6474 in about 80 s)
+      1570 instruction VLG77EC, descend flight level 70
+      1580 instruction VLG77EC, turn left heading 275
+      1580 instruction VLG77EC, descend altitude 3,000 ft
+      1590 instruction VLG77EC, turn left heading 270
+      1600 instruction VLG77EC, speed 210 knots
+      1610 instruction VLG77EC, turn left heading 265
+      1630 instruction VLG77EC, turn left heading 260
+      1650 instruction VLG77EC, turn left heading 255
+      1660 instruction VLG77EC, speed 220 knots

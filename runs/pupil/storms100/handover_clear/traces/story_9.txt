@@ -1,0 +1,50 @@
+
+=== arrivals part 1 t 1076: BAW38W / EFW337J
+  920 | BAW38W   vect  4000ft    +0 hdg 277 180kt tgt  4000       cell 23.9 | EFW337J  vect  3734ft -1144 hdg 282 224kt tgt  3000       cell 26.4 || 3.19 NM  266 ft
+  930 | BAW38W   vect  4000ft    +0 hdg 277 180kt tgt  4000       cell 23.7 | EFW337J  vect  3578ft  -894 hdg 282 221kt tgt  3000       cell 26.1 || 3.19 NM  422 ft
+  940 | BAW38W   vect  4000ft    +0 hdg 277 180kt tgt  4000       cell 23.5 | EFW337J  vect  3388ft -1225 hdg 282 218kt tgt  3000       cell 25.9 || 3.18 NM  612 ft
+  950 | BAW38W   vect  3963ft  -703 hdg 287 178kt tgt  3000       cell 23.3 | EFW337J  vect  3186ft -1258 hdg 283 215kt tgt  3000       cell 25.8 || 3.20 NM  777 ft
+  960 | BAW38W   vect  3879ft  -447 hdg 310 174kt tgt  3000       cell 23.0 | EFW337J  vect  3003ft -1080 hdg 293 212kt tgt  3000       cell 25.5 || 3.35 NM  876 ft
+  970 | BAW38W   vect  3782ft  -612 hdg 334 173kt tgt  3000       cell 22.6 | EFW337J  vect  3000ft    +0 hdg 315 207kt tgt  3000       cell 25.2 || 3.52 NM  782 ft
+  980 | BAW38W   vect  3672ft  -691 hdg 353 172kt tgt  3000       cell 22.1 | EFW337J  vect  3000ft    +0 hdg 337 200kt tgt  3000       cell 24.7 || 3.65 NM  672 ft
+  990 | BAW38W   vect  3561ft  -623 hdg 359 167kt tgt  3000       cell 21.6 | EFW337J  vect  3000ft    +0 hdg   0 193kt tgt  3000       cell 24.2 || 3.66 NM  561 ft
+ 1000 | BAW38W   vect  3460ft  -560 hdg   2 163kt tgt  3000       cell 21.1 | EFW337J  vect  3000ft    +0 hdg  24 187kt tgt  3000       cell 23.6 || 3.56 NM  460 ft
+ 1010 | BAW38W   vect  3363ft  -619 hdg   2 160kt tgt  3000       cell 20.6 | EFW337J  vect  3000ft    +0 hdg  37 180kt tgt  3000       cell 23.2 || 3.39 NM  363 ft
+ 1020 | BAW38W   vect  3265ft  -615 hdg   2 160kt tgt  3000       cell 20.1 | EFW337J  vect  3000ft    +0 hdg  40 180kt tgt  3000       cell 22.8 || 3.27 NM  265 ft
+ 1030 | BAW38W   vect  3152ft  -731 hdg   2 160kt tgt  3000       cell 19.7 | EFW337J  vect  3000ft    +0 hdg  47 176kt tgt  3000       cell 22.4 || 3.18 NM  152 ft
+ 1040 | BAW38W   vect  3043ft  -567 hdg  15 160kt tgt  3000       cell 19.2 | EFW337J  vect  3000ft    +0 hdg  51 169kt tgt  3000       cell 22.1 || 3.17 NM   43 ft
+ 1050 | BAW38W   vect  3000ft    +0 hdg  41 162kt tgt  3000       cell 18.8 | EFW337J  vect  3000ft    +0 hdg  51 163kt tgt  3000       cell 21.8 || 3.22 NM    0 ft
+ 1060 | BAW38W   vect  3000ft    +0 hdg  66 164kt tgt  3000       cell 18.6 | EFW337J  vect  3000ft    +0 hdg  52 160kt tgt  3000       cell 21.5 || 3.21 NM    0 ft
+ 1070 | BAW38W   vect  3000ft    +0 hdg  91 167kt tgt  3000       cell 18.5 | EFW337J  vect  3000ft    +0 hdg  51 160kt tgt  3000       cell 21.3 || 3.05 NM    0 ft
+ 1080 | BAW38W   vect  3000ft    +0 hdg 101 170kt tgt  3000       cell 18.7 | EFW337J  vect  3000ft    +0 hdg  51 160kt tgt  3000       cell 21.0 || 2.77 NM    0 ft
+ 1090 | BAW38W   vect  3000ft    +0 hdg  96 170kt tgt  3000       cell 18.8 | EFW337J  vect  3000ft    +0 hdg  49 160kt tgt  3000       cell 20.7 || 2.51 NM    0 ft
+       900 blocked     EFW337J, turn right heading 290 (blocked: would bring it within 3.0 NM and 354 ft of BAW38W in about 30 s)
+       900 blocked     BAW38W, turn left heading 245 (blocked: would bring it within 3.0 NM and 214 ft of EFW337J in about 20 s)
+       910 blocked     EFW337J, turn right heading 300 (blocked: would bring it within 3.0 NM and 356 ft of BAW38W in about 20 s)
+       910 instruction EFW337J, speed 180 knots
+       910 blocked     BAW38W, turn left heading 245 (blocked: would bring it within 3.0 NM and 356 ft of EFW337J in about 20 s)
+       920 blocked     EFW337J, turn right heading 345 (blocked: would bring it within 2.9 NM and 544 ft of BAW38W in about 20 s)
+       920 blocked     BAW38W, turn left heading 245 (blocked: would bring it within 3.0 NM and 544 ft of EFW337J in about 20 s)
+       930 blocked     EFW337J, turn right heading 345 (blocked: would bring it within 2.9 NM and 696 ft of BAW38W in about 20 s)
+       930 blocked     BAW38W, turn left heading 240 (blocked: would bring it within 3.0 NM and 696 ft of EFW337J in about 20 s)
+       940 blocked     EFW337J, turn right heading 005 (blocked: would bring it within 2.9 NM and 882 ft of BAW38W in about 20 s)
+       940 instruction BAW38W, turn right heading 045
+       940 instruction BAW38W, descend altitude 3,000 ft
+       940 instruction BAW38W, speed 160 knots
+       950 instruction EFW337J, turn right heading 005
+       950 blocked     BAW38W, turn left heading 275 (blocked: would bring it within 2.9 NM and 746 ft of EFW337J in about 20 s)
+       960 instruction BAW38W, turn right heading 010
+       960 instruction BAW38W, speed 180 knots
+       960 instruction EFW337J, turn right heading 025
+       970 instruction BAW38W, turn right heading 360
+       970 instruction BAW38W, speed 160 knots
+       980 instruction EFW337J, turn right heading 035
+       990 instruction BAW38W, cleared ILS approach runway 08R
+       990 instruction EFW337J, turn right heading 040
+      1020 instruction EFW337J, turn right heading 050
+      1020 instruction EFW337J, speed 160 knots
+      1030 instruction BAW38W, turn right heading 045
+      1039 pilot       BAW38W localiser captured 13.7 NM out
+      1040 instruction BAW38W, speed 170 knots
+      1080 instruction EFW337J, turn left heading 045
+      1080 instruction EFW337J, cleared ILS approach runway 08R

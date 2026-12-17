@@ -1,0 +1,51 @@
+
+=== arrivals part 1 t 2128: BAW25K / EZY47TQ
+ 1970 | BAW25K   vect  9506ft  -953 hdg  74 220kt tgt  7000 WILLO cell 14.3 | EZY47TQ  vect  7923ft +1558 hdg 282 250kt tgt  8000       cell 27.8 || 21.63 NM 1583 ft
+ 1980 | BAW25K   vect  9374ft  -661 hdg  74 220kt tgt  7000 WILLO cell 14.7 | EZY47TQ  vect  8000ft    +0 hdg 282 250kt tgt  8000       cell 27.4 || 20.21 NM 1374 ft
+ 1990 | BAW25K   vect  9245ft  -878 hdg  73 220kt tgt  7000 WILLO cell 15.2 | EZY47TQ  hold  8000ft    +0 hdg 288 250kt tgt  8000       cell 26.9 || 18.72 NM 1245 ft
+ 2000 | BAW25K   vect  9088ft  -958 hdg  73 220kt tgt  7000 WILLO cell 15.6 | EZY47TQ  vect  8000ft    +0 hdg 292 249kt tgt  8000       cell 26.6 || 17.35 NM 1088 ft
+ 2010 | BAW25K   vect  8948ft  -708 hdg  73 220kt tgt  7000 WILLO cell 16.1 | EZY47TQ  hold  8000ft    +0 hdg 293 248kt tgt  8000       cell 26.2 || 15.97 NM  948 ft
+ 2020 | BAW25K   vect  8795ft -1108 hdg  71 220kt tgt  7000 WILLO cell 16.6 | EZY47TQ  hold  8000ft    +0 hdg 308 249kt tgt  8000       cell 26.0 || 14.65 NM  795 ft
+ 2030 | BAW25K   vect  8610ft -1156 hdg  71 220kt tgt  7000 WILLO cell 17.2 | EZY47TQ  vect  8000ft    +0 hdg 310 245kt tgt  8000       cell 26.0 || 13.45 NM  610 ft
+ 2040 | BAW25K   vect  8441ft  -914 hdg  71 220kt tgt  7000 WILLO cell 17.7 | EZY47TQ  hold  8000ft    +0 hdg 310 246kt tgt  8000       cell 25.9 || 12.20 NM  441 ft
+ 2050 | BAW25K   vect  8283ft  -919 hdg  71 220kt tgt  7000 WILLO cell 18.3 | EZY47TQ  vect  8000ft    +0 hdg 310 247kt tgt  8000       cell 25.9 || 11.04 NM  283 ft
+ 2060 | BAW25K   vect  8139ft  -808 hdg  71 220kt tgt  7000 WILLO cell 18.9 | EZY47TQ  hold  8000ft    +0 hdg 314 247kt tgt  8000       cell 25.9 || 9.84 NM  139 ft
+ 2070 | BAW25K   hold  8013ft  -711 hdg  71 220kt tgt  7000       cell 19.5 | EZY47TQ  vect  8000ft    +0 hdg 314 247kt tgt  8000       cell 26.0 || 8.74 NM   13 ft
+ 2080 | BAW25K   vect  7903ft  -648 hdg  63 220kt tgt  3000       cell 20.1 | EZY47TQ  hold  7955ft -1039 hdg 310 247kt tgt  7000       cell 26.0 || 7.58 NM   52 ft
+ 2090 | BAW25K   vect  7768ft  -950 hdg  46 223kt tgt  3000       cell 20.8 | EZY47TQ  vect  7771ft -1067 hdg 308 247kt tgt  3000       cell 26.1 || 6.54 NM    3 ft
+ 2100 | BAW25K   vect  7584ft -1144 hdg  30 229kt tgt  3000       cell 21.5 | EZY47TQ  vect  7603ft  -888 hdg 292 243kt tgt  3000       cell 26.0 || 5.46 NM   19 ft
+ 2110 | BAW25K   vect  7398ft -1096 hdg  14 234kt tgt  3000       cell 22.3 | EZY47TQ  vect  7458ft  -758 hdg 278 239kt tgt  3000       cell 25.8 || 4.38 NM   60 ft
+ 2120 | BAW25K   vect  7233ft  -940 hdg 359 239kt tgt  3000       cell 23.0 | EZY47TQ  vect  7312ft -1028 hdg 271 235kt tgt  3000       cell 25.4 || 3.42 NM   79 ft
+ 2130 | BAW25K   vect  7046ft -1202 hdg 344 245kt tgt  3000       cell 23.6 | EZY47TQ  vect  7133ft -1168 hdg 268 231kt tgt  3000       cell 25.1 || 2.76 NM   87 ft
+ 2140 | BAW25K   vect  6844ft -1123 hdg 329 250kt tgt  3000       cell 24.1 | EZY47TQ  vect  6944ft  -956 hdg 266 227kt tgt  3000       cell 24.7 || 2.51 NM  100 ft
+      1980 instruction EZY47TQ, hold at TIMBA
+      1990 instruction EZY47TQ, turn left heading 280
+      1990 instruction EZY47TQ, speed 220 knots
+      2000 instruction EZY47TQ, hold at TIMBA
+      2000 instruction EZY47TQ, speed 250 knots
+      2010 blocked     EZY47TQ, turn left heading 270 (blocked: would bring it within 2.9 NM and 462 ft of BAW25K in about 90 s)
+      2010 instruction EZY47TQ, speed 220 knots
+      2020 instruction EZY47TQ, turn left heading 270
+      2030 instruction EZY47TQ, hold at TIMBA
+      2030 instruction EZY47TQ, speed 250 knots
+      2040 instruction EZY47TQ, turn left heading 270
+      2040 instruction EZY47TQ, speed 220 knots
+      2050 instruction EZY47TQ, hold at TIMBA
+      2050 instruction EZY47TQ, speed 250 knots
+      2060 instruction BAW25K, hold at WILLO
+      2060 instruction EZY47TQ, turn left heading 270
+      2060 instruction EZY47TQ, speed 220 knots
+      2070 instruction BAW25K, turn left heading 275
+      2070 instruction BAW25K, descend altitude 3,000 ft
+      2070 instruction EZY47TQ, hold at TIMBA
+      2070 instruction EZY47TQ, descend flight level 70
+      2070 instruction EZY47TQ, speed 250 knots
+      2080 instruction EZY47TQ, turn left heading 270
+      2080 instruction EZY47TQ, descend altitude 3,000 ft
+      2080 instruction EZY47TQ, speed 220 knots
+      2080 instruction BAW25K, speed 250 knots
+      2090 instruction EZY47TQ, turn left heading 265
+      2090 instruction EZY47TQ, speed 180 knots
+      2100 instruction BAW25K, turn left heading 270
+      2120 instruction BAW25K, turn left heading 265
+      2130 instruction BAW25K, turn left heading 260

@@ -1,0 +1,20 @@
+
+=== arrivals part 1 t 3132: EFW7SN / EZY15WZ
+ 2980 | EFW7SN   vect  9835ft -1410 hdg 281 230kt tgt  5000       cell 25.6 | EZY15WZ  vect 10184ft  -639 hdg  57 220kt tgt  7000 WILLO cell 36.1 || 21.75 NM  349 ft
+ 2990 | EFW7SN   vect  9595ft -1420 hdg 281 234kt tgt  5000       cell 25.7 | EZY15WZ  vect 10083ft  -574 hdg  57 220kt tgt  7000 WILLO cell 35.4 || 20.46 NM  488 ft
+ 3000 | EFW7SN   vect  9345ft -1356 hdg 281 238kt tgt  5000       cell 25.7 | EZY15WZ  vect  9990ft  -549 hdg  57 220kt tgt  7000 WILLO cell 34.7 || 19.17 NM  645 ft
+ 3010 | EFW7SN   vect  9143ft -1319 hdg 281 241kt tgt  5000       cell 25.8 | EZY15WZ  vect  9898ft  -562 hdg  57 220kt tgt  7000 WILLO cell 34.0 || 17.88 NM  755 ft
+ 3020 | EFW7SN   vect  8939ft -1150 hdg 281 245kt tgt  5000       cell 26.0 | EZY15WZ  vect  9796ft  -753 hdg  57 220kt tgt  7000 WILLO cell 33.3 || 16.59 NM  857 ft
+ 3030 | EFW7SN   vect  8744ft  -964 hdg 281 248kt tgt  5000       cell 26.1 | EZY15WZ  vect  9662ft  -915 hdg  57 220kt tgt  7000 WILLO cell 32.6 || 15.31 NM  918 ft
+ 3040 | EFW7SN   vect  8566ft -1139 hdg 281 250kt tgt  5000       cell 26.3 | EZY15WZ  vect  9497ft -1072 hdg  57 220kt tgt  7000 WILLO cell 31.9 || 14.03 NM  931 ft
+ 3050 | EFW7SN   vect  8395ft  -813 hdg 281 250kt tgt  5000       cell 26.5 | EZY15WZ  hold  9318ft -1012 hdg  57 220kt tgt  7000       cell 31.3 || 12.79 NM  923 ft
+ 3060 | EFW7SN   vect  8259ft  -854 hdg 281 250kt tgt  5000       cell 26.7 | EZY15WZ  hold  9151ft  -968 hdg  58 220kt tgt  7000       cell 30.6 || 11.57 NM  892 ft
+ 3070 | EFW7SN   vect  8113ft  -843 hdg 281 250kt tgt  5000       cell 26.9 | EZY15WZ  hold  8971ft -1011 hdg  58 220kt tgt  7000       cell 29.8 || 10.34 NM  858 ft
+ 3080 | EFW7SN   vect  7964ft  -831 hdg 281 250kt tgt  5000       cell 27.2 | EZY15WZ  hold  8801ft  -923 hdg  68 220kt tgt  7000       cell 29.2 || 9.19 NM  837 ft
+ 3090 | EFW7SN   vect  7823ft  -830 hdg 281 250kt tgt  5000       cell 27.5 | EZY15WZ  hold  8657ft  -914 hdg  87 220kt tgt  7000       cell 28.6 || 7.94 NM  834 ft
+ 3100 | EFW7SN   vect  7693ft  -754 hdg 281 250kt tgt  5000       cell 27.7 | EZY15WZ  hold  8505ft -1056 hdg 106 220kt tgt  7000       cell 28.1 || 6.63 NM  812 ft
+ 3110 | EFW7SN   vect  7561ft  -976 hdg 281 250kt tgt  5000       cell 28.0 | EZY15WZ  hold  8307ft -1135 hdg 125 220kt tgt  7000       cell 27.9 || 5.30 NM  746 ft
+ 3120 | EFW7SN   vect  7391ft -1278 hdg 281 250kt tgt  5000       cell 28.4 | EZY15WZ  hold  8143ft  -959 hdg 144 220kt tgt  7000       cell 27.9 || 3.99 NM  752 ft
+ 3130 | EFW7SN   vect  7186ft -1292 hdg 281 250kt tgt  5000       cell 28.7 | EZY15WZ  hold  7977ft -1084 hdg 163 220kt tgt  7000       cell 28.1 || 2.74 NM  791 ft
+ 3140 | EFW7SN   vect  6960ft -1446 hdg 281 250kt tgt  5000       cell 29.0 | EZY15WZ  hold  7792ft -1135 hdg 182 220kt tgt  7000       cell 28.5 || 1.60 NM  832 ft
+      3040 instruction EZY15WZ, hold at WILLO

@@ -1,0 +1,35 @@
+
+=== arrivals part 1 t 1972: EZY31EJ / EZY75NK
+ 1820 | EZY31EJ  hold  9914ft -1199 hdg 156 220kt tgt  9000       cell 30.8 | EZY75NK  vect 11654ft  -655 hdg 306 220kt tgt 10000 TIMBA cell 25.6 || 5.17 NM 1740 ft
+ 1830 | EZY31EJ  hold  9714ft  -856 hdg 176 218kt tgt  3000       cell 30.7 | EZY75NK  vect 11514ft -1054 hdg 306 220kt tgt 10000 TIMBA cell 25.3 || 5.50 NM 1800 ft
+ 1840 | EZY31EJ  vect  9572ft  -780 hdg 196 217kt tgt  3000       cell 30.4 | EZY75NK  vect 11345ft  -957 hdg 305 220kt tgt 10000 TIMBA cell 25.0 || 5.87 NM 1773 ft
+ 1850 | EZY31EJ  vect  9440ft  -866 hdg 216 216kt tgt  3000       cell 30.0 | EZY75NK  hold 11174ft  -971 hdg 305 220kt tgt 10000       cell 24.7 || 6.23 NM 1734 ft
+ 1860 | EZY31EJ  vect  9298ft  -958 hdg 236 211kt tgt  3000       cell 29.4 | EZY75NK  hold 10983ft -1225 hdg 305 220kt tgt  8000       cell 24.5 || 6.50 NM 1685 ft
+ 1870 | EZY31EJ  vect  9132ft  -988 hdg 257 207kt tgt  3000       cell 28.8 | EZY75NK  hold 10763ft -1404 hdg 305 220kt tgt  8000       cell 24.2 || 6.70 NM 1631 ft
+ 1880 | EZY31EJ  vect  8965ft -1069 hdg 278 202kt tgt  3000       cell 28.2 | EZY75NK  hold 10552ft -1318 hdg 309 220kt tgt  8000       cell 24.0 || 6.82 NM 1587 ft
+ 1890 | EZY31EJ  vect  8805ft  -847 hdg 300 198kt tgt  3000       cell 27.8 | EZY75NK  hold 10347ft -1162 hdg 326 220kt tgt  8000       cell 23.9 || 6.87 NM 1542 ft
+ 1900 | EZY31EJ  vect  8650ft  -966 hdg 323 193kt tgt  3000       cell 27.6 | EZY75NK  hold 10132ft -1400 hdg 345 220kt tgt  8000       cell 24.1 || 6.82 NM 1482 ft
+ 1910 | EZY31EJ  vect  8474ft -1038 hdg 335 189kt tgt  3000       cell 27.6 | EZY75NK  hold  9906ft -1385 hdg   3 220kt tgt  8000       cell 24.5 || 6.73 NM 1432 ft
+ 1920 | EZY31EJ  vect  8294ft -1014 hdg 340 184kt tgt  3000       cell 27.6 | EZY75NK  hold  9677ft -1353 hdg  21 220kt tgt  8000       cell 25.1 || 6.51 NM 1383 ft
+ 1930 | EZY31EJ  vect  8145ft  -681 hdg 341 180kt tgt  3000       cell 27.8 | EZY75NK  hold  9469ft -1286 hdg  39 220kt tgt  8000       cell 25.8 || 6.12 NM 1324 ft
+ 1940 | EZY31EJ  vect  8031ft  -665 hdg 341 180kt tgt  3000       cell 27.9 | EZY75NK  hold  9253ft -1395 hdg  57 220kt tgt  8000       cell 26.5 || 5.54 NM 1222 ft
+ 1950 | EZY31EJ  vect  7917ft  -813 hdg 341 180kt tgt  3000       cell 28.0 | EZY75NK  hold  9004ft -1485 hdg  75 220kt tgt  8000       cell 27.3 || 4.79 NM 1087 ft
+ 1960 | EZY31EJ  vect  7793ft  -707 hdg 341 180kt tgt  3000       cell 28.2 | EZY75NK  hold  8781ft -1344 hdg  94 220kt tgt  8000       cell 27.9 || 3.87 NM  988 ft
+ 1970 | EZY31EJ  vect  7682ft  -585 hdg 341 180kt tgt  3000       cell 28.3 | EZY75NK  hold  8549ft -1416 hdg 112 220kt tgt  8000       cell 28.4 || 2.81 NM  867 ft
+ 1980 | EZY31EJ  vect  7585ft  -585 hdg 341 182kt tgt  3000       cell 28.5 | EZY75NK  hold  8349ft -1111 hdg 124 220kt tgt  8000       cell 28.7 || 1.67 NM  764 ft
+      1810 instruction EZY31EJ, descend flight level 90
+      1820 blocked     EZY31EJ, turn left heading 335 (blocked: would take it 1.7 NM outside the RMA)
+      1820 instruction EZY31EJ, descend altitude 3,000 ft
+      1820 instruction EZY31EJ, speed 180 knots
+      1830 instruction EZY31EJ, turn right heading 330
+      1830 instruction EZY31EJ, speed 220 knots
+      1830 instruction EZY31EJ, expedite descent
+      1840 instruction EZY75NK, hold at TIMBA
+      1840 instruction EZY31EJ, speed 180 knots
+      1850 instruction EZY75NK, descend flight level 80
+      1870 instruction EZY31EJ, turn right heading 340
+      1970 blocked     EZY76FQ, expedite descent (blocked: would bring it within 0.0 NM and 943 ft of EZY75NK in about 65 s)
+      1970 instruction EZY31EJ, speed 220 knots
+      1980 blocked     EZY76FQ, turn right heading 330 (blocked: EZY75NK is below it at TIMBA: a stack is emptied from the bottom)
+      1980 blocked     EZY76FQ, expedite descent (blocked: would bring it within 0.0 NM and 906 ft of EZY75NK in about 55 s)
+      1980 instruction EZY31EJ, speed 180 knots

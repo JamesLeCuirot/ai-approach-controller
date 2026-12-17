@@ -1,0 +1,50 @@
+
+=== arrivals part 1 t 1052: EZY34XH / EZY68WY
+  900 | EZY34XH  vect  9978ft  -963 hdg  57 220kt tgt  7000 WILLO cell 3.8 | EZY68WY  vect 11000ft    +0 hdg 286 220kt tgt 11000       cell 20.9 || 21.13 NM 1022 ft
+  910 | EZY34XH  vect  9819ft  -926 hdg  57 220kt tgt  7000 WILLO cell 4.3 | EZY68WY  vect 11000ft    +0 hdg 286 220kt tgt 11000       cell 20.4 || 19.86 NM 1181 ft
+  920 | EZY34XH  vect  9670ft  -822 hdg  57 220kt tgt  7000 WILLO cell 4.9 | EZY68WY  vect 11000ft    +0 hdg 286 220kt tgt 11000       cell 19.8 || 18.52 NM 1330 ft
+  930 | EZY34XH  vect  9550ft  -821 hdg  57 220kt tgt  7000 WILLO cell 5.5 | EZY68WY  vect 11000ft    +0 hdg 286 220kt tgt 11000       cell 19.3 || 17.26 NM 1450 ft
+  940 | EZY34XH  vect  9429ft  -818 hdg  57 220kt tgt  7000 WILLO cell 6.1 | EZY68WY  vect 11000ft    +0 hdg 286 220kt tgt 11000       cell 18.8 || 16.00 NM 1571 ft
+  950 | EZY34XH  vect  9305ft  -633 hdg  57 220kt tgt  7000 WILLO cell 6.7 | EZY68WY  vect 10941ft  -958 hdg 286 220kt tgt  3000       cell 18.3 || 14.74 NM 1636 ft
+  960 | EZY34XH  vect  9188ft  -818 hdg  57 220kt tgt  7000 WILLO cell 7.4 | EZY68WY  vect 10786ft  -849 hdg 288 220kt tgt  3000       cell 17.8 || 13.49 NM 1598 ft
+  970 | EZY34XH  vect  9056ft  -685 hdg  57 220kt tgt  7000 WILLO cell 8.1 | EZY68WY  vect 10641ft  -856 hdg 291 220kt tgt  3000       cell 17.3 || 12.18 NM 1585 ft
+  980 | EZY34XH  vect  8940ft  -684 hdg  57 220kt tgt  7000 WILLO cell 8.7 | EZY68WY  vect 10484ft  -984 hdg 291 220kt tgt  3000       cell 16.8 || 10.95 NM 1544 ft
+  990 | EZY34XH  vect  8825ft  -781 hdg  57 220kt tgt  7000 WILLO cell 9.4 | EZY68WY  vect 10245ft -1614 hdg 291 220kt tgt  3000       cell 16.4 || 9.73 NM 1420 ft
+ 1000 | EZY34XH  vect  8686ft  -842 hdg  59 220kt tgt  7000 WILLO cell 10.0 | EZY68WY  vect  9986ft -1548 hdg 291 220kt tgt  3000       cell 16.0 || 8.51 NM 1300 ft
+ 1010 | EZY34XH  vect  8566ft  -672 hdg  59 220kt tgt  7000 WILLO cell 10.7 | EZY68WY  vect  9745ft -1393 hdg 291 218kt tgt  3000       cell 15.6 || 7.31 NM 1179 ft
+ 1020 | EZY34XH  vect  8448ft  -690 hdg  59 220kt tgt  7000 WILLO cell 11.3 | EZY68WY  vect  9528ft -1210 hdg 291 215kt tgt  3000       cell 15.2 || 6.11 NM 1080 ft
+ 1030 | EZY34XH  vect  8339ft  -629 hdg  59 220kt tgt  7000 WILLO cell 12.0 | EZY68WY  vect  9327ft -1397 hdg 291 212kt tgt  3000       cell 14.8 || 4.94 NM  988 ft
+ 1040 | EZY34XH  vect  8239ft  -592 hdg  59 220kt tgt  7000 WILLO cell 12.7 | EZY68WY  vect  9088ft -1437 hdg 291 209kt tgt  9000       cell 14.5 || 3.84 NM  849 ft
+ 1050 | EZY34XH  vect  8136ft  -676 hdg  59 220kt tgt  7000 WILLO cell 13.3 | EZY68WY  vect  9000ft    +0 hdg 291 205kt tgt  9000       cell 14.2 || 2.81 NM  864 ft
+ 1060 | EZY34XH  vect  8026ft  -726 hdg  59 220kt tgt  7000 WILLO cell 14.0 | EZY68WY  vect  9000ft    +0 hdg 291 200kt tgt  9000       cell 13.9 || 2.02 NM  974 ft
+       940 instruction EZY68WY, descend altitude 3,000 ft
+       950 instruction EZY68WY, turn right heading 290
+      1000 instruction EZY68WY, speed 200 knots
+      1030 instruction EZY68WY, descend flight level 90
+      1060 instruction EZY68WY, speed 220 knots
+
+=== departure part 1 t 1808.0: EZY12TB / UBT70A
+ 1650 | EZY12TB  vect 14955ft -1200 hdg 136 267kt tgt  8000 WILLO cell 43.2 | UBT70A   dep/oth  7639ft || 28.20 NM 7316 ft
+ 1660 | EZY12TB  vect 14711ft -1552 hdg 135 264kt tgt  8000 WILLO cell 42.4 | UBT70A   dep/oth  8054ft || 26.62 NM 6657 ft
+ 1670 | EZY12TB  vect 14461ft -1523 hdg 135 261kt tgt  8000 WILLO cell 41.6 | UBT70A   dep/oth  8463ft || 24.98 NM 5998 ft
+ 1680 | EZY12TB  vect 14180ft -1756 hdg 135 258kt tgt  8000 WILLO cell 40.8 | UBT70A   dep/oth  8850ft || 23.33 NM 5330 ft
+ 1690 | EZY12TB  vect 13876ft -1840 hdg 135 256kt tgt  8000 WILLO cell 40.0 | UBT70A   dep/oth  9214ft || 21.66 NM 4662 ft
+ 1700 | EZY12TB  vect 13604ft -1490 hdg 135 253kt tgt  8000 WILLO cell 39.2 | UBT70A   dep/oth  9502ft || 20.03 NM 4102 ft
+ 1710 | EZY12TB  vect 13336ft -1386 hdg 135 250kt tgt  8000 WILLO cell 38.4 | UBT70A   dep/oth  9815ft || 18.40 NM 3521 ft
+ 1720 | EZY12TB  vect 13100ft -1368 hdg 135 247kt tgt  8000 WILLO cell 37.7 | UBT70A   dep/oth 10160ft || 16.75 NM 2940 ft
+ 1730 | EZY12TB  vect 12843ft -1688 hdg 135 244kt tgt  8000 WILLO cell 37.0 | UBT70A   dep/oth 10533ft || 15.13 NM 2310 ft
+ 1740 | EZY12TB  vect 12544ft -1961 hdg 135 241kt tgt  8000 WILLO cell 36.3 | UBT70A   dep/oth 10923ft || 13.52 NM 1621 ft
+ 1750 | EZY12TB  vect 12199ft -2066 hdg 135 239kt tgt  8000 WILLO cell 35.6 | UBT70A   dep/oth 11214ft || 11.92 NM  985 ft
+ 1760 | EZY12TB  vect 11880ft -1834 hdg 135 236kt tgt  8000 WILLO cell 34.9 | UBT70A   dep/oth 11214ft || 10.35 NM  666 ft
+ 1770 | EZY12TB  vect 11594ft -1832 hdg 135 233kt tgt  8000 WILLO cell 34.2 | UBT70A   dep/oth 11214ft || 8.79 NM  380 ft
+ 1780 | EZY12TB  vect 11299ft -1620 hdg 135 230kt tgt  8000 WILLO cell 33.6 | UBT70A   dep/oth 11214ft || 7.19 NM   85 ft
+ 1790 | EZY12TB  vect 11032ft -1589 hdg 135 227kt tgt  8000 WILLO cell 33.0 | UBT70A   dep/oth 11214ft || 5.61 NM  182 ft
+ 1800 | EZY12TB  vect 10761ft -1755 hdg 135 224kt tgt  8000 WILLO cell 32.4 | UBT70A   dep/oth 11214ft || 4.06 NM  453 ft
+ 1810 | EZY12TB  vect 10506ft -1573 hdg 135 222kt tgt  8000 WILLO cell 31.8 | UBT70A   dep/oth 11514ft || 2.49 NM 1008 ft
+ 1820 | EZY12TB  vect 10234ft -1746 hdg 135 219kt tgt  8000 WILLO cell 31.2 | UBT70A   dep/oth 11847ft || 0.97 NM 1613 ft
+      1631 takeover    EZY12TB (A319) handed over 40 NM NW, FL150, 269 kt
+      1640 instruction EZY12TB, proceed direct WILLO
+      1640 instruction EZY12TB, descend flight level 80
+      1640 instruction EZY12TB, speed 220 knots
+      1640 instruction EZY12TB, expedite descent
+      1780 instruction EZY12TB, speed 210 knots
