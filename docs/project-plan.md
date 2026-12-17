@@ -3429,6 +3429,8 @@ A closed runway and a change of runway are where the losses are: about one loss 
 
 **Every surprise on fresh hours, with the standard of 17 December** (`runs/pupil/stocktake_17dec`). On new training-day seeds never used to choose anything, 16 hours of each surprise, 1,568 arrivals, every one landed. Losses of separation of every kind: a closed runway 3 (12 go-arounds), a landing rate 2 (6 pairs inside the spacing), an emergency 1, storms none, a change of runway 2. No aircraft flew into a storm cell, so stage 6's gate is met on these 16 hours. The aircraft in an emergency was brought in ahead of others in 15 of its 16 hours. Of 121 aircraft taken off a stack, 9 left out of turn (7.4%; the real controllers 6% on ordinary days) and none from above.
 
+**Stage 6 on 100 fresh storm hours** (17 December; `runs/pupil/storms100`). The gate isn't met: on 100 storm hours never used to choose anything, 1,926 arrivals all landed, but aircraft went into a cell 9 times in 6 hours and there were 8 losses of separation in 7 hours (5 go-arounds, 17.72 minutes per arrival). The stocktake's 16 clean storm hours were partly luck. An entry counts a cell moving onto an aircraft as well as an aircraft flown into one; which these were is being traced.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
