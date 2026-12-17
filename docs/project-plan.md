@@ -3427,6 +3427,8 @@ A closed runway and a change of runway are where the losses are: about one loss 
 
 **The user's decision of 17 December.** The closure hold is standard, five minutes before reopening: `fly` has it on (`--closure-hold`, `pupil.CLOSURE_HOLD_MIN`; `--closure-hold off` turns it off, and an `APPROACH_CLOSURE_HOLD` set in the environment is kept, empty being off). It changes the world only while the runway is closed: ordinary hours and changes of runway fly as before.
 
+**Every surprise on fresh hours, with the standard of 17 December** (`runs/pupil/stocktake_17dec`). On new training-day seeds never used to choose anything, 16 hours of each surprise, 1,568 arrivals, every one landed. Losses of separation of every kind: a closed runway 3 (12 go-arounds), a landing rate 2 (6 pairs inside the spacing), an emergency 1, storms none, a change of runway 2. No aircraft flew into a storm cell, so stage 6's gate is met on these 16 hours. The aircraft in an emergency was brought in ahead of others in 15 of its 16 hours. Of 121 aircraft taken off a stack, 9 left out of turn (7.4%; the real controllers 6% on ordinary days) and none from above.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
