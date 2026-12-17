@@ -1508,6 +1508,7 @@ TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble
 STACK_RULE = "built"  # fly --stack-rule: standard from 11 December 2026 (the user's decision)
 HOLD_AREA_NM = 5.0  # fly --hold-area: standard from 13 December 2026 (the user's decision)
 NO_CLOSER = True  # fly --no-closer: standard from 15 December 2026 (the user's decision)
+CLOSURE_HOLD_MIN = 5.0  # fly --closure-hold: standard from 17 December 2026 (the user's decision)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
@@ -4408,6 +4409,13 @@ def main() -> None:
                         "(5 NM, standard from 13 December 2026, the user's decision, after 160 fresh hours: 27 losses "
                         "of separation against 39; 0: off, as before). Not given: the environment variable if set "
                         "(empty: off), else HOLD_AREA_NM")
+    a.add_argument("--closure-hold", default=None, metavar="MIN|off",
+                   help="the world's closure hold (APPROACH_CLOSURE_HOLD; sim.live): with the runway closed, arrivals "
+                        "not yet handed over are held back, as area control would, and handed over in turn one every "
+                        "90 seconds from this many minutes before it reopens (5, standard from 17 December 2026, the "
+                        "user's decision, after 32 fresh closed-runway hours: 7 losses of separation against 18, at "
+                        "half a minute more per arrival; off: every arrival handed over at its time, as before). Not "
+                        "given: the environment variable if set (empty: off), else CLOSURE_HOLD_MIN")
     a.add_argument("--no-closer", choices=("on", "off"), default=None,
                    help="the safety check's no-closer rule (APPROACH_NO_DEEPER; SafetyCheck.no_deeper): where the "
                         "look-ahead already has a loss of separation between two aircraft, an instruction that brings "
@@ -4529,6 +4537,14 @@ def main() -> None:
         else:
             no_closer = NO_CLOSER
         os.environ["APPROACH_NO_DEEPER"] = "1" if no_closer else ""
+        # the world's closure hold, the same way (LiveSession reads APPROACH_CLOSURE_HOLD; empty is off)
+        if args.closure_hold is not None:
+            hold = "" if args.closure_hold == "off" else f"{max(0.0, float(args.closure_hold)):g}"
+        elif "APPROACH_CLOSURE_HOLD" in os.environ:
+            hold = os.environ["APPROACH_CLOSURE_HOLD"]
+        else:
+            hold = f"{CLOSURE_HOLD_MIN:g}"
+        os.environ["APPROACH_CLOSURE_HOLD"] = hold
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
         if args.test and args.share:
