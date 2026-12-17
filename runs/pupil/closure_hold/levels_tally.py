@@ -6,7 +6,7 @@ def row(p):
     L = int(r["separation_losses"]) + int(r.get("losses_with_departures") or 0) + int(r.get("losses_with_others") or 0)
     return dict(L=L, ga=int(r["go_arounds"]), gaps=int(r["gaps_inside_minimum"]), land=int(r["landed"]), arr=int(r["arrivals"]),
                 mins=float(r["minutes_per_arrival_all"] or 0), held=int(r.get("held_upstream") or 0))
-for arm, base, st in [(a, b, s) for s in ("c9401", "x9305", "o9304", "m9301") for a, b in (("flowlev", "deeper"), ("flowlevr", "deeperr"), ("flowc", "deeper"), ("lev", "deeper"), ("flowlev2", "deeper"), ("flowlev2r", "deeperr"), ("flow2", "deeper"), ("holders", "deeper"), ("holdersr", "deeperr"), ("chold", "deeper"), ("choldr", "deeperr"), ("chold5", "deeper"))]:
+for arm, base, st in [(a, b, s) for s in ("c9401", "x9305", "o9304", "m9301") for a, b in (("flowlev", "deeper"), ("flowlevr", "deeperr"), ("flowc", "deeper"), ("lev", "deeper"), ("flowlev2", "deeper"), ("flowlev2r", "deeperr"), ("flow2", "deeper"), ("holders", "deeper"), ("holdersr", "deeperr"), ("chold", "deeper"), ("choldr", "deeperr"), ("chold5", "deeper"), ("chold5r", "deeperr"))]:
     hs = sorted(int(f.rsplit("_", 1)[1][:-4]) for f in glob.glob(f"{SC}/flown/{arm}_{st}_*.csv"))
     if not hs: continue
     a = [row(f"{SC}/flown/{arm}_{st}_{h}.csv") for h in hs]; b = [row(f"{R}/{base}_{st}_{h}.csv") for h in hs]
