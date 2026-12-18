@@ -2404,3 +2404,16 @@ def test_the_level_margin_and_the_departure_band_are_standard(monkeypatch, tmp_p
         assert os.environ["APPROACH_DEP_BAND"] == band
     assert pupil.LEVEL_MARGIN_FT == 300.0 and pupil.DEP_BAND is True
 
+
+
+def test_change_try_margin_is_on_from_the_cutoff_until_minutes_after_the_change():
+    """APPROACH_CHANGE_TRY_MARGIN: trying's change margin is on from when the cutoff is chosen until CHANGE_TRY_MIN
+    (20) minutes after the change, as margin_paused times it."""
+    from approach.ai.pupil import CHANGE_TRY_MIN, CUTOFF_DECIDE_S, change_try_on
+
+    at = 1500.0
+    assert CHANGE_TRY_MIN == 20.0
+    assert not change_try_on(False, at - CUTOFF_DECIDE_S - 1.0, at)
+    assert change_try_on(False, at - CUTOFF_DECIDE_S, at)
+    assert change_try_on(True, 0.0, at) and change_try_on(True, 1199.0, at)
+    assert not change_try_on(True, 1200.0, at)

@@ -3309,12 +3309,22 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         # runway (margin_paused); each session's own margin is kept while it is
         margin_change_min = float(os.environ.get("APPROACH_MARGIN_CHANGE_MIN", "0") or 0)
         margin_base = {}
+        # change_try_margin (off unless APPROACH_CHANGE_TRY_MARGIN is set, in miles): trying's margin (margin_nm) in
+        # the copies from the cutoff until APPROACH_CHANGE_TRY_MIN minutes (CHANGE_TRY_MIN) after a change of runway
+        # (change_try_on); outside it, trying's own
+        change_try_nm = float(os.environ.get("APPROACH_CHANGE_TRY_MARGIN", "0") or 0)
+        change_try_min = float(os.environ.get("APPROACH_CHANGE_TRY_MIN", "") or CHANGE_TRY_MIN)
         while not done:
             safety = getattr(env.session, "safety", None) if margin_change_min and turn else None
             if safety is not None:
                 margin_base.setdefault(id(safety), safety.level_margin_ft)
                 off = margin_paused(first is not None, float(env.session.t), turn["at_s"], margin_change_min)
                 safety.level_margin_ft = 0.0 if off else margin_base[id(safety)]
+            if tries is not None and change_try_nm and turn:
+                if not hasattr(tries, "own_margin_nm"):
+                    tries.own_margin_nm = tries.margin_nm
+                on = change_try_on(first is not None, float(env.session.t), turn["at_s"], change_try_min)
+                tries.margin_nm = change_try_nm if on else tries.own_margin_nm
             if tries is not None:
                 tries.look()
             _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
@@ -3540,6 +3550,19 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
 
 
 CUTOFF_DECIDE_S = 300.0  # change_cutoff: the last aircraft for the old runway is chosen this long before the change's time
+
+
+CHANGE_TRY_MIN = 20.0  # change_try_on: the minutes after a change of runway that trying looks with the change margin
+
+
+def change_try_on(changed: bool, t: float, change_at_s: float, after_min: float = CHANGE_TRY_MIN) -> bool:
+    """change_try_margin (APPROACH_CHANGE_TRY_MARGIN, off unless set): whether trying looks with the change margin at
+    session time ``t``: from when the cutoff is chosen until ``after_min`` minutes of the session carried on on the
+    other runway (``changed``). Traced on 18 December 2026, every loss of separation in the change hours but a
+    marginal one fell in the first 17 minutes after the change, among two or three arrivals bunched within three miles
+    and a thousand feet of each other and re-sequenced at once; a copy's crews are not the real ones, and a change
+    that clears a loss there by a little has not cleared it."""
+    return margin_paused(changed, t, change_at_s, after_min)
 
 
 def margin_paused(changed: bool, t: float, change_at_s: float, after_min: float) -> bool:
