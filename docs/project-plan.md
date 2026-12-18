@@ -3449,6 +3449,8 @@ A closed runway and a change of runway are where the losses are: about one loss 
 
 **The level margin and the departure band made standard** (18 December). The user's decision, with the change hours put to them: `fly` has the margin at 300 ft and the band on unless told `--level-margin 0` or `--dep-band off`. The change of runway, where they did worse, is the next thing to work on.
 
+**The change of runway with the new standard and `--stack-seen`** (18 December; `runs/pupil/chg_stack_seen`). The stack rule that would have stopped change hour 3's loss (an aircraft climbed to the level of a stack another had just left counts that one as still there) gave 6 losses on the 32 change hours, against 8 for the new standard and 3 for the old. No fix; it stays off. Two different changes both at 6 raise the question whether the old standard's 3 was partly luck; the change hours are being flown again with the trying seed changed, to see how far they move by chance.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
