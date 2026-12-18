@@ -557,3 +557,33 @@ def test_with_no_deeper_a_predicted_loss_is_not_made_closer(airport, monkeypatch
     assert check.review(Instruction("A", "altitude", 10000), views)[0]  # up, away
     assert check.review(Instruction("A", "heading", 60), views)[0]  # away
     assert check.deeper_blocks == 2
+
+
+@needs_sector_file
+def test_with_dep_band_a_climbing_departure_may_be_stopped_anywhere_on_its_way_up(airport, monkeypatch):
+    """APPROACH_DEP_BAND=1: a departure climbing through 6,000 ft at 4,000 ft/min is taken to be anywhere from where
+    it is to where its climb takes it, as the departure controller may stop it once an arrival is in its way. An
+    arrival at 7,000 ft 6 NM off is not turned towards it, which the look-ahead allows without the band (the
+    departure is predicted well above by the time they meet). Turned away it is fine either way."""
+    from approach.controllers.safety import SafetyCheck
+    from approach.sim.world import World
+
+    x0, y0 = -10.0, -5.0
+    world = World(airport, "26L", seed=3, pilots="measured", descents="by_speed")
+    ll = airport.grid.to_latlon(x0 + 6.0, y0)
+    world.spawn("A", "A320", ll.lat, ll.lon, 0.0, 7000, 220)
+    world.step(5)
+    views = world.views()
+
+    def check(band: str) -> SafetyCheck:
+        monkeypatch.setenv("APPROACH_DEP_BAND", band)
+        s = SafetyCheck(airport, "26L", lookahead="model", descents="by_speed")
+        s.now = 100.0
+        s.others = lambda t: [("D", x0, y0, 6000.0 + 4000.0 * (t - 100.0) / 60.0)]
+        return s
+
+    assert check("").review(Instruction("A", "heading", 270), views)[0]
+    ok, why = check("1").review(Instruction("A", "heading", 270), views)
+    assert not ok and "departure D" in why
+    assert check("1").review(Instruction("A", "heading", 10), views)[0]
+    assert check("").dep_band is False and check("1").dep_band is True

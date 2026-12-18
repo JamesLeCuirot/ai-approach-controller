@@ -47,6 +47,13 @@ V_SEP_FT = 1000.0
 NO_DEEPER = 0.1  # no_deeper: a predicted loss brought closer by more than this share of the minima (100 ft, 0.3 NM)
 SAME_STACK_NM = 10.0  # WILLO and TIMBA are 17 NM apart; a hold reaches up to about 8 NM from its fix
 DEP_TOWER_FT = 1500.0  # stage 3: a departure below this above the airfield is still the tower's
+# dep_band (off unless APPROACH_DEP_BAND is set to 1): a departure still climbing is taken to be anywhere between where
+# it is (or DEP_STOP_FT, if it is lower: the departure controller lets one climb to the SIDs' first altitude) and
+# where its climb takes it, since the departure controller stops one where it is once an arrival is in its way
+# (World.departure_control). Traced on 100 storm hours (17 December 2026): each of the three losses of separation
+# with a departure was an arrival sent down across a departure's climb-out that the look-ahead had climbing above
+# it, and that was stopped, as the arrival came, at the level it was coming down through.
+DEP_STOP_FT = 4000.0  # (World's SID_ALT_FT)
 STACK_BELOW_FT = 300.0  # stack_order "bottom": another holding more than this below it is below it
 AHEAD_NM = 2.0  # stack_order "ahead": one on its way more than this nearer the fix is ahead of it
 STACK_VACATED_FT = 900.0  # stack_levels "left": a level is left behind once its aircraft is this far from it
@@ -144,6 +151,7 @@ class SafetyCheck:
         # instruction that brings an arrival sooner within the minimum of one is kept back as of any other aircraft
         # (_separation_model), once the departure is DEP_TOWER_FT above the airfield (below it the tower's).
         self.others = None
+        self.dep_band = os.environ.get("APPROACH_DEP_BAND", "") == "1"  # (see DEP_STOP_FT)
         self.lookahead = lookahead
         # speed_check: also on where the environment variable APPROACH_SPEED_CHECK is set to 1 (fly passes none; a
         # speed changes how fast an aircraft comes down, and on fresh change hours of 13 December 2026 an aircraft
@@ -726,6 +734,7 @@ class SafetyCheck:
 
         floor = self.runway.elevation_ft + DEP_TOWER_FT
         others_at = None  # (stage 3: the departures on their climb-outs at each step, from the session's replay)
+        dep_now: dict[str, float] = {}  # (dep_band: each departure's height now)
         # hold_area_nm: each holding aircraft's fix, so that one within hold_area_nm of it and the holder are
         # separated by height alone
         held_at = {}
@@ -764,12 +773,17 @@ class SafetyCheck:
                 fix = tracks[instr.callsign].fix or tracks[instr.callsign].left
             if self.others is not None and others_at is None:
                 others_at = [self.others(self.now + (k + 1) * STEP_S) for k in range(pred.shape[1])]
+                if getattr(self, "dep_band", False):  # (each departure's height now, the bottom of its band)
+                    dep_now.update({o[0]: o[3] for o in self.others(self.now) if len(o) < 5})
             for k in range(pred.shape[1]):
                 for o in (others_at[k] if others_at else ()):
                     cs, x, y, alt = o[:4]
                     if alt < floor:
                         continue
                     h, v = math.hypot(x - me[k, 0], y - me[k, 1]), abs(alt - me[k, 2])
+                    if len(o) < 5 and cs in dep_now:  # dep_band: anywhere from where it could be stopped up
+                        low = min(alt, max(dep_now[cs], DEP_STOP_FT))
+                        v = 0.0 if low <= me[k, 2] <= alt else min(v, abs(low - me[k, 2]))
                     if h < H_SEP_NM and v < V_SEP_FT:
                         yield k, (o[4] if len(o) > 4 else "departure") + " " + cs, h, v
                 for j, other in enumerate(names):
