@@ -1509,6 +1509,8 @@ STACK_RULE = "built"  # fly --stack-rule: standard from 11 December 2026 (the us
 HOLD_AREA_NM = 5.0  # fly --hold-area: standard from 13 December 2026 (the user's decision)
 NO_CLOSER = True  # fly --no-closer: standard from 15 December 2026 (the user's decision)
 HANDOVER_CLEAR = True  # fly --handover-clear: standard from 17 December 2026 (the user's decision)
+LEVEL_MARGIN_FT = 300.0  # fly --level-margin: standard from 18 December 2026 (the user's decision)
+DEP_BAND = True  # fly --dep-band: standard from 18 December 2026 (the user's decision)
 CLOSURE_HOLD_MIN = 5.0  # fly --closure-hold: standard from 17 December 2026 (the user's decision)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
@@ -4381,8 +4383,10 @@ def main() -> None:
     a.add_argument("--level-margin", type=float, default=None, metavar="FT",
                    help="the safety check's margin with its stack rules: a level is kept back where it would leave "
                         "two aircraft changing height less than 1,000 ft plus this apart, and aircraft at or bound "
-                        "for one stack are kept apart by height (0: off; not given: the environment variable "
-                        "APPROACH_LEVEL_MARGIN_FT, off if that is not set)")
+                        "for one stack are kept apart by height (300, standard from 18 December 2026, the user's "
+                        "decision, with --dep-band, after 344 hours flown both ways: 19 losses of separation against "
+                        "24, though 8 against 3 on 32 change hours; 0: off; not given: the environment variable "
+                        "APPROACH_LEVEL_MARGIN_FT if set, else LEVEL_MARGIN_FT)")
     a.add_argument("--stack-seen", action="store_true",
                    help="with --level-margin: by a stack a level is judged on what is seen: an aircraft counts as at "
                         "a stack from when it could be there, and one changing height goes on no faster than it is "
@@ -4439,6 +4443,12 @@ def main() -> None:
                         "user's decision, after 32 fresh closed-runway hours: 7 losses of separation against 18, at "
                         "half a minute more per arrival; off: every arrival handed over at its time, as before). Not "
                         "given: the environment variable if set (empty: off), else CLOSURE_HOLD_MIN")
+    a.add_argument("--dep-band", choices=("on", "off"), default=None,
+                   help="the safety check's departure band (APPROACH_DEP_BAND; SafetyCheck.dep_band): a departure "
+                        "still climbing is taken to be anywhere between where it is and where its climb takes it, as "
+                        "the departure controller may stop it once an arrival is in its way (on, standard from 18 "
+                        "December 2026, the user's decision, with the level margin; off: as before). Not given: the "
+                        "environment variable if set (1: on, anything else off), else DEP_BAND")
     a.add_argument("--handover-clear", choices=("on", "off"), default=None,
                    help="the world's handover clear of storm cells (APPROACH_HANDOVER_CLEAR; with --crews-avoid and "
                         "storms): an arrival whose way ahead at handover runs into a cell is handed over already on the "
@@ -4584,6 +4594,19 @@ def main() -> None:
         else:
             clear = HANDOVER_CLEAR
         os.environ["APPROACH_HANDOVER_CLEAR"] = "1" if clear else ""
+        # the safety check's level margin and departure band, the same way (SafetyCheck reads APPROACH_LEVEL_MARGIN_FT
+        # where it is given none, and APPROACH_DEP_BAND)
+        if args.level_margin is None:
+            args.level_margin = (float(os.environ["APPROACH_LEVEL_MARGIN_FT"] or 0)
+                                 if "APPROACH_LEVEL_MARGIN_FT" in os.environ else LEVEL_MARGIN_FT)
+        os.environ["APPROACH_LEVEL_MARGIN_FT"] = f"{max(0.0, args.level_margin):g}"
+        if args.dep_band is not None:
+            band = args.dep_band == "on"
+        elif "APPROACH_DEP_BAND" in os.environ:
+            band = os.environ["APPROACH_DEP_BAND"] == "1"
+        else:
+            band = DEP_BAND
+        os.environ["APPROACH_DEP_BAND"] = "1" if band else ""
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
         if args.test and args.share:

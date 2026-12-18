@@ -2104,6 +2104,8 @@ def test_the_cutoff_and_the_climb_out_check_are_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_NO_DEEPER", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_LEVEL_MARGIN_FT", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_DEP_BAND", raising=False)  # (main sets it too)
     for extra, on in (([], True), (["--no-change-cutoff", "--no-departures-clear", "--no-change-carry"], False)):
         got.clear()
         monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
@@ -2135,6 +2137,8 @@ def test_the_built_stack_rule_is_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_NO_DEEPER", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_LEVEL_MARGIN_FT", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_DEP_BAND", raising=False)  # (main sets it too)
     for env, extra, want in ((None, [], "built"), (None, ["--stack-rule", "none"], ""),
                              (None, ["--stack-rule", "bottom"], "bottom"), ("", [], ""), ("first", [], "first"),
                              ("first", ["--stack-rule", "built"], "built")):
@@ -2172,6 +2176,8 @@ def test_the_hold_area_is_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_NO_DEEPER", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_LEVEL_MARGIN_FT", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_DEP_BAND", raising=False)  # (main sets it too)
     for env, extra, want in ((None, [], "5"), (None, ["--hold-area", "0"], "0"), (None, ["--hold-area", "3"], "3"),
                              ("", [], "0"), ("0", [], "0"), ("4", [], "4"), ("0", ["--hold-area", "5"], "5")):
         if env is None:
@@ -2218,6 +2224,8 @@ def test_the_no_closer_rule_is_standard(monkeypatch, tmp_path):
     monkeypatch.delenv("APPROACH_HOLD_AREA_NM", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_CLOSURE_HOLD", raising=False)  # (main sets it too)
     monkeypatch.delenv("APPROACH_HANDOVER_CLEAR", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_LEVEL_MARGIN_FT", raising=False)  # (main sets it too)
+    monkeypatch.delenv("APPROACH_DEP_BAND", raising=False)  # (main sets it too)
     for env, extra, want in ((None, [], "1"), (None, ["--no-closer", "off"], ""), (None, ["--no-closer", "on"], "1"),
                              ("", [], ""), ("0", [], ""), ("1", [], "1"), ("", ["--no-closer", "on"], "1"),
                              ("1", ["--no-closer", "off"], "")):
@@ -2261,7 +2269,8 @@ def test_the_closure_hold_is_standard(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pupil, "fly", fake_fly)
     monkeypatch.setattr(pupil, "load_model", lambda p: None)
-    for var in ("APPROACH_STACK_ORDER", "APPROACH_HOLD_AREA_NM", "APPROACH_NO_DEEPER", "APPROACH_HANDOVER_CLEAR"):
+    for var in ("APPROACH_STACK_ORDER", "APPROACH_HOLD_AREA_NM", "APPROACH_NO_DEEPER", "APPROACH_HANDOVER_CLEAR",
+                "APPROACH_LEVEL_MARGIN_FT", "APPROACH_DEP_BAND"):
         monkeypatch.delenv(var, raising=False)  # (main sets them: put back as they were afterwards)
     for env, extra, want in ((None, [], "5"), (None, ["--closure-hold", "off"], ""),
                              (None, ["--closure-hold", "0"], "0"), (None, ["--closure-hold", "3"], "3"),
@@ -2319,7 +2328,8 @@ def test_handover_clear_of_storm_cells_is_standard(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pupil, "fly", fake_fly)
     monkeypatch.setattr(pupil, "load_model", lambda p: None)
-    for var in ("APPROACH_STACK_ORDER", "APPROACH_HOLD_AREA_NM", "APPROACH_NO_DEEPER", "APPROACH_CLOSURE_HOLD"):
+    for var in ("APPROACH_STACK_ORDER", "APPROACH_HOLD_AREA_NM", "APPROACH_NO_DEEPER", "APPROACH_CLOSURE_HOLD",
+                "APPROACH_LEVEL_MARGIN_FT", "APPROACH_DEP_BAND"):
         monkeypatch.delenv(var, raising=False)  # (main sets them: put back as they were afterwards)
     for env, extra, want in ((None, [], "1"), (None, ["--handover-clear", "off"], ""),
                              (None, ["--handover-clear", "on"], "1"), ("", [], ""), ("1", [], "1"),
@@ -2348,3 +2358,49 @@ def test_margin_paused_from_the_cutoff_until_minutes_after_the_change():
     assert margin_paused(True, 0.0, at, 10.0) and margin_paused(True, 599.0, at, 10.0)
     assert not margin_paused(True, 600.0, at, 10.0)
     assert not margin_paused(False, at, at, 0.0) and not margin_paused(True, 0.0, at, 0.0)
+
+
+def test_the_level_margin_and_the_departure_band_are_standard(monkeypatch, tmp_path):
+    """The user's decision of 18 December 2026: fly has the safety check's level margin at 300 ft and its departure
+    band on unless told otherwise (--level-margin 0, --dep-band off; an APPROACH_LEVEL_MARGIN_FT or APPROACH_DEP_BAND
+    set in the environment is kept), and the margin is passed to the flight."""
+    import os
+    import sys
+
+    import pytest
+
+    from approach.ai import pupil
+
+    class Flown(Exception):
+        pass
+
+    given = {}
+
+    def fake_fly(model, sessions, *a, **k):
+        given.update(k)
+        raise Flown
+
+    monkeypatch.setattr(pupil, "fly", fake_fly)
+    monkeypatch.setattr(pupil, "load_model", lambda p: None)
+    for var in ("APPROACH_STACK_ORDER", "APPROACH_HOLD_AREA_NM", "APPROACH_NO_DEEPER", "APPROACH_CLOSURE_HOLD",
+                "APPROACH_HANDOVER_CLEAR"):
+        monkeypatch.delenv(var, raising=False)  # (main sets them: put back as they were afterwards)
+    for margin_env, band_env, extra, margin, band in (
+            (None, None, [], 300.0, "1"), (None, None, ["--level-margin", "0", "--dep-band", "off"], 0.0, ""),
+            (None, None, ["--level-margin", "200"], 200.0, "1"), ("0", "", [], 0.0, ""), ("300", "1", [], 300.0, "1"),
+            ("0", "", ["--level-margin", "300", "--dep-band", "on"], 300.0, "1")):
+        for var, env in (("APPROACH_LEVEL_MARGIN_FT", margin_env), ("APPROACH_DEP_BAND", band_env)):
+            if env is None:
+                monkeypatch.delenv(var, raising=False)
+            else:
+                monkeypatch.setenv(var, env)
+        monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
+                                          "--out", str(tmp_path / "f")] + extra)
+        given.clear()
+        with pytest.raises(Flown):
+            pupil.main()
+        assert given["level_margin_ft"] == margin
+        assert float(os.environ["APPROACH_LEVEL_MARGIN_FT"]) == margin
+        assert os.environ["APPROACH_DEP_BAND"] == band
+    assert pupil.LEVEL_MARGIN_FT == 300.0 and pupil.DEP_BAND is True
+
