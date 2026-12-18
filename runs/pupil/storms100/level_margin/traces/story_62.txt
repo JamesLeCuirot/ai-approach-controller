@@ -1,0 +1,41 @@
+
+=== departure part 1 t 868.0: EZY31LQ / NOZ1323
+  710 | EZY31LQ  vect  6871ft  -700 hdg 352 220kt tgt  3000       cell 11.7 | NOZ1323  dep/oth  5587ft || 17.60 NM 1284 ft
+  720 | EZY31LQ  vect  6745ft  -760 hdg 349 220kt tgt  3000       cell 11.0 | NOZ1323  dep/oth  5666ft || 16.62 NM 1079 ft
+  730 | EZY31LQ  vect  6628ft  -655 hdg 351 220kt tgt  3000       cell 10.3 | NOZ1323  dep/oth  5703ft || 15.59 NM  925 ft
+  740 | EZY31LQ  vect  6510ft  -733 hdg 354 218kt tgt  3000       cell 9.7 | NOZ1323  dep/oth  5740ft || 14.61 NM  770 ft
+  750 | EZY31LQ  vect  6356ft -1034 hdg   2 213kt tgt  3000       cell 9.0 | NOZ1323  dep/oth  5741ft || 13.69 NM  615 ft
+  760 | EZY31LQ  vect  6179ft -1173 hdg   5 208kt tgt  3000       cell 8.4 | NOZ1323  dep/oth  5728ft || 12.85 NM  451 ft
+  770 | EZY31LQ  vect  5997ft -1021 hdg   6 204kt tgt  3000       cell 7.9 | NOZ1323  dep/oth  5725ft || 12.03 NM  272 ft
+  780 | EZY31LQ  vect  5847ft  -845 hdg   6 199kt tgt  3000       cell 7.3 | NOZ1323  dep/oth  5725ft || 11.22 NM  122 ft
+  790 | EZY31LQ  vect  5712ft  -682 hdg   6 194kt tgt  3000       cell 6.8 | NOZ1323  dep/oth  5725ft || 10.41 NM   13 ft
+  800 | EZY31LQ  vect  5598ft  -684 hdg   6 189kt tgt  3000       cell 6.3 | NOZ1323  dep/oth  5725ft || 9.62 NM  127 ft
+  810 | EZY31LQ  vect  5478ft  -738 hdg   6 185kt tgt  3000       cell 5.9 | NOZ1323  dep/oth  5745ft || 8.81 NM  267 ft
+  820 | EZY31LQ  vect  5381ft  -538 hdg   6 180kt tgt  3000       cell 5.4 | NOZ1323  dep/oth  5727ft || 7.97 NM  346 ft
+  830 | EZY31LQ  vect  5291ft  -538 hdg 356 180kt tgt  3000       cell 4.9 | NOZ1323  dep/oth  5725ft || 7.08 NM  434 ft
+  840 | EZY31LQ  vect  5206ft  -518 hdg 330 180kt tgt  3000       cell 4.4 | NOZ1323  dep/oth  5725ft || 6.02 NM  519 ft
+  850 | EZY31LQ  vect  5114ft  -531 hdg 304 180kt tgt  3000       cell 3.9 | NOZ1323  dep/oth  5725ft || 4.86 NM  611 ft
+  860 | EZY31LQ  vect  5010ft  -655 hdg 278 180kt tgt  3000       cell 3.4 | NOZ1323  dep/oth  5739ft || 3.67 NM  729 ft
+  870 | EZY31LQ  vect  4879ft  -874 hdg 255 180kt tgt  3000       cell 3.1 | NOZ1323  dep/oth  5856ft || 2.68 NM  977 ft
+  880 | EZY31LQ  vect  4754ft  -753 hdg 247 178kt tgt  3000       cell 3.1 | NOZ1323  dep/oth  6068ft || 2.21 NM 1314 ft
+       700 instruction EZY31LQ, turn left heading 345
+       725 pilot       EZY31LQ turning right 10 degrees round weather
+       730 instruction EZY31LQ, speed 210 knots
+       740 blocked     EZY31LQ, turn left heading 330 (blocked: would bring it within 2.5 NM and 713 ft of departure NOZ1323 in about 110 s)
+       740 instruction EZY31LQ, speed 180 knots
+       740 instruction EZY31LQ, expedite descent
+       750 blocked     EZY31LQ, turn left heading 330 (blocked: would bring it within 2.7 NM and 707 ft of departure NOZ1323 in about 105 s)
+       760 blocked     EZY31LQ, turn left heading 330 (blocked: would bring it within 2.9 NM and 730 ft of departure NOZ1323 in about 95 s)
+       770 blocked     EZY31LQ, turn left heading 320 (blocked: would bring it within 2.5 NM and 832 ft of departure NOZ1323 in about 90 s)
+       780 blocked     EZY31LQ, turn left heading 320 (blocked: would bring it within 2.7 NM and 843 ft of departure NOZ1323 in about 80 s)
+       790 blocked     EZY31LQ, turn left heading 295 (blocked: would bring it within 2.7 NM and 917 ft of departure NOZ1323 in about 75 s)
+       800 blocked     EZY31LQ, turn left heading 280 (blocked: would bring it within 2.9 NM and 905 ft of departure NOZ1323 in about 65 s)
+       810 blocked     EZY31LQ, turn left heading 270 (blocked: would bring it within 3.0 NM and 903 ft of departure NOZ1323 in about 55 s)
+       820 instruction EZY31LQ, turn left heading 270
+       830 blocked     EZY31LQ, turn left heading 250 (blocked: outside the RMA: it may only be turned towards it, or sent direct to a fix or held)
+       830 instruction EZY31LQ, cleared ILS approach runway 26L
+       840 instruction EZY31LQ, cancel approach clearance
+       840 blocked     EZY31LQ, turn left heading 285 (blocked: outside the RMA: it may only be turned towards it, or sent direct to a fix or held)
+       843 pilot       EZY31LQ localiser captured 20.1 NM out
+       850 instruction EZY31LQ, turn left heading 250
+       870 instruction EZY31LQ, speed 170 knots

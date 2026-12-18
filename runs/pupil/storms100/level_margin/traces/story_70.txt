@@ -1,0 +1,38 @@
+
+=== arrivals part 1 t 1860: EZY76XU / VLG4AQ
+ 1710 | EZY76XU  vect  6618ft  -859 hdg 166 220kt tgt  3000       cell 18.8 | VLG4AQ   vect  5241ft -1041 hdg 196 180kt tgt  3000       cell 20.7 || 11.88 NM 1377 ft
+ 1720 | EZY76XU  vect  6474ft  -840 hdg 186 220kt tgt  3000       cell 19.3 | VLG4AQ   vect  5093ft  -823 hdg 196 180kt tgt  3000       cell 21.1 || 12.12 NM 1381 ft
+ 1730 | EZY76XU  vect  6359ft  -692 hdg 207 220kt tgt  3000       cell 20.0 | VLG4AQ   vect  4970ft  -637 hdg 196 180kt tgt  3000       cell 21.5 || 12.15 NM 1389 ft
+ 1740 | EZY76XU  vect  6238ft  -748 hdg 227 220kt tgt  3000       cell 20.6 | VLG4AQ   vect  4857ft  -689 hdg 196 180kt tgt  3000       cell 21.9 || 11.94 NM 1381 ft
+ 1750 | EZY76XU  vect  6092ft  -889 hdg 248 220kt tgt  3000       cell 21.2 | VLG4AQ   vect  4743ft  -647 hdg 196 180kt tgt  3000       cell 22.3 || 11.50 NM 1349 ft
+ 1760 | EZY76XU  vect  5967ft  -724 hdg 268 217kt tgt  3000       cell 21.6 | VLG4AQ   vect  4637ft  -673 hdg 196 180kt tgt  3000       cell 22.8 || 10.87 NM 1330 ft
+ 1770 | EZY76XU  vect  5840ft  -687 hdg 277 213kt tgt  3000       cell 21.9 | VLG4AQ   vect  4532ft  -615 hdg 196 180kt tgt  3000       cell 23.2 || 10.16 NM 1308 ft
+ 1780 | EZY76XU  vect  5710ft  -774 hdg 280 209kt tgt  3000       cell 22.1 | VLG4AQ   vect  4450ft  -442 hdg 196 180kt tgt  3000       cell 23.6 || 9.43 NM 1260 ft
+ 1790 | EZY76XU  vect  5586ft  -740 hdg 281 205kt tgt  3000       cell 22.3 | VLG4AQ   vect  4376ft  -448 hdg 183 180kt tgt  3000       cell 24.0 || 8.69 NM 1210 ft
+ 1800 | EZY76XU  vect  5480ft  -586 hdg 281 200kt tgt  3000       cell 22.5 | VLG4AQ   vect  4305ft  -428 hdg 163 180kt tgt  3000       cell 24.3 || 7.80 NM 1175 ft
+ 1810 | EZY76XU  vect  5371ft  -692 hdg 281 200kt tgt  3000       cell 22.7 | VLG4AQ   vect  4230ft  -448 hdg 142 180kt tgt  3000       cell 24.4 || 6.80 NM 1141 ft
+ 1820 | EZY76XU  vect  5260ft  -706 hdg 281 203kt tgt  3000       cell 22.9 | VLG4AQ   vect  4148ft  -537 hdg 122 178kt tgt  3000       cell 24.3 || 5.71 NM 1112 ft
+ 1830 | EZY76XU  vect  5133ft  -754 hdg 281 210kt tgt  3000       cell 23.2 | VLG4AQ   vect  4056ft  -514 hdg 100 174kt tgt  3000       cell 24.1 || 4.60 NM 1077 ft
+ 1840 | EZY76XU  vect  4985ft  -854 hdg 281 210kt tgt  3000       cell 23.4 | VLG4AQ   vect  3970ft  -484 hdg  79 169kt tgt  3000       cell 23.7 || 3.60 NM 1015 ft
+ 1850 | EZY76XU  vect  4853ft  -780 hdg 281 206kt tgt  3000       cell 23.7 | VLG4AQ   vect  3891ft  -463 hdg  55 165kt tgt  3000       cell 23.2 || 2.85 NM  962 ft
+ 1860 | EZY76XU  vect  4704ft  -912 hdg 281 202kt tgt  3000       cell 24.0 | VLG4AQ   vect  3807ft  -477 hdg  32 161kt tgt  3000       cell 22.8 || 2.59 NM  897 ft
+ 1870 | EZY76XU  vect  4539ft  -953 hdg 281 197kt tgt  3000       cell 24.2 | VLG4AQ   vect  3697ft  -592 hdg  11 160kt tgt  3000       cell 22.3 || 2.75 NM  842 ft
+      1680 instruction EZY76XU, hold at WILLO
+      1680 instruction EZY76XU, descend altitude 3,000 ft
+      1690 instruction EZY76XU, turn right heading 270
+      1690 instruction EZY76XU, speed 180 knots
+      1690 instruction EZY76XU, expedite descent
+      1700 instruction EZY76XU, speed 220 knots
+      1720 instruction EZY76XU, turn right heading 280
+      1750 instruction EZY76XU, speed 200 knots
+      1780 instruction VLG4AQ, turn left heading 105
+      1790 instruction VLG4AQ, turn left heading 045
+      1810 instruction VLG4AQ, speed 160 knots
+      1810 instruction EZY76XU, speed 220 knots
+      1830 instruction VLG4AQ, turn left heading 035
+      1830 instruction EZY76XU, speed 180 knots
+      1840 instruction VLG4AQ, turn left heading 010
+      1840 instruction EZY76XU, speed 170 knots
+      1850 instruction VLG4AQ, turn left heading 360
+      1870 instruction VLG4AQ, turn left heading 270
+      1870 instruction VLG4AQ, speed 170 knots

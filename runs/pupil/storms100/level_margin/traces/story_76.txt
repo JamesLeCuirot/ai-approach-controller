@@ -1,0 +1,27 @@
+
+=== departure part 1 t 3242.0: SWU1932 / EZY13RT
+ 3090 | SWU1932  hold 10233ft -1233 hdg  43 220kt tgt  7000       cell 45.4 | EZY13RT  dep/oth  2940ft || 15.29 NM 7293 ft
+ 3100 | SWU1932  hold 10033ft -1176 hdg  59 220kt tgt  7000       cell 45.2 | EZY13RT  dep/oth  3405ft || 14.94 NM 6628 ft
+ 3110 | SWU1932  hold  9823ft -1479 hdg  75 220kt tgt  7000       cell 45.2 | EZY13RT  dep/oth  3744ft || 14.72 NM 6079 ft
+ 3120 | SWU1932  vect  9579ft -1388 hdg  78 218kt tgt  6000       cell 45.3 | EZY13RT  dep/oth  4092ft || 14.61 NM 5487 ft
+ 3130 | SWU1932  vect  9331ft -1619 hdg  62 217kt tgt  6000       cell 45.4 | EZY13RT  dep/oth  4553ft || 14.34 NM 4778 ft
+ 3140 | SWU1932  vect  9087ft -1352 hdg  45 216kt tgt  6000       cell 45.3 | EZY13RT  dep/oth  5065ft || 13.92 NM 4022 ft
+ 3150 | SWU1932  vect  8879ft -1049 hdg  29 215kt tgt  6000       cell 44.9 | EZY13RT  dep/oth  5533ft || 13.31 NM 3346 ft
+ 3160 | SWU1932  vect  8696ft -1028 hdg  12 218kt tgt  6000       cell 44.5 | EZY13RT  dep/oth  6015ft || 12.48 NM 2681 ft
+ 3170 | SWU1932  vect  8531ft  -924 hdg 356 221kt tgt  6000       cell 43.9 | EZY13RT  dep/oth  6466ft || 11.47 NM 2065 ft
+ 3180 | SWU1932  vect  8363ft -1444 hdg 340 224kt tgt  6000       cell 43.2 | EZY13RT  dep/oth  6911ft || 10.33 NM 1452 ft
+ 3190 | SWU1932  vect  8081ft -1553 hdg 324 227kt tgt  6000       cell 42.4 | EZY13RT  dep/oth  7139ft || 8.97 NM  942 ft
+ 3200 | SWU1932  vect  7810ft -1550 hdg 308 230kt tgt  6000       cell 41.7 | EZY13RT  dep/oth  7139ft || 7.57 NM  671 ft
+ 3210 | SWU1932  vect  7568ft -1236 hdg 292 233kt tgt  6000       cell 41.1 | EZY13RT  dep/oth  7139ft || 6.10 NM  429 ft
+ 3220 | SWU1932  vect  7371ft -1050 hdg 277 236kt tgt  6000       cell 40.6 | EZY13RT  dep/oth  7139ft || 4.74 NM  232 ft
+ 3230 | SWU1932  vect  7187ft -1273 hdg 268 240kt tgt  6000       cell 40.2 | EZY13RT  dep/oth  7139ft || 3.57 NM   48 ft
+ 3240 | SWU1932  vect  7008ft  -905 hdg 264 243kt tgt  6000       cell 39.9 | EZY13RT  dep/oth  7139ft || 2.90 NM  131 ft
+ 3250 | SWU1932  vect  6867ft  -813 hdg 260 246kt tgt  6000       cell 39.6 | EZY13RT  dep/oth  7184ft || 3.00 NM  317 ft
+      3110 instruction SWU1932, turn left heading 265
+      3110 instruction SWU1932, descend altitude 6,000 ft
+      3110 instruction SWU1932, speed 180 knots
+      3120 instruction SWU1932, speed 250 knots
+      3130 instruction SWU1932, speed 180 knots
+      3140 instruction SWU1932, speed 250 knots
+      3160 instruction SWU1932, turn left heading 260
+      3240 instruction SWU1932, turn left heading 255
