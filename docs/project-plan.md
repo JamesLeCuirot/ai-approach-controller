@@ -3451,6 +3451,8 @@ A closed runway and a change of runway are where the losses are: about one loss 
 
 **The change of runway with the new standard and `--stack-seen`** (18 December; `runs/pupil/chg_stack_seen`). The stack rule that would have stopped change hour 3's loss (an aircraft climbed to the level of a stack another had just left counts that one as still there) gave 6 losses on the 32 change hours, against 8 for the new standard and 3 for the old. No fix; it stays off. Two different changes both at 6 raise the question whether the old standard's 3 was partly luck; the change hours are being flown again with the trying seed changed, to see how far they move by chance.
 
+**The change hours' gap was mostly chance** (18 December; `runs/pupil/chg_old_reseeded`). The old standard flown again on the 32 change hours with only trying's draws changed had 7 losses of separation (against its first 3), with the new standard at 8 and its two variants at 6. The old standard's 3 was luck; the margin and the band are not plainly worse on a change of runway. The change hours have about one loss in every four or five hours whichever way they are flown, against about one in fifty in ordinary busy hours: that is the thing to work on.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
