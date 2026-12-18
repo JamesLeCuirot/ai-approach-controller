@@ -1,0 +1,33 @@
+
+=== arrivals part 2 t 368: WMT483 / WZZ8680
+  210 | WMT483   vect  8000ft    +0 hdg 293 220kt tgt  8000 TIMBA cell None | WZZ8680  vect  4339ft  +897 hdg  71 180kt tgt  6000       cell None || 14.99 NM 3661 ft
+  220 | WMT483   vect  8000ft    +0 hdg 272 220kt tgt  8000 WILLO cell None | WZZ8680  vect  4485ft  +884 hdg  71 180kt tgt  6000       cell None || 13.99 NM 3515 ft
+  230 | WMT483   vect  8000ft    +0 hdg 252 220kt tgt  8000 WILLO cell None | WZZ8680  vect  4610ft  +730 hdg  71 180kt tgt  6000       cell None || 12.87 NM 3390 ft
+  240 | WMT483   vect  8000ft    +0 hdg 236 220kt tgt  8000 WILLO cell None | WZZ8680  vect  4744ft  +743 hdg  74 180kt tgt  6000       cell None || 11.71 NM 3256 ft
+  250 | WMT483   vect  8000ft    +0 hdg 229 220kt tgt  8000 WILLO cell None | WZZ8680  vect  4861ft  +709 hdg  76 180kt tgt  6000       cell None || 10.53 NM 3139 ft
+  260 | WMT483   vect  8000ft    +0 hdg 227 220kt tgt  8000 WILLO cell None | WZZ8680  vect  4981ft  +678 hdg  76 180kt tgt  6000       cell None || 9.36 NM 3019 ft
+  270 | WMT483   vect  8000ft    +0 hdg 226 220kt tgt  8000 WILLO cell None | WZZ8680  vect  5076ft  +530 hdg  76 180kt tgt  6000       cell None || 8.14 NM 2924 ft
+  280 | WMT483   vect  8000ft    +0 hdg 226 220kt tgt  8000 WILLO cell None | WZZ8680  vect  5182ft  +715 hdg  76 180kt tgt  6000       cell None || 6.99 NM 2818 ft
+  290 | WMT483   vect  8000ft    +0 hdg 225 220kt tgt  8000 WILLO cell None | WZZ8680  vect  5306ft  +739 hdg  76 180kt tgt  6000       cell None || 5.85 NM 2694 ft
+  300 | WMT483   vect  8000ft    +0 hdg 225 220kt tgt  8000 WILLO cell None | WZZ8680  vect  5415ft  +693 hdg  76 180kt tgt  6000       cell None || 4.71 NM 2585 ft
+  310 | WMT483   vect  7961ft  -805 hdg 225 220kt tgt  7000 WILLO cell None | WZZ8680  vect  5529ft  +627 hdg  76 180kt tgt  6000       cell None || 3.61 NM 2432 ft
+  320 | WMT483   vect  7795ft  -984 hdg 225 220kt tgt  3000 WILLO cell None | WZZ8680  vect  5635ft  +662 hdg  76 180kt tgt  6000       cell None || 2.58 NM 2160 ft
+  330 | WMT483   vect  7632ft -1027 hdg 225 217kt tgt  7000 WILLO cell None | WZZ8680  vect  5745ft  +639 hdg  76 180kt tgt  6000       cell None || 1.74 NM 1887 ft
+  340 | WMT483   vect  7447ft -1134 hdg 217 211kt tgt  7000       cell None | WZZ8680  vect  5845ft  +588 hdg  76 180kt tgt  6000       cell None || 1.44 NM 1602 ft
+  350 | WMT483   vect  7257ft -1073 hdg 194 205kt tgt  6000       cell None | WZZ8680  vect  5952ft  +610 hdg  76 180kt tgt  6000       cell None || 1.76 NM 1305 ft
+  360 | WMT483   vect  7044ft -1262 hdg 171 199kt tgt  6000       cell None | WZZ8680  vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None || 2.28 NM 1044 ft
+  370 | WMT483   vect  6841ft -1197 hdg 148 194kt tgt  6000       cell None | WZZ8680  vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None || 2.77 NM  841 ft
+  380 | WMT483   vect  6678ft  -894 hdg 123 188kt tgt  6000       cell None | WZZ8680  vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None || 3.11 NM  678 ft
+       190 instruction WZZ8680, turn right heading 070
+       210 instruction WMT483, proceed direct WILLO
+       230 instruction WZZ8680, turn right heading 075
+       300 instruction WMT483, descend flight level 70
+       310 instruction WMT483, descend altitude 3,000 ft
+       320 blocked     WMT483, turn left heading 090 (blocked: would bring it within 2.6 NM and 957 ft of WZZ8680 in about 55 s)
+       320 instruction WMT483, descend flight level 70
+       320 instruction WMT483, speed 180 knots
+       330 instruction WMT483, turn left heading 090
+       330 blocked     WMT483, descend altitude 3,000 ft (blocked: would bring it within 2.9 NM and 941 ft of WZZ8680 in about 50 s)
+       340 instruction WMT483, turn left heading 085
+       340 instruction WMT483, descend altitude 6,000 ft
+       360 instruction WMT483, turn left heading 075

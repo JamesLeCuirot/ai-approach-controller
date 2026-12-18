@@ -1,0 +1,28 @@
+
+=== departure part 2 t 618.0: BAW63H / TOM654
+  460 | BAW63H   vect  6000ft    +0 hdg  71 180kt tgt  6000       cell None | TOM654   dep/oth  3800ft || 3.79 NM 2200 ft
+  470 | BAW63H   vect  6000ft    +0 hdg  73 180kt tgt  6000       cell None | TOM654   dep/oth  3800ft || 3.45 NM 2200 ft
+  480 | BAW63H   vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None | TOM654   dep/oth  3800ft || 3.13 NM 2200 ft
+  490 | BAW63H   vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None | TOM654   dep/oth  3800ft || 2.84 NM 2200 ft
+  500 | BAW63H   vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None | TOM654   dep/oth  3807ft || 2.56 NM 2193 ft
+  510 | BAW63H   vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None | TOM654   dep/oth  3908ft || 2.35 NM 2092 ft
+  520 | BAW63H   vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None | TOM654   dep/oth  4000ft || 2.09 NM 2000 ft
+  530 | BAW63H   vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None | TOM654   dep/oth  4000ft || 1.87 NM 2000 ft
+  540 | BAW63H   vect  6000ft    +0 hdg  76 180kt tgt  6000       cell None | TOM654   dep/oth  4000ft || 1.71 NM 2000 ft
+  550 | BAW63H   vect  5957ft  -981 hdg  76 180kt tgt  3000       cell None | TOM654   dep/oth  4000ft || 1.60 NM 1957 ft
+  560 | BAW63H   vect  5780ft -1059 hdg  76 177kt tgt  3000       cell None | TOM654   dep/oth  4000ft || 1.55 NM 1780 ft
+  570 | BAW63H   vect  5606ft -1025 hdg  76 172kt tgt  3000       cell None | TOM654   dep/oth  4000ft || 1.61 NM 1606 ft
+  580 | BAW63H   vect  5439ft  -981 hdg  76 167kt tgt  3000       cell None | TOM654   dep/oth  4000ft || 1.74 NM 1439 ft
+  590 | BAW63H   vect  5280ft  -934 hdg  76 162kt tgt  3000       cell None | TOM654   dep/oth  4000ft || 1.98 NM 1280 ft
+  600 | BAW63H   vect  5129ft  -905 hdg  65 160kt tgt  3000       cell None | TOM654   dep/oth  4000ft || 2.22 NM 1129 ft
+  610 | BAW63H   vect  4985ft  -866 hdg  38 160kt tgt  3000       cell None | TOM654   dep/oth  4000ft || 2.50 NM  985 ft
+  620 | BAW63H   vect  4849ft  -787 hdg  11 161kt tgt  3000       cell None | TOM654   dep/oth  4000ft || 2.94 NM  849 ft
+  630 | BAW63H   vect  4706ft  -865 hdg 349 165kt tgt  3000       cell None | TOM654   dep/oth  4399ft || 3.73 NM  307 ft
+       460 instruction BAW63H, turn right heading 075
+       520 blocked     BAW63H, descend altitude 3,000 ft (blocked: would bring it within 2.5 NM and 947 ft of departure TOM654 in about 95 s)
+       530 blocked     BAW63H, descend altitude 3,000 ft (blocked: would bring it within 2.8 NM and 947 ft of departure TOM654 in about 95 s)
+       540 instruction BAW63H, descend altitude 3,000 ft
+       550 instruction BAW63H, speed 160 knots
+       590 instruction BAW63H, turn left heading 355
+       610 instruction BAW63H, turn left heading 340
+       610 instruction BAW63H, speed 180 knots

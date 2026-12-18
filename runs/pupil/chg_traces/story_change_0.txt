@@ -1,0 +1,37 @@
+
+=== arrivals part 2 t 1044: SHT1481 / UBT78T
+  890 | SHT1481  vect  6000ft    +0 hdg  86 180kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 6.33 NM    0 ft
+  900 | SHT1481  vect  6000ft    +0 hdg  82 180kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 6.04 NM    0 ft
+  910 | SHT1481  vect  6000ft    +0 hdg  81 180kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 5.79 NM    0 ft
+  920 | SHT1481  vect  6000ft    +0 hdg  81 178kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 5.54 NM    0 ft
+  930 | SHT1481  vect  6000ft    +0 hdg  81 175kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 5.29 NM    0 ft
+  940 | SHT1481  vect  6000ft    +0 hdg  81 171kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 5.02 NM    0 ft
+  950 | SHT1481  vect  6000ft    +0 hdg  81 170kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 4.77 NM    0 ft
+  960 | SHT1481  vect  6000ft    +0 hdg  81 170kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 4.53 NM    0 ft
+  970 | SHT1481  vect  6000ft    +0 hdg  81 170kt tgt  6000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 4.27 NM    0 ft
+  980 | SHT1481  vect  5958ft  -571 hdg  81 171kt tgt  3000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 4.03 NM   42 ft
+  990 | SHT1481  vect  5857ft  -591 hdg  81 174kt tgt  3000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 3.78 NM  143 ft
+ 1000 | SHT1481  vect  5754ft  -665 hdg  81 178kt tgt  3000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 3.56 NM  246 ft
+ 1010 | SHT1481  vect  5634ft  -768 hdg  81 181kt tgt  3000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 3.36 NM  366 ft
+ 1020 | SHT1481  vect  5480ft  -962 hdg  81 180kt tgt  3000       cell None | UBT78T   vect  6000ft    +0 hdg  51 180kt tgt  6000       cell None || 3.15 NM  520 ft
+ 1030 | SHT1481  vect  5314ft -1032 hdg  72 178kt tgt  3000       cell None | UBT78T   vect  5959ft  -824 hdg  51 180kt tgt  3000       cell None || 2.97 NM  645 ft
+ 1040 | SHT1481  vect  5163ft  -850 hdg  51 176kt tgt  3000       cell None | UBT78T   vect  5817ft  -756 hdg  49 180kt tgt  3000       cell None || 2.91 NM  654 ft
+ 1050 | SHT1481  vect  5004ft -1022 hdg  29 179kt tgt  3000       cell None | UBT78T   vect  5690ft  -633 hdg  46 180kt tgt  3000       cell None || 2.90 NM  686 ft
+       880 instruction SHT1481, turn left heading 080
+       910 instruction SHT1481, speed 170 knots
+       920 blocked     EZY35TH, descend altitude 6,000 ft (blocked: would leave it 888 ft from UBT78T, 0.0 NM away, in about 10 s, closer than it would be)
+       950 blocked     SHT1481, descend altitude 3,000 ft (blocked: would bring it within 3.0 NM and 777 ft of UBT78T in about 75 s)
+       960 blocked     SHT1481, descend altitude 3,000 ft (blocked: would bring it within 3.0 NM and 671 ft of UBT78T in about 65 s)
+       970 instruction SHT1481, descend altitude 3,000 ft
+       970 instruction SHT1481, speed 180 knots
+       980 instruction SHT1481, speed 220 knots
+      1000 blocked     SHT1481, turn right heading 085 (blocked: would bring it within 3.0 NM and 537 ft of UBT78T in about 25 s)
+      1000 blocked     UBT78T, descend altitude 3,000 ft (blocked: would bring it closer to SHT1481 at their closest, with a loss of separation between them ahead already)
+      1010 instruction SHT1481, speed 180 knots
+      1020 instruction SHT1481, turn left heading 360
+      1020 instruction SHT1481, speed 160 knots
+      1020 instruction UBT78T, descend altitude 3,000 ft
+      1030 instruction SHT1481, turn left heading 345
+      1030 instruction SHT1481, speed 180 knots
+      1030 instruction UBT78T, turn left heading 045
+      1050 instruction SHT1481, turn left heading 330

@@ -1,0 +1,27 @@
+
+=== arrivals part 2 t 16: EZY56UT / WUK75
+   20 | EZY56UT  vect  6824ft  -842 hdg 306 211kt tgt  5000       cell None | WUK75    vect  7000ft    +0 hdg  74 209kt tgt  7000       cell None || 2.00 NM  176 ft
+   30 | EZY56UT  vect  6687ft  -734 hdg 325 205kt tgt  5000       cell None | WUK75    vect  7000ft    +0 hdg  64 202kt tgt  7000       cell None || 1.05 NM  313 ft
+         0 takeover    EZY56UT (A319) handed over 12 NM S, FL70, 220 kt
+         0 takeover    WUK75 (A21N) handed over 11 NM S, FL70, 220 kt
+         0 instruction EZY56UT, turn right heading 060
+         0 instruction EZY56UT, descend altitude 5,000 ft
+         0 instruction EZY56UT, speed 180 knots
+         0 blocked     WUK75, turn left heading 065 (blocked: would bring it closer to EZY56UT at their closest, with a loss of separation between them ahead already)
+         0 blocked     WUK75, descend altitude 6,000 ft (blocked: would leave it 32 ft from EZY56UT, 2.7 NM away, in about 15 s, closer than it would be)
+         0 instruction WUK75, speed 180 knots
+         0 blocked     EFW17EA, descend altitude 3,000 ft (blocked: would bring it within 0.0 NM and 961 ft of WUK75 in about 5 s)
+         0 blocked     EZY54GT, descend altitude 6,000 ft (blocked: would bring it within 0.0 NM and 971 ft of WUK75 in about 115 s)
+         5 blocked     WUK75, turn left heading 065 (blocked: would bring it closer to EZY56UT at their closest, with a loss of separation between them ahead already)
+        10 blocked     EFW17EA, descend altitude 3,000 ft (blocked: would bring it within 2.7 NM and 880 ft of WUK75 in about 10 s)
+        10 instruction WUK75, turn right heading 265
+        10 blocked     WUK75, descend altitude 6,000 ft (blocked: would leave it 78 ft from EZY56UT, 2.1 NM away, in about 10 s, closer than it would be)
+        10 blocked     EZY54GT, expedite descent (blocked: would bring it within 1.5 NM and 944 ft of WUK75 in about 105 s)
+        10 instruction EZY56UT, turn right heading 060
+        10 instruction EZY56UT, descend altitude 5,000 ft
+        10 instruction EZY56UT, speed 180 knots
+        20 blocked     EFW17EA, descend altitude 6,000 ft (blocked: would bring it within 2.2 NM and 959 ft of WUK75 in about 5 s)
+        20 instruction EZY56UT, turn right heading 055
+        20 instruction WUK75, turn left heading 065
+        20 blocked     WUK75, descend altitude 6,000 ft (blocked: would bring it closer to EZY56UT at their closest, with a loss of separation between them ahead already)
+        20 instruction WUK75, speed 180 knots

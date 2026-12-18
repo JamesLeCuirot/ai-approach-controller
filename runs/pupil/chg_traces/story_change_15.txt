@@ -1,0 +1,83 @@
+
+=== arrivals part 2 t 744: EZS62AW / EZY107R
+  590 | EZS62AW  vect  6000ft    +0 hdg 275 177kt tgt  6000       cell None | EZY107R  vect  5000ft    +0 hdg 253 180kt tgt  5000       cell None || 2.32 NM 1000 ft
+  600 | EZS62AW  vect  6000ft    +0 hdg 295 175kt tgt  6000       cell None | EZY107R  vect  4943ft  -917 hdg 253 183kt tgt  3000       cell None || 2.19 NM 1057 ft
+  610 | EZS62AW  vect  6000ft    +0 hdg 316 178kt tgt  6000       cell None | EZY107R  vect  4790ft  -919 hdg 252 184kt tgt  3000       cell None || 1.98 NM 1210 ft
+  620 | EZS62AW  vect  6000ft    +0 hdg 335 176kt tgt  6000       cell None | EZY107R  vect  4648ft  -866 hdg 252 181kt tgt  3000       cell None || 1.75 NM 1352 ft
+  630 | EZS62AW  vect  5963ft  -699 hdg 343 171kt tgt  3000       cell None | EZY107R  vect  4503ft  -825 hdg 263 178kt tgt  3000       cell None || 1.64 NM 1460 ft
+  640 | EZS62AW  vect  5836ft  -770 hdg 346 167kt tgt  3000       cell None | EZY107R  vect  4373ft  -827 hdg 286 175kt tgt  3000       cell None || 1.62 NM 1463 ft
+  650 | EZS62AW  vect  5705ft  -803 hdg 346 164kt tgt  3000       cell None | EZY107R  vect  4240ft  -799 hdg 309 176kt tgt  3000       cell None || 1.63 NM 1465 ft
+  660 | EZS62AW  vect  5559ft  -927 hdg 345 161kt tgt  3000       cell None | EZY107R  vect  4110ft  -800 hdg 309 180kt tgt  3000       cell None || 1.62 NM 1449 ft
+  670 | EZS62AW  vect  5370ft -1366 hdg 345 161kt tgt  3000       cell None | EZY107R  vect  3997ft  -693 hdg 305 180kt tgt  3000       cell None || 1.73 NM 1373 ft
+  680 | EZS62AW  vect  5139ft -1397 hdg 345 164kt tgt  3000       cell None | EZY107R  vect  3876ft  -767 hdg 327 182kt tgt  3000       cell None || 1.80 NM 1263 ft
+  690 | EZS62AW  vect  4902ft -1440 hdg 346 167kt tgt  3000       cell None | EZY107R  vect  3773ft  -633 hdg 347 188kt tgt  3000       cell None || 1.77 NM 1129 ft
+  700 | EZS62AW  vect  4691ft  -917 hdg 346 170kt tgt  3000       cell None | EZY107R  vect  3642ft  -858 hdg 354 190kt tgt  3000       cell None || 1.68 NM 1049 ft
+  710 | EZS62AW  vect  4496ft -1491 hdg 357 170kt tgt  3000       cell None | EZY107R  vect  3465ft -1085 hdg 351 190kt tgt  3000       cell None || 1.61 NM 1031 ft
+  720 | EZS62AW  vect  4296ft -1094 hdg  18 170kt tgt  3000       cell None | EZY107R  vect  3290ft -1014 hdg 347 190kt tgt  3000       cell None || 1.59 NM 1006 ft
+  730 | EZS62AW  vect  4123ft -1021 hdg  40 170kt tgt  3000       cell None | EZY107R  vect  3107ft -1100 hdg 347 190kt tgt  3000       cell None || 1.63 NM 1016 ft
+  740 | EZS62AW  vect  3951ft -1040 hdg  62 170kt tgt  3000       cell None | EZY107R  vect  3000ft    +0 hdg 347 188kt tgt  3000       cell None || 1.78 NM  951 ft
+  750 | EZS62AW  vect  3775ft -1065 hdg  84 170kt tgt  3000       cell None | EZY107R  vect  3000ft    +0 hdg 347 181kt tgt  3000       cell None || 2.11 NM  775 ft
+       570 blocked     EZY82WM, descend altitude 3,000 ft (blocked: would bring it within 2.4 NM and 970 ft of EZS62AW in about 5 s)
+       570 blocked     EZS62AW, descend altitude 3,000 ft (blocked: would bring it within 2.4 NM and 971 ft of EZY107R in about 5 s)
+       570 blocked     EZY107R, climb altitude 6,000 ft (blocked: would bring it within 2.4 NM and 972 ft of EZS62AW in about 5 s)
+       580 blocked     EZY82WM, descend altitude 3,000 ft (blocked: would bring it within 2.4 NM and 971 ft of EZS62AW in about 5 s)
+       580 instruction EZS62AW, turn right heading 335
+       580 blocked     EZS62AW, descend altitude 3,000 ft (blocked: would bring it within 2.3 NM and 971 ft of EZY107R in about 5 s)
+       580 instruction EZS62AW, speed 160 knots
+       580 blocked     EZY107R, climb altitude 6,000 ft (blocked: would bring it within 2.3 NM and 972 ft of EZS62AW in about 5 s)
+       590 blocked     EZY82WM, descend altitude 3,000 ft (blocked: would bring it within 2.6 NM and 971 ft of EZS62AW in about 5 s)
+       590 instruction EZS62AW, turn right heading 345
+       590 blocked     EZS62AW, descend altitude 3,000 ft (blocked: would bring it within 2.3 NM and 972 ft of EZY107R in about 5 s)
+       590 instruction EZS62AW, speed 180 knots
+       590 instruction EZY107R, descend altitude 3,000 ft
+       590 instruction EZY107R, speed 220 knots
+       600 blocked     EZY82WM, descend altitude 3,000 ft (blocked: would bring it within 2.7 NM and 971 ft of EZS62AW in about 5 s)
+       600 blocked     EZS62AW, descend altitude 3,000 ft (blocked: would leave it 1,088 ft from EZY107R, 2.0 NM away, in about 10 s, closer than it would be)
+       600 instruction EZY107R, speed 180 knots
+       600 blocked     EFW6RQ, descend altitude 3,000 ft (blocked: would leave it 1,084 ft from EZY107R, 2.9 NM away, in about 10 s, closer than it would be)
+       610 blocked     EZY82WM, descend altitude 3,000 ft (blocked: would bring it within 2.8 NM and 971 ft of EZS62AW in about 5 s)
+       610 blocked     EZS62AW, descend altitude 3,000 ft (blocked: would leave it 1,238 ft from EZY107R, 1.8 NM away, in about 10 s, closer than it would be)
+       610 instruction EZS62AW, speed 160 knots
+       610 blocked     EFW6RQ, descend altitude 3,000 ft (blocked: would leave it 1,238 ft from EZY107R, 2.8 NM away, in about 10 s, closer than it would be)
+       620 instruction EZS62AW, descend altitude 3,000 ft
+       620 instruction EZY107R, turn right heading 335
+       620 instruction EZY107R, speed 160 knots
+       620 blocked     EZY82WM, descend altitude 6,000 ft (blocked: would bring it within 2.4 NM and 993 ft of EZS62AW in about 35 s)
+       630 blocked     EZY82WM, descend altitude 3,000 ft (blocked: would bring it within 2.3 NM and 996 ft of EZS62AW in about 50 s)
+       630 instruction EZY107R, turn right heading 340
+       640 blocked     EZY82WM, descend altitude 3,000 ft (blocked: would leave it 1,181 ft from EZS62AW, 2.6 NM away, in about 10 s, closer than it would be)
+       640 instruction EZY107R, speed 180 knots
+       650 instruction EZY107R, turn left heading 280
+       660 instruction EZS62AW, cleared ILS approach runway 08R
+       660 instruction EZS62AW, speed 170 knots
+       660 instruction EZY107R, turn right heading 335
+       670 instruction EZY107R, turn right heading 355
+       670 instruction EZY107R, speed 190 knots
+       670 blocked     EZS62AW, turn right heading 045 (blocked: would bring it within 2.9 NM and 317 ft of EZY107R in about 75 s)
+       680 blocked     EZS62AW, turn right heading 045 (blocked: would bring it within 2.2 NM and 519 ft of EZY107R in about 55 s)
+       690 instruction EZS62AW, cancel approach clearance
+       690 blocked     EZS62AW, turn right heading 045 (blocked: would bring it within 1.7 NM and 703 ft of EZY107R in about 35 s)
+       700 instruction EZY107R, turn left heading 345
+       700 instruction EZY107R, cleared ILS approach runway 08R
+       700 instruction EZS62AW, turn right heading 045
+       700 instruction EZS62AW, cleared ILS approach runway 08R
+       700 instruction EZS62AW, expedite descent
+       700 blocked     EZY82WM, turn right heading 150 (blocked: would bring it within 2.1 NM and 762 ft of EZY107R in about 50 s)
+       710 pilot       EZS62AW localiser captured 13.1 NM out
+       710 pilot       EZS62AW glide path captured 13.1 NM out
+       710 instruction EZY107R, cancel approach clearance
+       710 blocked     EZY107R, turn right heading 045 (blocked: would bring it closer to EZS62AW at their closest, with a loss of separation between them ahead already)
+       720 blocked     EZY107R, turn right heading 045 (blocked: would bring it closer to EZS62AW at their closest, with a loss of separation between them ahead already)
+       720 instruction EZY107R, cleared ILS approach runway 08R
+       730 instruction EZY107R, cancel approach clearance
+       730 blocked     EZY107R, turn right heading 045 (blocked: would bring it closer to EZS62AW at their closest, with a loss of separation between them ahead already)
+       730 instruction EZY107R, speed 170 knots
+       740 blocked     EZY82WM, turn right heading 120 (blocked: would bring it within 0.2 NM and 39 ft of EZS62AW in about 30 s)
+       740 blocked     EZY107R, turn right heading 045 (blocked: would bring it closer to EZS62AW at their closest, with a loss of separation between them ahead already)
+       740 instruction EZY107R, cleared ILS approach runway 08R
+       740 blocked     EZY107R, climb altitude 6,000 ft (blocked: would leave it 715 ft from EZS62AW, 2.1 NM away, in about 10 s, closer than it would be)
+       740 instruction EZY107R, speed 180 knots
+       750 blocked     EZY82WM, turn right heading 120 (blocked: would bring it within 0.1 NM and 22 ft of EZS62AW in about 25 s)
+       750 instruction EZY107R, cancel approach clearance
+       750 instruction EZY107R, turn right heading 045
+       750 instruction EZY107R, speed 170 knots

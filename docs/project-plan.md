@@ -3453,6 +3453,8 @@ A closed runway and a change of runway are where the losses are: about one loss 
 
 **The change hours' gap was mostly chance** (18 December; `runs/pupil/chg_old_reseeded`). The old standard flown again on the 32 change hours with only trying's draws changed had 7 losses of separation (against its first 3), with the new standard at 8 and its two variants at 6. The old standard's 3 was luck; the margin and the band are not plainly worse on a change of runway. The change hours have about one loss in every four or five hours whichever way they are flown, against about one in fifty in ordinary busy hours: that is the thing to work on.
 
+**Where the change hours' losses fall** (18 December; `runs/pupil/chg_traces`). Traced, every loss but a marginal one with other traffic falls in the first 17 minutes after the change, while the aircraft already in the air are turned round for the other runway; in four of the five both aircraft were carried over from before the change. They come from bunches of two or three arrivals within three miles and a thousand feet of each other, all re-sequenced at once and parted by climbs and descents through each other's levels.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
