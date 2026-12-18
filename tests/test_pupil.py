@@ -2334,3 +2334,17 @@ def test_handover_clear_of_storm_cells_is_standard(monkeypatch, tmp_path):
             pupil.main()
         assert os.environ["APPROACH_HANDOVER_CLEAR"] == want
     assert pupil.HANDOVER_CLEAR is True
+
+
+def test_margin_paused_from_the_cutoff_until_minutes_after_the_change():
+    """APPROACH_MARGIN_CHANGE_MIN: the level margin is paused from when the cutoff is chosen (five minutes before the
+    change's time) until the change, and for that many minutes after it on the other runway; off at 0."""
+    from approach.ai.pupil import CUTOFF_DECIDE_S, margin_paused
+
+    at = 1500.0
+    assert not margin_paused(False, at - CUTOFF_DECIDE_S - 1.0, at, 10.0)
+    assert margin_paused(False, at - CUTOFF_DECIDE_S, at, 10.0)
+    assert margin_paused(False, at + 120.0, at, 10.0)  # (a change held back for its cutoff to land)
+    assert margin_paused(True, 0.0, at, 10.0) and margin_paused(True, 599.0, at, 10.0)
+    assert not margin_paused(True, 600.0, at, 10.0)
+    assert not margin_paused(False, at, at, 0.0) and not margin_paused(True, 0.0, at, 0.0)

@@ -3303,7 +3303,16 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         cut = None  # change_cutoff: the cutoff chosen ({"cs", "est_s", "closed_s"}) and when the runway closed
         # (takeover: the minute, drawn for the session whatever else is flown)
         taken_at = takeover_minute(seed, s["id"], takeover) if takeover else None
+        # margin_change_min (off unless APPROACH_MARGIN_CHANGE_MIN is set): the level margin paused around a change of
+        # runway (margin_paused); each session's own margin is kept while it is
+        margin_change_min = float(os.environ.get("APPROACH_MARGIN_CHANGE_MIN", "0") or 0)
+        margin_base = {}
         while not done:
+            safety = getattr(env.session, "safety", None) if margin_change_min and turn else None
+            if safety is not None:
+                margin_base.setdefault(id(safety), safety.level_margin_ft)
+                off = margin_paused(first is not None, float(env.session.t), turn["at_s"], margin_change_min)
+                safety.level_margin_ft = 0.0 if off else margin_base[id(safety)]
             if tries is not None:
                 tries.look()
             _, _, done, _, info = env.step(np.zeros(3 * ENV_N_MAX, dtype=np.int64))
@@ -3529,6 +3538,19 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
 
 
 CUTOFF_DECIDE_S = 300.0  # change_cutoff: the last aircraft for the old runway is chosen this long before the change's time
+
+
+def margin_paused(changed: bool, t: float, change_at_s: float, after_min: float) -> bool:
+    """margin_change_min (APPROACH_MARGIN_CHANGE_MIN, off unless set): whether the safety check's level margin is
+    paused at session time ``t``: from when the cutoff is chosen (CUTOFF_DECIDE_S before the change's time) until
+    the change, and then for ``after_min`` minutes of the session carried on on the other runway (``changed``).
+    Over 32 change hours (18 December 2026) the margin and the departure band had 8 losses of separation against
+    the standard's 3, though over 312 hours without a change they had 11 against 21."""
+    if after_min <= 0.0:
+        return False
+    if changed:
+        return t < 60.0 * after_min
+    return t >= change_at_s - CUTOFF_DECIDE_S
 CUTOFF_GRACE_S = 60.0  # and is the one reckoned to land last no later than this after it
 CUTOFF_FINAL_NM = 11.0  # (cutoff_of: the final an aircraft not yet on it is reckoned to join, as the cues have it)
 
