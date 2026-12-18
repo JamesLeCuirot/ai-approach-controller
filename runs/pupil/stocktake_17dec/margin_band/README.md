@@ -21,6 +21,15 @@ landing-rate hour.
 
 The losses in change hour 0 (`story_change_0.txt`, flown again with every position kept by `trace.sh`; it came out as
 recorded) are one encounter counted twice, a pair hovering at 2.9 NM. Two arrivals were converging at 6,000 ft after
-the change. The margin kept back the descent that would have parted them, twice, and let it through 20 seconds later.
-The other was then sent down too, and they met 650 ft apart at 2.9 NM. A margin that keeps a level back can hold up the
-move that resolves a meeting already building.
+the change. The descent that would have parted them was kept back twice, and let through 20 seconds later; the other
+was then sent down too, and they met 650 ft apart at 2.9 NM. It was the safety check's ordinary test that kept the
+descent back (the loss would have come sooner with it), not the margin, whose reason reads differently. (Corrected on
+18 December: this was first put down to the margin.) The standard's flight of the hour went differently well before
+this. Change hour 3's loss began just before the change: one aircraft taken out of the WILLO hold at 7,000 ft and
+turned back towards it, another told to hold there and climbed to 7,000 ft ten miles off; they met 176 ft apart just
+after the change. The margin, which only judges two aircraft both changing height, did not come into it. Change hour
+12 came out exactly as the standard's.
+
+**Sixteen new change hours** (`../../chg_new`, seed 9705, never flown before) bore the change of runway out: 3 losses
+with the margin and the band (hours 3, 6, 12) against 1 with the standard (hour 7). Over the 32 change hours, 8
+against 3. Why is not yet known.
