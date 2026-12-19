@@ -3395,6 +3395,17 @@ Every arrival landed (the stall guard brought in the two that would have been le
 
 One loss of separation of every kind (session 34, between arrivals), against the real controllers' 9, and five go-arounds against their 14. That's within the spread of the 12 December standard's three flights, so the hold area and the no-closer rule neither help nor harm on ordinary traffic, as their fresh-hour checks found. 1,909 departures went, waiting 1.37 minutes on average; the departure controller held 98 for 295 minutes. The network held 34 aircraft in stacks, 3 taken off out of turn and none from above (the real controllers on the same hours held 305, 26 out of turn and 15 from above).
 
+**The 120 test hours with the standard of 18 December** (the user's go of 19 December; `runs/pupil/test120_46_standard_18_december.csv`, `runs/pupil/fly_test120_46.sh`, from `main` at 425ce51). As on 15 December, with the closure hold, handover clear of storm cells (neither acts on these hours, which have no surprises), the level margin of 300 ft and the departure band added; flown once, to report only.
+
+| 120 test sessions, 1,785 arrivals | Landed | Losses of separation between arrivals | with a departure | with other traffic | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The standard of 12 December (its three flights) | 1,785 | 2, 4, 0 | 1, 0, 0 | 0, 1, 1 | 3, 0, 2 | 3, 6, 12 | 17.11, 17.10, 17.16 |
+| The standard of 15 December | 1,785 | 1 | 0 | 0 | 5 | 3 | 17.14 |
+| The standard of 18 December | 1,785 | 2 | 0 | 0 | 1 | 2 | 17.14 |
+| The real controllers, the same hours scored by the same code | 1,785 | 4 | 5 | 0 | 14 | | 17.8 |
+
+Two losses of separation (sessions 53 and 96, both between arrivals) against the real controllers' 9, and one go-around against their 14, at 17.14 minutes per arrival against their 17.8. That's within the spread of the earlier standards' flights (1 to 5 losses), as the margin's and the band's fresh-hour checks led one to expect on ordinary traffic. 1,910 departures went, waiting 1.35 minutes on average; the departure controller held 95 for 288 minutes. The network held 30 aircraft in stacks, none taken off out of turn or from above (the real controllers on the same hours held 305, 26 out of turn and 15 from above).
+
 **Every surprise on fresh hours, with the standard of 12 December** (13 December; `runs/pupil/stocktake_fresh`, with round 1's and the change sets' records). Training-day hours never used to choose anything, so a fair baseline for each surprise (the eight busiest practice hours have chosen between many setups and favour the standard):
 
 | Fresh training-day hours | Hours | Arrivals | Landed | Losses of separation, every kind (hours with one) | Go-arounds | Pairs inside the spacing | Minutes per arrival |
