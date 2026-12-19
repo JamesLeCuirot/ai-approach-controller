@@ -715,6 +715,43 @@ class Pair(nn.Module):
         return (self.surprise if self.out_of_the_ordinary(x, mask) else self.ordinary)(x, mask)
 
 
+class Blend(nn.Module):
+    """Several pupils fitted alike (the same lessons, other seeds: fit --seed) flown as one: for each aircraft, each
+    answer's logits are the average of theirs. Teaching round 2 (19 December) found that the seed of a fit alone,
+    the lessons the same, changed a great deal on the changes of runway (none of the 32 hours' losses of separation
+    with one seed against 7 with another, over 29 of them); a blend is the usual way to make a network less erratic
+    in pictures it rarely saw. It answers more slowly, once for each of them."""
+
+    def __init__(self, members: list[nn.Module]):
+        super().__init__()
+        self.members = nn.ModuleList(members)
+        self.seq, self.judges = members[0].seq, False
+        self.eval()
+
+    @property
+    def nearer(self):
+        return getattr(self.members[0], "nearer", None)
+
+    @nearer.setter
+    def nearer(self, value) -> None:
+        for m in self.members:
+            m.nearer = value
+
+    @property
+    def caution(self) -> float:
+        return self.members[0].caution
+
+    @caution.setter
+    def caution(self, value: float) -> None:
+        for m in self.members:
+            m.caution = value
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor):
+        each = [m(x, mask) for m in self.members]
+        out = {k: torch.stack([e[0][k] for e in each]).mean(0) for k in each[0][0]}
+        return out, torch.stack([e[1] for e in each]).mean(0), torch.stack([e[2] for e in each]).mean(0)
+
+
 class Flight:
     """The session's controller: the pupil's instructions for its aircraft, the teacher's for the rest, and for every
     aircraft at every step the mark: what the teacher would have it doing. ``model`` None: the teacher controls every
@@ -4358,6 +4395,9 @@ def main() -> None:
     a.add_argument("--crews-avoid", action="store_true",
                    help="with --storms: the simulated crews turn away from a storm cell by themselves, as real ones "
                         "do, and turn back onto their way once it is clear; each time one does is counted")
+    a.add_argument("--blend", type=Path, nargs="+", default=None,
+                   help="more networks fitted alike (other seeds), flown with --model as one: their answers averaged "
+                        "(Blend); with a pair, they take --model's place in it")
     a.add_argument("--surprise-model", type=Path, default=None,
                    help="a second network that answers while something is out of the ordinary (an emergency "
                         "declared, a landing rate or a closure told); --model answers the rest (Pair). With --model "
@@ -4662,8 +4702,10 @@ def main() -> None:
         looks = [] if args.trying and not args.test else None
         surprise = (None if args.no_surprise_model
                     else args.surprise_model or (KEPT_SURPRISE if str(args.model) == "kept" else None))
-        rows, samples = fly(load_model(model_file) if surprise is None
-                            else Pair(load_model(model_file), load_model(surprise),
+        first = (Blend([load_model(model_file)] + [load_model(b) for b in args.blend]) if args.blend
+                 else load_model(model_file))
+        rows, samples = fly(first if surprise is None
+                            else Pair(first, load_model(surprise),
                                       emergencies=args.surprise_for_emergencies and not args.surprise_not_for_emergencies,
                                       changes=args.surprise_for_changes and not args.surprise_not_for_changes),
                             with_surprises(

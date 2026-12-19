@@ -2447,3 +2447,29 @@ def test_a_fit_takes_a_seed_and_seed_0_is_the_fit_as_before(monkeypatch):
         monkeypatch.setattr(sys, "argv", ["pupil", *argv])
         P.main()
         assert got[-1] == want
+
+
+def test_a_blend_answers_with_the_average_of_its_members_logits_and_passes_settings_on():
+    """Blend: each answer's logits the average of its members'; one member alone answers as that member does; the
+    order cues' settings (caution, nearer) reach every member; in a pair it takes the ordinary network's place."""
+    torch.manual_seed(0)
+    a, b = P.Pupil(), P.Pupil()
+    a.eval(), b.eval()
+    x = torch.randn(1, 3, P.N_FEATURES)
+    x[..., P.DAY:P.DAY + 5] = 0.0
+    m = torch.tensor([[True, True, False]])
+    blend = P.Blend([a, b])
+    out, exp, stage = blend(x, m)
+    oa, ea, sa = a(x, m)
+    ob, eb, sb = b(x, m)
+    for k in out:
+        assert torch.allclose(out[k], (oa[k] + ob[k]) / 2, atol=1e-6)
+    assert torch.allclose(exp, (ea + eb) / 2, atol=1e-6) and torch.allclose(stage, (sa + sb) / 2, atol=1e-6)
+    alone = P.Blend([a])(x, m)[0]
+    assert all(torch.allclose(alone[k], oa[k]) for k in alone)
+    blend.caution = 0.5
+    blend.nearer = 7
+    assert a.caution == b.caution == 0.5 and a.nearer == b.nearer == 7 and blend.seq == a.seq
+    now = blend(x, m)[0]  # (with the settings just passed on)
+    pair = P.Pair(blend, P.Pupil(), emergencies=False, changes=False)
+    assert all(torch.allclose(pair(x, m)[0][k], now[k], atol=1e-6) for k in now)
