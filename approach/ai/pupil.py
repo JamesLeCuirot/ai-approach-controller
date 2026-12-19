@@ -3792,7 +3792,7 @@ TRIED_TEMP = 2.0  # how sharply a better result is preferred (a loss of separati
 TRIED_HELD_OUT = 6  # every so many-th session of a round's flights is kept out of its lessons, to measure on
 
 
-def tried(flights: list[Path], out: Path, log=print, from_s: float = 0.0) -> dict:
+def tried(flights: list[Path], out: Path, log=print, around_change_s: float | None = None) -> dict:
     """A round of the pupil's own flying made ready to learn from. The flights were flown trying before speaking
     (fly --trying: a flight's steps in <flight>.npz, its looks in <flight>.looks.jsonl), and at each look that
     showed trouble every change tried was flown in copies and came out with a gain or a loss against doing nothing.
@@ -3818,9 +3818,10 @@ def tried(flights: list[Path], out: Path, log=print, from_s: float = 0.0) -> dic
     change of that came too soon, not which answer is better in this picture. The time a tried answer was held is
     not kept: the lesson is the picture at the look.
 
-    ``from_s``: only the steps from so many seconds into each session, and the tries at looks from then (teaching
-    round 2, 19 December: the minutes around and after a change of runway, so that the rest of the network's flying
-    stays as the teacher taught it)."""
+    ``around_change_s``: only the steps from so many seconds before a session's change of runway to its end, and
+    the tries at looks among them; a session without a change gives none (teaching round 2, 19 December: the
+    minutes around and after a change, so that the rest of the network's flying stays as the teacher taught it).
+    A session's second part, after the change, counts its time from nought again: that is where the change is."""
     keep: dict[str, list] = {}
     groups = {k: [] for k in ("x", "m", "row", "kind", "cls", "gain", "out")}
     sessions = looks_n = 0
@@ -3832,7 +3833,14 @@ def tried(flights: list[Path], out: Path, log=print, from_s: float = 0.0) -> dic
         sessions = int(sid[-1]) + 1
         z["sid"] = sid.astype(np.int64)
         out_of = sid % TRIED_HELD_OUT == TRIED_HELD_OUT - 1  # kept out of the lessons, steps and tries, to measure on
-        late = z["t"] >= from_s if "t" in z else np.ones(len(z["x"]), dtype=bool)
+        late = np.ones(len(z["x"]), dtype=bool)
+        if around_change_s is not None:
+            late[:] = False
+            back = np.r_[False, np.diff(z["t"]) < 0] & np.r_[False, z["sid"][1:] == z["sid"][:-1]]  # second parts
+            for k in np.flatnonzero(back):
+                first = np.flatnonzero(z["sid"] == z["sid"][k])[0]
+                end = np.flatnonzero(z["sid"] == z["sid"][k])[-1] + 1
+                late[first:end] = np.r_[z["t"][first:k] >= z["t"][k - 1] - around_change_s, np.ones(end - k, bool)]
         for name in KEPT:
             if name in z:
                 keep.setdefault(name, []).append(z[name][~out_of & late])
@@ -4258,8 +4266,9 @@ def main() -> None:
     a.add_argument("--flights", type=Path, nargs="+", required=True,
                    help="the flights (fly --trying --out), without .csv or .npz")
     a.add_argument("--out", type=Path, required=True)
-    a.add_argument("--from-s", type=float, default=0.0,
-                   help="only the steps from so many seconds into each session, and the tries at looks from then")
+    a.add_argument("--around-change-s", type=float, default=None,
+                   help="only the steps from so many seconds before each session's change of runway to its end, "
+                        "and the tries at looks among them (sessions without a change: none)")
     a = sub.add_parser("fly", help="the pupil flies, the teacher marking every step")
     a.add_argument("--model", type=Path, required=True,
                    help="the network's file, or \"kept\" for the network kept (approach.live.shadow.KEPT_NETWORK)")
@@ -4572,7 +4581,7 @@ def main() -> None:
     elif args.cmd == "best":
         best_of(args.tries, args.out)
     elif args.cmd == "tried":
-        tried(args.flights, args.out, from_s=args.from_s)
+        tried(args.flights, args.out, around_change_s=args.around_change_s)
     elif args.cmd == "fit":
         data, held = load(args.data, risk=bool(args.risk_weight))
         print(len(data["x"]), "steps,", int(data["m"].sum()), "aircraft-steps to learn from;", len(held.get("x", [])),

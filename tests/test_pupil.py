@@ -1107,11 +1107,19 @@ def test_every_change_tried_in_a_round_of_flights_is_kept_to_learn_from_and_lear
     m = P.tried_measure(model, kept_out)
     assert m["where_a_change_was_worth_making"] == 1 and m["prefers_such_a_change_pct"] == 100.0
     assert m["where_none_was"] == 1 and m["prefers_what_stood_pct"] == 100.0 and m["gain_of_what_it_prefers"] == 2.5
-    # from 15 s into each session: its last two steps only, and no tries (the look with them was at 10 s)
-    late = P.tried([tmp_path / f"f{k}" for k in range(6)], tmp_path / "late.npz", log=lambda *a: None, from_s=15.0)
-    assert late["steps_to_learn_from"] == 10 and late["aircraft_and_kinds_weighed"] == 0
+    # around a change of runway: none of these sessions has one, so nothing; with the time counted from nought again
+    # at the third step (a change), the steps from 5 s before it (the second, the third and the fourth) and the
+    # second step's tries
+    none = P.tried([tmp_path / f"f{k}" for k in range(6)], tmp_path / "none.npz", log=lambda *a: None, around_change_s=5.0)
+    assert none["steps_to_learn_from"] == 0 and none["aircraft_and_kinds_weighed"] == 0
+    for k in range(6):
+        z = dict(np.load(tmp_path / f"f{k}.npz"))
+        z["t"] = np.array([10.0, 20.0, 10.0, 20.0], dtype=np.float32)
+        np.savez(tmp_path / f"f{k}.npz", **z)
+    late = P.tried([tmp_path / f"f{k}" for k in range(6)], tmp_path / "late.npz", log=lambda *a: None, around_change_s=5.0)
+    assert late["steps_to_learn_from"] == 15 and late["aircraft_and_kinds_weighed"] == 12
     data, _ = P.load([tmp_path / "late.npz"])
-    assert data["y"][:2, 0, 3].tolist() == [6, 7]  # the third and fourth steps of the first flight
+    assert data["y"][:3, 0, 3].tolist() == [6, 6, 7]  # the second, third and fourth steps of the first flight
 
 
 def test_sifting_flies_the_other_crews_only_for_the_changes_that_helped_with_the_first():
