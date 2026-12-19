@@ -3455,6 +3455,8 @@ A closed runway and a change of runway are where the losses are: about one loss 
 
 **Where the change hours' losses fall** (18 December; `runs/pupil/chg_traces`). Traced, every loss but a marginal one with other traffic falls in the first 17 minutes after the change, while the aircraft already in the air are turned round for the other runway; in four of the five both aircraft were carried over from before the change. They come from bunches of two or three arrivals within three miles and a thousand feet of each other, all re-sequenced at once and parted by climbs and descents through each other's levels.
 
+**Trying's margin around the change** (19 December; `runs/pupil/chg_try_margin`, option `APPROACH_CHANGE_TRY_MARGIN`, off). With trying counting a pair within half a mile of a loss of separation as one in its copies, from the cutoff until 20 minutes after the change, the 32 change hours had 6 losses: the same as the margin paused and `--stack-seen`, and within the 3 to 8 that chance gives these hours. Not a fix; it stays off. Three rules aimed at the change have come out the same, so the change hours' losses are not reached by a rule in the safety check or the look-ahead.
+
 **Not built yet.** Time-based spacing behind heavy aircraft on days from March 2025: the wake distances are kept as distances, which is the safer side; the reference wind it needs is a question for a Gatwick controller.
 
 ### The safety check flying holding aircraft round their racetracks (27 November)
