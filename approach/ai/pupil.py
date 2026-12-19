@@ -3792,7 +3792,7 @@ TRIED_TEMP = 2.0  # how sharply a better result is preferred (a loss of separati
 TRIED_HELD_OUT = 6  # every so many-th session of a round's flights is kept out of its lessons, to measure on
 
 
-def tried(flights: list[Path], out: Path, log=print) -> dict:
+def tried(flights: list[Path], out: Path, log=print, from_s: float = 0.0) -> dict:
     """A round of the pupil's own flying made ready to learn from. The flights were flown trying before speaking
     (fly --trying: a flight's steps in <flight>.npz, its looks in <flight>.looks.jsonl), and at each look that
     showed trouble every change tried was flown in copies and came out with a gain or a loss against doing nothing.
@@ -3816,7 +3816,11 @@ def tried(flights: list[Path], out: Path, log=print) -> dict:
 
     A change of what the aircraft is doing ("not yet": kind 0) is left out of the tries: it says the pupil's next
     change of that came too soon, not which answer is better in this picture. The time a tried answer was held is
-    not kept: the lesson is the picture at the look."""
+    not kept: the lesson is the picture at the look.
+
+    ``from_s``: only the steps from so many seconds into each session, and the tries at looks from then (teaching
+    round 2, 19 December: the minutes around and after a change of runway, so that the rest of the network's flying
+    stays as the teacher taught it)."""
     keep: dict[str, list] = {}
     groups = {k: [] for k in ("x", "m", "row", "kind", "cls", "gain", "out")}
     sessions = looks_n = 0
@@ -3828,13 +3832,16 @@ def tried(flights: list[Path], out: Path, log=print) -> dict:
         sessions = int(sid[-1]) + 1
         z["sid"] = sid.astype(np.int64)
         out_of = sid % TRIED_HELD_OUT == TRIED_HELD_OUT - 1  # kept out of the lessons, steps and tries, to measure on
+        late = z["t"] >= from_s if "t" in z else np.ones(len(z["x"]), dtype=bool)
         for name in KEPT:
             if name in z:
-                keep.setdefault(name, []).append(z[name][~out_of])
+                keep.setdefault(name, []).append(z[name][~out_of & late])
         with open(f"{f}.looks.jsonl") as fh:
             looks = [json.loads(line) for line in fh]
         for look in looks:
             step = look["step"]
+            if not late[step]:
+                continue
             by: dict[tuple[int, int], dict[int, float]] = {}
             for row, kind, answer, _, gain in look["tried"]:
                 if row >= 0 and kind in (1, 2, 3):
@@ -4251,6 +4258,8 @@ def main() -> None:
     a.add_argument("--flights", type=Path, nargs="+", required=True,
                    help="the flights (fly --trying --out), without .csv or .npz")
     a.add_argument("--out", type=Path, required=True)
+    a.add_argument("--from-s", type=float, default=0.0,
+                   help="only the steps from so many seconds into each session, and the tries at looks from then")
     a = sub.add_parser("fly", help="the pupil flies, the teacher marking every step")
     a.add_argument("--model", type=Path, required=True,
                    help="the network's file, or \"kept\" for the network kept (approach.live.shadow.KEPT_NETWORK)")
@@ -4563,7 +4572,7 @@ def main() -> None:
     elif args.cmd == "best":
         best_of(args.tries, args.out)
     elif args.cmd == "tried":
-        tried(args.flights, args.out)
+        tried(args.flights, args.out, from_s=args.from_s)
     elif args.cmd == "fit":
         data, held = load(args.data, risk=bool(args.risk_weight))
         print(len(data["x"]), "steps,", int(data["m"].sum()), "aircraft-steps to learn from;", len(held.get("x", [])),

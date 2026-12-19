@@ -1066,7 +1066,8 @@ def test_every_change_tried_in_a_round_of_flights_is_kept_to_learn_from_and_lear
              "y": np.zeros((4, P.N_MAX, 4), dtype=np.int64), "prev": np.zeros((4, P.N_MAX, 4), dtype=np.int64),
              "exp": np.zeros((4, P.N_MAX), dtype=np.float32), "stage": np.zeros((4, P.N_MAX), dtype=np.int64),
              "slot": np.full((4, P.N_MAX), -1.0, dtype=np.float32), "sid": np.full(4, sid),
-             "did": np.zeros((4, P.N_MAX, 4), dtype=np.int64), "held": np.zeros((4, P.N_MAX, 4), dtype=bool)}
+             "did": np.zeros((4, P.N_MAX, 4), dtype=np.int64), "held": np.zeros((4, P.N_MAX, 4), dtype=bool),
+             "t": np.arange(4, dtype=np.float32) * 10.0}
         z["m"][:, :2] = True
         z["x"][:, 0, 0], z["x"][:, 1, 0] = 0.3, 0.4
         z["prev"][:, 0], z["y"][:, 0], z["did"][:, 0] = [1, 10, 4, 7], [1, 10, 4, 7], [1, 10, 4, 7]
@@ -1106,6 +1107,11 @@ def test_every_change_tried_in_a_round_of_flights_is_kept_to_learn_from_and_lear
     m = P.tried_measure(model, kept_out)
     assert m["where_a_change_was_worth_making"] == 1 and m["prefers_such_a_change_pct"] == 100.0
     assert m["where_none_was"] == 1 and m["prefers_what_stood_pct"] == 100.0 and m["gain_of_what_it_prefers"] == 2.5
+    # from 15 s into each session: its last two steps only, and no tries (the look with them was at 10 s)
+    late = P.tried([tmp_path / f"f{k}" for k in range(6)], tmp_path / "late.npz", log=lambda *a: None, from_s=15.0)
+    assert late["steps_to_learn_from"] == 10 and late["aircraft_and_kinds_weighed"] == 0
+    data, _ = P.load([tmp_path / "late.npz"])
+    assert data["y"][:2, 0, 3].tolist() == [6, 7]  # the third and fourth steps of the first flight
 
 
 def test_sifting_flies_the_other_crews_only_for_the_changes_that_helped_with_the_first():
