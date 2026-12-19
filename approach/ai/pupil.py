@@ -3990,7 +3990,7 @@ def lesson_weights(x: torch.Tensor, changed: torch.Tensor, held: torch.Tensor | 
 def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: float = 10.0, start: Path | None = None,
         threads: int = 2, log=print, held_weight: float = 1.0, risk_weight: float = 0.0,
         tries: tuple[dict, dict] | None = None, tried_weight: float = 1.0, tried_temp: float = TRIED_TEMP,
-        tried_passes: float = 4.0, urgent_weight: float = 1.0, stack_weight: float = 1.0) -> Pupil:
+        tried_passes: float = 4.0, urgent_weight: float = 1.0, stack_weight: float = 1.0, seed: int = 0) -> Pupil:
     """Teach the pupil the marks: for each aircraft at each step, what it should be doing after it. The steps where
     that changes (an instruction is due) count ``change_weight`` times: they are few, and they are the ones that
     matter. An answer that was held for the aircraft after trying (flights flown with Trying) counts
@@ -4003,10 +4003,12 @@ def fit(data: dict, held: dict, out: Path, epochs: int = 12, change_weight: floa
     ``tried_weight`` and gone through ``tried_passes`` times an epoch. ``urgent_weight``: every answer for an
     aircraft that has declared an emergency (its row says so) counts this many times on top of the rest: the
     planner's priority is in a few hundred such answers among hundreds of thousands, and at their own weight a pass
-    learns it and the next forgets it (the first teaching round, 6 December)."""
+    learns it and the next forgets it (the first teaching round, 6 December). ``seed``: the fit's draws (the network's
+    first weights and the order of the lessons); 0, as every network was fitted before 19 December, gives the same
+    network again to the last bit."""
     torch.set_num_threads(threads)
-    torch.manual_seed(0)
-    np.random.seed(0)
+    torch.manual_seed(seed)
+    np.random.seed(seed)
     model = Pupil() if start is None else load_model(start)
     model.train()
     if model.seq >= TURNS_FROM:
@@ -4242,6 +4244,7 @@ def main() -> None:
                         "tried in them as well (their steps are learnt from if they are among --data too)")
     a.add_argument("--tried-weight", type=float, default=1.0, help="how much the tries count beside the marks")
     a.add_argument("--tried-passes", type=float, default=4.0, help="how many times an epoch the tries are gone through")
+    a.add_argument("--seed", type=int, default=0, help="the fit's draws (first weights, order of the lessons); 0 as before")
     a.add_argument("--tried-temp", type=float, default=TRIED_TEMP,
                    help="how sharply a better result among the answers tried is preferred (lower: more sharply)")
     a = sub.add_parser("tried", help="a round of flights flown trying, made ready to learn every change tried from")
@@ -4574,7 +4577,8 @@ def main() -> None:
                 print("before:", {"tries_kept_out": tried_measure(start, tries[1])})
         fit(data, held, args.out, args.epochs, args.change_weight, args.start, held_weight=args.held_weight,
             risk_weight=args.risk_weight, tries=tries, tried_weight=args.tried_weight, tried_temp=args.tried_temp,
-            tried_passes=args.tried_passes, urgent_weight=args.urgent_weight, stack_weight=args.stack_weight)
+            tried_passes=args.tried_passes, urgent_weight=args.urgent_weight, stack_weight=args.stack_weight,
+            seed=args.seed)
     else:
         # the safety check's stack rule (SafetyCheck reads APPROACH_STACK_ORDER; copies flown when trying inherit it)
         # (an environment variable set, even empty, is kept when --stack-rule is not given: empty is no rule)

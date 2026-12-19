@@ -2417,3 +2417,19 @@ def test_change_try_margin_is_on_from_the_cutoff_until_minutes_after_the_change(
     assert change_try_on(False, at - CUTOFF_DECIDE_S, at)
     assert change_try_on(True, 0.0, at) and change_try_on(True, 1199.0, at)
     assert not change_try_on(True, 1200.0, at)
+
+
+def test_a_fit_takes_a_seed_and_seed_0_is_the_fit_as_before(monkeypatch):
+    """fit --seed sets the fit's draws; without it the seed is 0, as every network was fitted before 19 December."""
+    import inspect
+    import sys
+
+    assert inspect.signature(P.fit).parameters["seed"].default == 0
+    got = []
+    monkeypatch.setattr(P, "load", lambda paths, risk=False: ({"x": [0], "m": np.zeros(1)}, {}))
+    monkeypatch.setattr(P, "fit", lambda *a, **k: got.append(k["seed"]))
+    for argv, want in ((["fit", "--data", "a.npz", "--out", "b.pt"], 0),
+                       (["fit", "--data", "a.npz", "--out", "b.pt", "--seed", "3"], 3)):
+        monkeypatch.setattr(sys, "argv", ["pupil", *argv])
+        P.main()
+        assert got[-1] == want
