@@ -70,3 +70,20 @@ cannot say.
 
 Any of them would also have to be checked on every other kind of hour, and on the 120 test hours, before it could
 replace the standard. That is the user's decision.
+
+**The no-harm check** (the user's go of 20 December, "Check the blend"; `noharm.sh`; records in `noharm/`;
+`scripts/cmp_noharm.py`). The blend flew every other kind of hour the standard has records for, in the same setup:
+
+| Hours | Losses of separation, blend / standard | Go-arounds, blend / standard | Minutes per arrival, blend / standard |
+| --- | --- | --- | --- |
+| 48 practice hours | 0 / 1 | 0 / 0 | 17.00 / 17.16 |
+| 16 with a closed runway | 2 / 3 | 9 / 8 | 21.49 / 21.89 |
+| 16 with a landing rate | 1 / 0 | 2 / 2 | 19.94 / 19.57 |
+| 16 with an emergency | 2 / 0 | 0 / 0 | 17.79 / 17.78 |
+| 16 with storms | 2 / 1 | 3 / 2 | 17.70 / 17.49 |
+| All 112 | 7 / 5 | 14 / 12 | 18.38 / 18.41 |
+
+The blend is level with the standard on these hours: 7 losses of separation against 5 is within chance, with the same
+time an arrival. With the 31 fresh change hours (4 against 8), it comes to 11 against 13 over 143 hours. It is no
+worse than the standard anywhere that can be measured, and no clearly better either. It answers three times over, so
+it flies more slowly. It does not replace the standard.
