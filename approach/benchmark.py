@@ -63,10 +63,14 @@ def safety_settings() -> dict[str, str]:
             "APPROACH_LEVEL_MARGIN_FT": f"{P.LEVEL_MARGIN_FT:g}", "APPROACH_DEP_BAND": "1" if P.DEP_BAND else ""}
 
 
-def test_sessions() -> list[dict]:
+def _all_test_sessions() -> list[dict]:
     from approach.ai.pupil import sessions_of
 
     return sessions_of(TEST["seed"], TEST["count"], test=True)
+
+
+def test_sessions() -> list[dict]:
+    return _all_test_sessions()
 
 
 def load_entrant(spec: str):
@@ -199,15 +203,15 @@ def real(out: Path = REAL_CSV, log=print) -> list[dict]:
         if d not in days:
             days[d] = load_day(date.fromisoformat(d), "EGKK")
         start = datetime.fromisoformat(d).replace(tzinfo=timezone.utc).timestamp() + h * 3600 + s["offset_s"]
-        log = real_session(days[d], airport, start, start + 3600)
-        sc = log.scores
+        rlog = real_session(days[d], airport, start, start + 3600)
+        sc = rlog.scores
         traffic = other_traffic.real_losses_with_traffic(d, airport, start, start + 3600)
-        rows.append({"session": s["id"], "runway": log.meta.get("runway", ""), "arrivals": traffic.get("arrivals", ""),
+        rows.append({"session": s["id"], "runway": rlog.meta.get("runway", ""), "arrivals": traffic.get("arrivals", ""),
                      "landed": sc.get("landed", 0), "separation_losses": sc.get("separation_losses", 0),
                      "losses_with_departures": traffic.get("losses_with_departures", 0),
                      "losses_with_others": traffic.get("losses_with_others", 0),
                      "close_calls": sc.get("close_calls", 0),
-                     "go_arounds": sum(1 for e in log.events if e.get("kind") == "go_around"),
+                     "go_arounds": sum(1 for e in rlog.events if e.get("kind") == "go_around"),
                      "gaps_inside_minimum": "", "minutes_per_arrival_all": sc.get("minutes_per_arrival", ""),
                      "departures_due": "", "departures_gone": "", "departure_wait_min": "", "instructions": "",
                      "blocked": "", "seconds": ""})

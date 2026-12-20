@@ -64,3 +64,13 @@ def test_no_two_runs_write_to_one_file(tmp_path):
         B.take_lock(path)  # (this process is alive)
     lock.write_text("999999999")  # (no such process)
     assert B.take_lock(path).read_text() == str(os.getpid())
+
+
+def test_the_real_controllers_are_scored_with_their_close_calls(tmp_path, monkeypatch):
+    """benchmark.real on the first two test sessions: a row each, from the real tracks, with the close calls."""
+    monkeypatch.setattr(B, "test_sessions", lambda: B.__dict__["_all_test_sessions"]()[:2])
+    out = tmp_path / "real.csv"
+    rows = B.real(out, log=lambda *a: None)
+    assert len(rows) == 2 and out.exists()
+    for r in rows:
+        assert r["landed"] >= 0 and r["close_calls"] >= r["separation_losses"] >= 0 and r["go_arounds"] >= 0
