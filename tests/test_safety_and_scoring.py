@@ -614,3 +614,20 @@ def test_close_calls_are_pairs_within_four_nm_and_under_the_vertical_minimum_awa
     assert scoring.close_pairs(beyond, airport, rw) == {("H", "I")}  # (I past 10 NM: 4 NM applies, and 3.5 is inside)
     near = [{"t": 0, "ac": [at("J", 1.0, 0.0, 400, "established"), at("K", 3.5, 0.0, 1000, "established")]}]
     assert scoring.close_pairs(near, airport, rw) == set()
+
+
+def test_close_calls_are_counted_at_each_band(airport):
+    """closest_ratios: each pair's least distance as a share of its minimum; close_pairs at a band are those under it."""
+    from approach import scoring
+
+    def at(cs, along, lateral, alt):
+        x, y = airport.centreline_point("26L", along, lateral)
+        return {"cs": cs, "x": x, "y": y, "alt": alt, "phase": "vectoring"}
+
+    frames = [{"t": 0, "ac": [at("A", 25.0, 5.0, 6000), at("B", 28.4, 5.0, 6000),  # 3.4 NM: 1.13 of 3 NM
+                              at("C", 25.0, -10.0, 6000), at("D", 29.2, -10.0, 6000)]}]  # 4.2 NM: 1.4
+    r = scoring.closest_ratios(frames, airport, "26L")
+    assert r[("A", "B")] == pytest.approx(3.4 / 3.0, abs=1e-6) and r[("C", "D")] == pytest.approx(4.2 / 3.0, abs=1e-6)
+    assert scoring.close_pairs(frames, airport, "26L") == {("A", "B")}  # (4 NM)
+    assert scoring.close_pairs(frames, airport, "26L", 1.5) == {("A", "B"), ("C", "D")}
+    assert scoring.close_pairs(frames, airport, "26L", 1.1) == set()

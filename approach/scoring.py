@@ -45,6 +45,9 @@ RMA_TOLERANCE_NM = 1.0  # outside the RMA by more than this counts as leaving it
 # 35 pairs came this close, against 3 that lost separation (20 December 2026): about nine for each loss, a yardstick
 # that tells controllers apart in far fewer hours than losses alone do.
 CLOSE_CALL_RATIO = 4.0 / 3.0
+# Close calls counted at other bands beside it (score's close_calls_<band>, band in hundredths of the minimum), to
+# choose the band by how well each follows the losses of separation and tells controllers apart (20 December 2026).
+CLOSE_CALL_BANDS = (1.1, 1.2, 1.5)
 
 
 def _near_runway(a: dict, airport: Airport, runway: str) -> bool:
@@ -74,10 +77,17 @@ def _losses_in(f: dict, airport: Airport, runway: str) -> list[tuple[tuple[str, 
     return out
 
 
-def close_pairs(frames: list[dict], airport: Airport, runway: str) -> set[tuple[str, str]]:
-    """The pairs of a session that came within CLOSE_CALL_RATIO of their horizontal minimum while less than the
-    vertical minimum apart (as _losses_in judges them), away from the runway: its close calls, each pair once."""
-    out = set()
+def close_pairs(frames: list[dict], airport: Airport, runway: str, ratio: float = CLOSE_CALL_RATIO
+                ) -> set[tuple[str, str]]:
+    """The pairs of a session that came within ``ratio`` of their horizontal minimum while less than the vertical
+    minimum apart (as _losses_in judges them), away from the runway: its close calls, each pair once."""
+    return {p for p, r in closest_ratios(frames, airport, runway, ratio).items() if r < ratio}
+
+
+def closest_ratios(frames: list[dict], airport: Airport, runway: str, within: float = 1.5) -> dict:
+    """For each pair that came within ``within`` of its horizontal minimum while less than the vertical minimum apart,
+    away from the runway: the least distance it came to, as a share of its minimum."""
+    out: dict[tuple[str, str], float] = {}
     for f in frames:
         ac = f["ac"]
         for i in range(len(ac)):
@@ -86,11 +96,12 @@ def close_pairs(frames: list[dict], airport: Airport, runway: str) -> set[tuple[
                 if abs(a["alt"] - b["alt"]) >= VERTICAL_MIN_FT - VERTICAL_TOLERANCE_FT:
                     continue
                 h = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
-                if h >= RADAR_MIN_NM * CLOSE_CALL_RATIO:
+                if h >= RADAR_MIN_NM * within:
                     continue
-                if (h < _minimum_nm(a, b, airport, runway) * CLOSE_CALL_RATIO
-                        and not (_near_runway(a, airport, runway) or _near_runway(b, airport, runway))):
-                    out.add(tuple(sorted((a["cs"], b["cs"]))))
+                r = h / _minimum_nm(a, b, airport, runway)
+                if r < within and not (_near_runway(a, airport, runway) or _near_runway(b, airport, runway)):
+                    pair = tuple(sorted((a["cs"], b["cs"])))
+                    out[pair] = min(r, out.get(pair, r))
     return out
 
 
@@ -193,11 +204,13 @@ def score(log: SessionLog, airport: Airport, runway: str) -> dict:
     arrivals = len(kinds["takeover"])
 
     log.events = sorted(events + new_events, key=lambda e: e["t"])
+    ratios = closest_ratios(frames, airport, runway, max(CLOSE_CALL_BANDS + (CLOSE_CALL_RATIO,)))
     return {
         "arrivals": arrivals,
         "landed": len(landings),
         "separation_losses": losses,
-        "close_calls": len(close_pairs(frames, airport, runway)),
+        "close_calls": sum(1 for r in ratios.values() if r < CLOSE_CALL_RATIO),
+        **{f"close_calls_{round(100 * b)}": sum(1 for r in ratios.values() if r < b) for b in CLOSE_CALL_BANDS},
         "wake_violations": wake_violations,
         "min_spacing_nm": round(min(spacings), 1) if spacings else "",
         "mean_spacing_nm": round(sum(spacings) / len(spacings), 1) if spacings else "",
