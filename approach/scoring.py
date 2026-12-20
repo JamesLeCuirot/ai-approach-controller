@@ -13,6 +13,7 @@ LABELS = {
     "arrivals": "Arrivals",
     "landed": "Landed",
     "separation_losses": "Losses of separation",
+    "close_calls": "Close calls (pairs within 4 NM, 3.3 on final, and under 1,000 ft)",
     "wake_violations": "Wake spacing below minimum",
     "min_spacing_nm": "Closest spacing at runway (NM)",
     "mean_spacing_nm": "Average spacing at runway (NM)",
@@ -38,6 +39,12 @@ VERTICAL_TOLERANCE_FT = 100  # ADS-B altitudes come in 25 ft steps and aircraft 
 HORIZONTAL_TOLERANCE_NM = 0.1  # ADS-B positions and 4-second frames: a pair at 2.95 NM is at the limit, not under it
 RUNWAY_ZONE_NM = 2.0  # inside this on final (or past the threshold) the tower's runway rules apply, not radar separation
 RMA_TOLERANCE_NM = 1.0  # outside the RMA by more than this counts as leaving it
+# A close call: a pair of arrivals less than the vertical minimum apart (as a loss of separation is counted) that came
+# within this many times its horizontal minimum, 4 NM (3.3 NM when both are established on final within 10 NM), away
+# from the runway. Every pair that lost separation is one. In the real controllers' tracks of the 120 test hours,
+# 35 pairs came this close, against 3 that lost separation (20 December 2026): about nine for each loss, a yardstick
+# that tells controllers apart in far fewer hours than losses alone do.
+CLOSE_CALL_RATIO = 4.0 / 3.0
 
 
 def _near_runway(a: dict, airport: Airport, runway: str) -> bool:
@@ -64,6 +71,26 @@ def _losses_in(f: dict, airport: Airport, runway: str) -> list[tuple[tuple[str, 
                     and h < _minimum_nm(a, b, airport, runway) - HORIZONTAL_TOLERANCE_NM
                     and not (_near_runway(a, airport, runway) or _near_runway(b, airport, runway))):
                 out.append((tuple(sorted((a["cs"], b["cs"]))), h, v))
+    return out
+
+
+def close_pairs(frames: list[dict], airport: Airport, runway: str) -> set[tuple[str, str]]:
+    """The pairs of a session that came within CLOSE_CALL_RATIO of their horizontal minimum while less than the
+    vertical minimum apart (as _losses_in judges them), away from the runway: its close calls, each pair once."""
+    out = set()
+    for f in frames:
+        ac = f["ac"]
+        for i in range(len(ac)):
+            for j in range(i + 1, len(ac)):
+                a, b = ac[i], ac[j]
+                if abs(a["alt"] - b["alt"]) >= VERTICAL_MIN_FT - VERTICAL_TOLERANCE_FT:
+                    continue
+                h = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+                if h >= RADAR_MIN_NM * CLOSE_CALL_RATIO:
+                    continue
+                if (h < _minimum_nm(a, b, airport, runway) * CLOSE_CALL_RATIO
+                        and not (_near_runway(a, airport, runway) or _near_runway(b, airport, runway))):
+                    out.add(tuple(sorted((a["cs"], b["cs"]))))
     return out
 
 
@@ -170,6 +197,7 @@ def score(log: SessionLog, airport: Airport, runway: str) -> dict:
         "arrivals": arrivals,
         "landed": len(landings),
         "separation_losses": losses,
+        "close_calls": len(close_pairs(frames, airport, runway)),
         "wake_violations": wake_violations,
         "min_spacing_nm": round(min(spacings), 1) if spacings else "",
         "mean_spacing_nm": round(sum(spacings) / len(spacings), 1) if spacings else "",

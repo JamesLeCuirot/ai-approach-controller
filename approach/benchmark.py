@@ -48,7 +48,7 @@ WORLD = {"descents": "by_speed", "slowing": "needed", "pressed": "needed"}
 SESSION_OPTIONS = {"departures": True, "departure_control": True, "departures_clear": True, "others": True,
                    "from_handover": True}
 COLUMNS = ["session", "runway", "arrivals", "landed", "separation_losses", "losses_with_departures",
-           "losses_with_others", "go_arounds", "gaps_inside_minimum", "minutes_per_arrival_all", "departures_due",
+           "losses_with_others", "close_calls", "go_arounds", "gaps_inside_minimum", "minutes_per_arrival_all", "departures_due",
            "departures_gone", "departure_wait_min", "instructions", "blocked", "seconds"]
 
 
@@ -113,6 +113,7 @@ def fly_session(entrant, session: dict) -> dict:
     return {"session": session["id"], "runway": runway,
             **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds", "gaps_inside_minimum",
                                    "minutes_per_arrival_all")},
+            "close_calls": row.get("close_calls", ""),
             "losses_with_departures": info["counts"].get("losses_with_departures", 0),
             "losses_with_others": info["counts"].get("losses_with_others", 0),
             "departures_due": dep.get("departures_due", ""), "departures_gone": dep.get("departures_gone", ""),
@@ -184,21 +185,30 @@ def _fly(spec: str, path: Path, sessions: list[dict], workers: int, log) -> list
 
 def real(out: Path = REAL_CSV, log=print) -> list[dict]:
     """The real controllers on the test sessions, scored by the same code, written to ``out``."""
-    from approach.ai.evaluate import real_rows
+    from datetime import date
+
     from approach.airports import egkk
     from approach.data import other_traffic
+    from approach.data.arrivals import load_day
+    from approach.data.real_sessions import real_session
 
-    sessions, airport = test_sessions(), egkk.load()
+    sessions, airport, days = test_sessions(), egkk.load(), {}
     rows = []
-    for s, r in zip(sessions, real_rows(sessions)):
+    for s in sessions:  # (as approach.ai.evaluate.real_rows scores them, with the close calls and the other traffic)
         d, h = s["hour"]
+        if d not in days:
+            days[d] = load_day(date.fromisoformat(d), "EGKK")
         start = datetime.fromisoformat(d).replace(tzinfo=timezone.utc).timestamp() + h * 3600 + s["offset_s"]
+        log = real_session(days[d], airport, start, start + 3600)
+        sc = log.scores
         traffic = other_traffic.real_losses_with_traffic(d, airport, start, start + 3600)
-        rows.append({"session": s["id"], "runway": "", "arrivals": traffic.get("arrivals", ""),
-                     "landed": r["landed"], "separation_losses": r["separation_losses"],
+        rows.append({"session": s["id"], "runway": log.meta.get("runway", ""), "arrivals": traffic.get("arrivals", ""),
+                     "landed": sc.get("landed", 0), "separation_losses": sc.get("separation_losses", 0),
                      "losses_with_departures": traffic.get("losses_with_departures", 0),
-                     "losses_with_others": traffic.get("losses_with_others", 0), "go_arounds": r["go_arounds"],
-                     "gaps_inside_minimum": "", "minutes_per_arrival_all": r["minutes_per_arrival"],
+                     "losses_with_others": traffic.get("losses_with_others", 0),
+                     "close_calls": sc.get("close_calls", 0),
+                     "go_arounds": sum(1 for e in log.events if e.get("kind") == "go_around"),
+                     "gaps_inside_minimum": "", "minutes_per_arrival_all": sc.get("minutes_per_arrival", ""),
                      "departures_due": "", "departures_gone": "", "departure_wait_min": "", "instructions": "",
                      "blocked": "", "seconds": ""})
         log(f"session {s['id']}: {rows[-1]}")
@@ -217,8 +227,8 @@ def totals(rows: list[dict]) -> dict:
         return float(v) if v not in ("", None) else None
 
     out = {"sessions": len(rows)}
-    for k in ("arrivals", "landed", "separation_losses", "losses_with_departures", "losses_with_others", "go_arounds",
-              "gaps_inside_minimum"):
+    for k in ("arrivals", "landed", "separation_losses", "losses_with_departures", "losses_with_others", "close_calls",
+              "go_arounds", "gaps_inside_minimum"):
         vals = [num(r, k) for r in rows]
         out[k] = int(sum(v for v in vals if v is not None)) if any(v is not None for v in vals) else None
     weights = [(num(r, "minutes_per_arrival_all"), num(r, "arrivals") or num(r, "landed")) for r in rows]
@@ -241,16 +251,16 @@ def table(paths: list[Path], log=print) -> list[tuple[str, dict]]:
             log(f"(no {REAL_CSV}: python -m approach.benchmark real)")
     common = sorted(set.intersection(*(set(r) for _, r in runs))) if runs else []
     head = ("| Controller | Sessions | Landed | Losses of separation (arrivals / departures / other traffic) | "
-            "Go-arounds | Pairs inside the spacing | Minutes per arrival | Departure wait (min) |")
+            "Close calls | Go-arounds | Pairs inside the spacing | Minutes per arrival | Departure wait (min) |")
     log(head)
-    log("| " + " | ".join(["---"] * 8) + " |")
+    log("| " + " | ".join(["---"] * 9) + " |")
     out = []
     for name, rows in runs:
         t = totals([rows[k] for k in common])
         dash = lambda v: "" if v is None else v  # noqa: E731
         log(f"| {name} | {t['sessions']} | {dash(t['landed'])} of {dash(t['arrivals']) or '?'} | "
             f"{dash(t['separation_losses'])} / {dash(t['losses_with_departures'])} / {dash(t['losses_with_others'])} | "
-            f"{dash(t['go_arounds'])} | {dash(t['gaps_inside_minimum'])} | {dash(t['minutes_per_arrival'])} | "
+            f"{dash(t['close_calls'])} | {dash(t['go_arounds'])} | {dash(t['gaps_inside_minimum'])} | {dash(t['minutes_per_arrival'])} | "
             f"{dash(t['departure_wait_min'])} |")
         out.append((name, t))
     return out

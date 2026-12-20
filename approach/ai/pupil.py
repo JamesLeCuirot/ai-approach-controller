@@ -3551,6 +3551,8 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if departures else {}),
                      # the other traffic (stage 3): losses of separation between an arrival and one of them
                      **({"losses_with_others": info["counts"].get("losses_with_others", 0)} if others else {}),
+                     # close calls between arrivals (approach.scoring.close_pairs; every loss of separation is one)
+                     "close_calls": row.get("close_calls", ""),
                      "pupil_aircraft": sum(1 for o in ctl.owner.values() if o == "pupil"),
                      "pupil_instructions": ctl.spoken, "pupil_blocked": ctl.blocked, "disturbed": ctl.disturbed,
                      "pupil_disturbed": ctl.pupil_disturbed, "drills": len(ctl.drilled),
@@ -3744,6 +3746,7 @@ def joined(before: dict, after: dict, carried: int) -> dict:
     return {**after, "counts": counts, "gaps": list(before.get("gaps", [])) + list(after.get("gaps", [])),
             "stacks": stacks,
             "scores": {**b, "arrivals": n_a + n_b - carried, "minutes_per_arrival_all": round(minutes / n, 1),
+                       "close_calls": int(a.get("close_calls") or 0) + int(b.get("close_calls") or 0),
                        **({"held_upstream": int(a.get("held_upstream") or 0) + int(b.get("held_upstream") or 0),
                            "upstream_minutes": round(float(a.get("upstream_minutes") or 0)
                                                      + float(b.get("upstream_minutes") or 0), 1)}
