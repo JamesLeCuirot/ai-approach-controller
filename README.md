@@ -190,9 +190,49 @@ python -m approach.live.shadow compare --feed data/raw/live/egkk/today.jsonl --o
 
 Run the first two side by side. The recorder polls [adsb.lol](https://www.adsb.lol)'s live feed around Gatwick every 5 seconds (`--every` to change it). adsb.lol now allows 500 requests a day per internet address without a key, fewer than a 110-minute recording at 5 seconds needs (1,320); a free key from adsb.lol, put in the environment variable `ADSBLOL_API_KEY`, raises that (1,000 a day by its request form: poll `--every 7`; 7,200 for those who feed it). `--source adsbfi` polls [adsb.fi](https://adsb.fi)'s open data feed instead, which serves the same fields without a key and allows one request a second, for personal, non-commercial use ([its terms](https://github.com/adsbfi/opendata)); the recording names its source, and the shadow run and `compare` credit it. The shadow run picks out each Gatwick arrival as it enters the handover region and hands it to the simulator where it really is, in the hour's forecast winds, for the look-ahead controller to fly in real time; arrivals are handed over for `--minutes`, then it carries on until they have landed. When the recorder has finished, `compare` finds the real arrivals in the recording, scores the real controllers on them with the same code, and writes `compare.json` (aircraft by aircraft) and `replay.html` (the AI's aircraft, with the real tracks in faint grey behind).
 
-### Enter your own controller
+### The benchmark: enter your own controller
 
-A controller is a class with a `decide(t, views)` method that is called every few seconds with what it can see and returns instructions (`approach/controllers/base.py`). Give it a name in `make_controller` (`approach/sim/session_runner.py`) and pass that name with `--controller`. Everything it says goes through the same safety check, and its sessions are scored by the same code as everyone else's (`approach/scoring.py`). `approach/controllers/rules.py` is a worked example.
+The benchmark flies a controller on the 120 test hours: real hours of Gatwick traffic from days kept back for testing,
+never used to teach or tune anything. Each hour has its arrivals handed over at their real times, places, levels and
+speeds; Gatwick's real departures, released between the landings and stopped on their climb-out by a departure
+controller; and the other real traffic near Gatwick, replayed. The simulated crews descend, slow down and respond as
+real arrivals do. The real controllers' figures come from the real tracks of the same hours, scored by the same code.
+
+```bash
+python -m approach.benchmark fly --entrant rules --out runs/benchmark/rules --workers 4
+python -m approach.benchmark fly --entrant mypackage.mymodule:MyController --out runs/benchmark/mine --workers 4
+python -m approach.benchmark table runs/benchmark/rules.csv runs/benchmark/mine.csv
+```
+
+`fly` writes a row for each hour as it finishes, so a run cut short carries on where it stopped. `table` sets each run
+beside the real controllers and our AI, on the hours all of them flew:
+
+| Controller | Sessions | Landed | Losses of separation (arrivals / departures / other traffic) | Go-arounds | Pairs inside the spacing | Minutes per arrival | Departure wait (min) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Real controllers | 120 | 1776 of 1785 | 4 / 5 / 0 | 14 |  | 17.74 |  |
+| Our AI (18 December) | 120 | 1785 of 1785 | 2 / 0 / 0 | 1 | 2 | 17.14 | 1.35 |
+
+(The rules controller's row, the first entrant after ours, is being flown.)
+
+The real controllers' losses of separation are counted from their tracks by the same rule as everyone's. That is a
+count of closeness. It knows nothing of how two aircraft were kept apart (visual separation, the tower), so it does
+not say a rule was broken. Pairs landing inside the spacing and departures' waits are not counted from the real tracks,
+so those columns are blank for the real controllers.
+
+**Writing a controller.** An entrant is a class derived from `approach.controllers.base.Controller` whose constructor
+takes the airport and the runway in use (`approach/controllers/rules.py` is a worked example, the rules controller in
+the table). Every 5 seconds the session calls its `decide(t, views)` with the time and what the radar shows: an
+`approach.sim.world.AircraftView` for each arrival (position, level, speeds, heading and track, the wind at it, its
+phase, what it was last told, the fix it is holding at, and whether it has declared an emergency). It returns a list
+of `approach.instructions.Instruction`: a heading, an altitude, a speed, resume normal speed, direct to a fix, hold
+at a fix, expedite descent, cleared for the ILS, or cancel the approach. Its `on_event` hears of landings,
+go-arounds and refused instructions. It controls every arrival from its handover; the departures and the other
+traffic are not its to control.
+
+Everything it says goes through the same safety check as our AI's instructions (`approach/controllers/safety.py`,
+with the rules of the standard of 18 December 2026), which refuses an instruction that would lead to a loss of
+separation in the next two minutes. The world, the safety check and the scoring are fixed: an entrant can change
+only what it says. To put your controller in the table, open a pull request with it and its `runs/benchmark/<name>.csv`.
 
 ### Record a milestone for the diary
 
