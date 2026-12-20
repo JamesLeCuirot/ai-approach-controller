@@ -50,6 +50,23 @@ and 0 losses in 32 hours) and two do not (8 and 9). The standard is one of the t
 more aircraft round and land a few more pairs inside the spacing, and they are about a quarter of a minute slower an
 arrival. The blend sits in between.
 
-These hours chose the good seeds, so they need confirming on hours nothing was chosen on: the fresh change hours
-(`confirm.sh`; seed 9806, 31 hours). Then the other kinds of hour, to see that a seed good at changes is no worse
-elsewhere. Nothing replaces the standard without the user.
+These hours chose the good seeds, so they were confirmed on hours nothing was chosen on.
+
+**The confirmation** (`confirm.sh`; records in `confirm/`). The standard, seeds 1 and 2 and their blend flew 31 fresh
+change hours (seed 9806, 32 drawn, session 4 left out because its real hour had been used):
+
+| 31 fresh change hours, 612 arrivals | Landed | Losses of separation | Hours with one | Go-arounds | Pairs inside the spacing | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- |
+| The standard (seed 0) | 612 | 8 | 7 | 4 | 7 | 20.06 |
+| Seed 1 | 612 | 6 | 5 | 3 | 3 | 19.20 |
+| Seed 2 | 612 | 5 | 5 | 9 | 5 | 19.24 |
+| Blend of seeds 0, 1 and 2 | 612 | 4 | 4 | 8 | 3 | 20.02 |
+
+On the fresh hours the gap mostly closes. The 1 and 0 losses of seeds 1 and 2 on the screen were largely the luck of
+being the best on the hours that chose them. All three still had fewer losses of separation than the standard, but 4
+to 6 against 8 is within chance. Over all 63 change hours the standard had 16, seed 1 had 7, seed 2 had 5 and the
+blend 6. The standard looks a little weaker at a change of runway than its siblings. How much weaker these hours
+cannot say.
+
+Any of them would also have to be checked on every other kind of hour, and on the 120 test hours, before it could
+replace the standard. That is the user's decision.
