@@ -211,8 +211,10 @@ beside the real controllers and our AI, on the hours all of them flew:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Real controllers | 120 | 1776 of 1785 | 4 / 5 / 0 | 14 |  | 17.74 |  |
 | Our AI (18 December) | 120 | 1785 of 1785 | 2 / 0 / 0 | 1 | 2 | 17.14 | 1.35 |
+| Rules controller (`--entrant rules`) | 120 | 1636 of 1785 | 258 / 56 / 34 | 100 | 65 | 23.69 | 1.21 |
 
-(The rules controller's row, the first entrant after ours, is being flown.)
+The rules controller is the hand-written controller this project started from: a fixed pattern of vectors and speeds,
+with none of the AI's planning. It is there as a floor, and as the worked example of an entrant.
 
 The real controllers' losses of separation are counted from their tracks by the same rule as everyone's. That is a
 count of closeness. It knows nothing of how two aircraft were kept apart (visual separation, the tower), so it does

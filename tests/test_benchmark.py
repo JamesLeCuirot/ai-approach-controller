@@ -51,3 +51,16 @@ def test_an_entrant_flies_a_test_hour_in_charge_of_every_arrival_and_is_scored()
     for k in ("separation_losses", "losses_with_departures", "losses_with_others", "go_arounds"):
         assert row[k] >= 0
     assert row["departures_due"] != ""  # (Gatwick's departures are flown)
+
+
+def test_no_two_runs_write_to_one_file(tmp_path):
+    """A run takes <out>.lock: refused while the process in a lock is alive, a lock left by a dead one taken over."""
+    import os
+
+    path = tmp_path / "mine.csv"
+    lock = B.take_lock(path)
+    assert lock.read_text() == str(os.getpid())
+    with pytest.raises(SystemExit):
+        B.take_lock(path)  # (this process is alive)
+    lock.write_text("999999999")  # (no such process)
+    assert B.take_lock(path).read_text() == str(os.getpid())

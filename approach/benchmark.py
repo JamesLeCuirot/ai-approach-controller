@@ -127,6 +127,24 @@ def _fly_one(job: tuple[str, dict]) -> dict:
     return fly_session(load_entrant(spec), session)
 
 
+def take_lock(path: Path) -> Path:
+    """<out>.lock with this process's number in it, so that no two runs write to one file: refused while the process
+    named in an existing lock is alive; a lock left by one that is not is taken over."""
+    lock = path.with_suffix(".lock")
+    if lock.exists():
+        try:
+            pid = int(lock.read_text().strip() or 0)
+            os.kill(pid, 0)
+        except (ValueError, ProcessLookupError, PermissionError):
+            lock.unlink(missing_ok=True)
+        else:
+            raise SystemExit(f"another run (process {pid}) is writing to {path}")
+    fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    os.write(fd, str(os.getpid()).encode())
+    os.close(fd)
+    return lock
+
+
 def fly(spec: str, out: Path, workers: int = 1, part: tuple[int, int] | None = None, log=print) -> list[dict]:
     """Fly the entrant on the test sessions (``part``: only those numbered from..to-1), writing <out>.csv as each
     session finishes, so that a run cut short carries on where it stopped."""
@@ -135,6 +153,14 @@ def fly(spec: str, out: Path, workers: int = 1, part: tuple[int, int] | None = N
         sessions = sessions[part[0]:part[1]]
     path = out.with_suffix(".csv")
     path.parent.mkdir(parents=True, exist_ok=True)
+    lock = take_lock(path)
+    try:
+        return _fly(spec, path, sessions, workers, log)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _fly(spec: str, path: Path, sessions: list[dict], workers: int, log) -> list[dict]:
     done = {}
     if path.exists():
         done = {int(r["session"]): r for r in csv.DictReader(open(path))}
