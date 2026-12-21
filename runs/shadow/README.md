@@ -20,3 +20,15 @@ A run whose `run.json` names a `trained_network` (from `2026-11-29T1602` on) was
 The aircraft positions come from [adsb.lol](https://www.adsb.lol)'s live feed, under the Open Database License (ODbL 1.0), so the files in these folders that are made from it are under the ODbL too.
 
 `flown_again_2026-12-05.json` (5 December): the eleven hours flown again offline by the network kept from 4 December, trying before it speaks, from the arrivals each hour handed over live (`approach.live.shadow refly`, seed 1): as the network stands, and with both options as they are from 5 December (the look for a way straight in and the look for time, each made only where it comes right with extra sets of crews). All 179 arrivals landed both ways with no losses of separation, go-arounds or gaps inside the minimum. On the 178 aircraft the real controllers also landed in the hour: 16.32 minutes each as it stands and 15.87 with both options, against the real controllers' 15.30 (08R, 63 aircraft: 16.79, 16.10 and 14.88; 26L, 115 aircraft: 16.07, 15.74 and 15.53). Both options made every one of the eleven hours quicker. In the middle hour the network is 1.24 minutes per arrival slower than the real controllers as it stands and 0.78 with both options; it is quicker than them in 2 of the 11 hours either way.
+
+`flown_again_2026-12-21.json` (21 December): shadow mode brought up to today's standard (`approach.live.shadow`'s
+defaults from that day), and all fifteen recorded hours flown again offline with it from the arrivals each handed
+over live (`flown_again/fly_2026-12-21.sh`, `flown_again/tally_2026-12-21.py`). Every one of the 250 arrivals
+landed, with no loss of separation, no go-around, no landing pair inside the spacing and 2 close calls. The network of
+5 December, flown again the same way on thirteen of the hours, had 2 go-arounds and one aircraft not landed, and was
+0.35 minutes an arrival quicker (16.49 against 16.84). Against the real controllers, on the 222 aircraft both landed in
+the thirteen hours with a comparison, our AI took 16.96 minutes from handover to landing and the real controllers
+15.69; the real controllers had no loss of separation and no go-around on these hours either. These live hours are
+quieter than the test hours, where our AI is the quicker. Live departures and the other traffic are not in these
+flights yet.
+

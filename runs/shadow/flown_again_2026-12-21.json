@@ -1,0 +1,393 @@
+{
+ "note": "The fifteen recorded live hours flown again offline with today's standard (approach.live.shadow refly with its defaults from 21 December 2026: the standard's network with its pair, trying with its margin, the turns away from traffic and the emergency look, the stall guard, the safety check's rules of the standard and crews pressed down as real ones are; seed 1; from the arrivals each hour handed over live, from a frozen copy of fef25d5). 'old' is the network kept on 5 December flown again the same way then (flown_again/<hour>_as_it_stands.json); 'real' the real controllers from each hour's compare.json, with same_aircraft_minutes = [real controllers, our AI, aircraft] over the aircraft both landed. Minutes are from handover to landing. Live departures and other traffic are not in these flights.",
+ "hours": {
+  "2026-11-18T1822": {
+   "runway": "26L",
+   "handed_over": 14,
+   "landed": 14,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 16.23,
+   "old": {
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.33
+   },
+   "real": {
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": 0,
+    "same_aircraft_minutes": [
+     14.99,
+     16.23,
+     14
+    ]
+   }
+  },
+  "2026-11-19T1024": {
+   "runway": "26L",
+   "handed_over": 12,
+   "landed": 12,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 15.13,
+   "old": {
+    "landed": 12,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.3
+   },
+   "real": {
+    "landed": 11,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": 0,
+    "same_aircraft_minutes": [
+     13.49,
+     14.81,
+     11
+    ]
+   }
+  },
+  "2026-11-25T1708": {
+   "runway": "08R",
+   "handed_over": 10,
+   "landed": 10,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 17.98,
+   "old": {
+    "landed": 10,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 17.66
+   },
+   "real": {
+    "landed": 11,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": null,
+    "same_aircraft_minutes": [
+     15.31,
+     17.97,
+     10
+    ]
+   }
+  },
+  "2026-11-27T1411": {
+   "runway": "08R",
+   "handed_over": 19,
+   "landed": 19,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 17.42,
+   "old": {
+    "landed": 19,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 17.08
+   },
+   "real": {
+    "landed": 19,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": null,
+    "same_aircraft_minutes": [
+     14.86,
+     17.43,
+     19
+    ]
+   }
+  },
+  "2026-11-28T1605": {
+   "runway": "08R",
+   "handed_over": 12,
+   "landed": 12,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 16.82,
+   "old": {
+    "landed": 12,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.69
+   },
+   "real": {
+    "landed": 7,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": null,
+    "same_aircraft_minutes": [
+     14.05,
+     16.82,
+     12
+    ]
+   }
+  },
+  "2026-11-29T1602": {
+   "runway": "26L",
+   "handed_over": 17,
+   "landed": 17,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 16.49,
+   "old": {
+    "landed": 17,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.51
+   },
+   "real": {
+    "landed": 17,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": null,
+    "same_aircraft_minutes": [
+     15.89,
+     16.34,
+     16
+    ]
+   }
+  },
+  "2026-11-29T1839": {
+   "runway": "26L",
+   "handed_over": 20,
+   "landed": 20,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 16.04,
+   "old": {
+    "landed": 20,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.75
+   },
+   "real": {
+    "landed": 20,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": null,
+    "same_aircraft_minutes": [
+     16.32,
+     16.05,
+     20
+    ]
+   }
+  },
+  "2026-11-30T0629": {
+   "runway": "26L",
+   "handed_over": 20,
+   "landed": 20,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 17.22,
+   "old": {
+    "landed": 20,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 15.89
+   },
+   "real": {
+    "landed": 20,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": null,
+    "same_aircraft_minutes": [
+     16.1,
+     17.23,
+     20
+    ]
+   }
+  },
+  "2026-12-01T0628": {
+   "runway": "26L",
+   "handed_over": 14,
+   "landed": 14,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 16.69,
+   "old": {
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 17.02
+   },
+   "real": {
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": null,
+    "same_aircraft_minutes": [
+     15.56,
+     16.69,
+     14
+    ]
+   }
+  },
+  "2026-12-01T1814": {
+   "runway": "26L",
+   "handed_over": 19,
+   "landed": 19,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 16.41,
+   "old": {
+    "landed": 19,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.5
+   },
+   "real": {
+    "landed": 19,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": null,
+    "same_aircraft_minutes": [
+     15.23,
+     16.4,
+     19
+    ]
+   }
+  },
+  "2026-12-04T1519": {
+   "runway": "08R",
+   "handed_over": 22,
+   "landed": 22,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 1,
+   "minutes": 17.85,
+   "old": {
+    "landed": 21,
+    "separation_losses": 0,
+    "go_arounds": 2,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 17.04
+   },
+   "real": null
+  },
+  "2026-12-05T1004": {
+   "runway": "08R",
+   "handed_over": 18,
+   "landed": 18,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 17.44,
+   "old": {
+    "landed": 18,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.71
+   },
+   "real": {
+    "landed": 18,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": 0,
+    "same_aircraft_minutes": [
+     16.19,
+     17.34,
+     17
+    ]
+   }
+  },
+  "2026-12-05T1154": {
+   "runway": "08R",
+   "handed_over": 16,
+   "landed": 16,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 1,
+   "minutes": 16.77,
+   "old": {
+    "landed": 16,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "gaps_inside_minimum": 0,
+    "minutes_per_arrival": 16.9
+   },
+   "real": null
+  },
+  "2026-12-06T1155": {
+   "runway": "08R",
+   "handed_over": 15,
+   "landed": 15,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 17.96,
+   "old": null,
+   "real": {
+    "landed": 14,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": 0,
+    "same_aircraft_minutes": [
+     17.67,
+     17.83,
+     14
+    ]
+   }
+  },
+  "2026-12-06T1555": {
+   "runway": "08R",
+   "handed_over": 22,
+   "landed": 22,
+   "losses": 0,
+   "go_arounds": 0,
+   "gaps": 0,
+   "close_calls": 0,
+   "minutes": 19.13,
+   "old": null,
+   "real": {
+    "landed": 21,
+    "separation_losses": 0,
+    "go_arounds": 0,
+    "close_calls": 0,
+    "same_aircraft_minutes": [
+     16.91,
+     18.68,
+     20
+    ]
+   }
+  }
+ }
+}
