@@ -17,7 +17,8 @@ from common import *
 from approach.ai import pupil as P
 ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("--temp", type=float, default=1.0); ap.add_argument("--anchor", type=float, default=1.0)
 ap.add_argument("--epochs", type=float, default=4); ap.add_argument("--lr", type=float, default=4e-4); ap.add_argument("--start", default=STD); ap.add_argument("--ref", default=None)
-ap.add_argument("--lessons", nargs="+", default=[R + "/lessons_[0-9].npz"]); ap.add_argument("--clip", type=float, default=5.0); ap.add_argument("--seed", type=int, default=0); ap.add_argument("--threads", type=int, default=2); ap.add_argument("--cost", type=float, default=1.0); ap.add_argument("--smooth", type=float, default=0.05); ap.add_argument("--luck", type=float, default=0.73); ap.add_argument("--raw", action="store_true"); ap.add_argument("--held-steps", type=float, default=0.5)
+ap.add_argument("--lessons", nargs="+", default=[R + "/lessons_[0-9].npz"]); ap.add_argument("--clip", type=float, default=5.0); ap.add_argument("--seed", type=int, default=0); ap.add_argument("--threads", type=int, default=2); ap.add_argument("--cost", type=float, default=1.0); ap.add_argument("--smooth", type=float, default=0.05); ap.add_argument("--luck", type=float, default=0.73); ap.add_argument("--raw", action="store_true"); ap.add_argument("--kinds", default="1,2,3");  # (not what an aircraft does, kind 0: going to hold gains about 1 over the five minutes a copy flies, whatever it costs after; a1 jammed six hours of 240, everything holding)
+ap.add_argument("--held-steps", type=float, default=0.5)
 a = ap.parse_args(); torch.set_num_threads(a.threads); torch.manual_seed(a.seed); rng = np.random.default_rng(a.seed)
 fs = sorted(f for g in a.lessons for f in glob.glob(g)); zs = [np.load(f) for f in fs]
 D = {k: np.concatenate([z["g_" + k] for z in zs]) for k in ("x", "m", "row", "kind", "w", "cls", "gain")}; A = {k: np.concatenate([z["a_" + k] for z in zs]) for k in ("x", "m")}
@@ -30,7 +31,7 @@ if a.raw: D["gain"] = D["real"].copy()
 else:
     D["gain"] = np.zeros_like(D["real"])
     for k in range(3): z = np.load(f"{R}/value_{k}.npz"); D["gain"][z["i"]] = z["p"]
-D["w"] = np.where(D["w"] == 1, 1.0, a.held_steps); tr = tr[D["w"][tr] > 0]
+D["w"] = np.where(D["w"] == 1, 1.0, a.held_steps); kinds = [int(k) for k in a.kinds.split(",")]; tr, va = tr[(D["w"][tr] > 0) & np.isin(D["kind"][tr], kinds)], va[np.isin(D["kind"][va], kinds)]
 print(f"{n} lessons ({len(va)} kept out), {na} anchor pictures from {len(fs)} files", flush=True)
 ref = P.load_model(a.ref or a.start); ref.eval(); net = P.load_model(a.start); net.train()
 names = [h for h, _ in P.HEADS]; T = torch.from_numpy
