@@ -589,10 +589,11 @@ def test_with_dep_band_a_climbing_departure_may_be_stopped_anywhere_on_its_way_u
     assert check("").dep_band is False and check("1").dep_band is True
 
 
-def test_close_calls_are_pairs_within_four_nm_and_under_the_vertical_minimum_away_from_the_runway(airport):
-    """A pair 3.5 NM and 500 ft apart is a close call; 3.5 NM and 1,000 ft apart, or 4.5 NM apart, is not. Each pair
-    counts once however long it stays close. Two established on final within 10 NM count against 3.3 NM (4/3 of their
-    2.5 NM minimum): 3.0 NM apart is one, 3.5 NM is not. Near the runway the tower's rules apply: none there."""
+def test_close_calls_are_pairs_within_a_tenth_of_the_minimum_and_under_1000_ft_away_from_the_runway(airport):
+    """A pair 3.2 NM and 500 ft apart is a close call (3.3 NM: a tenth over the 3 NM minimum); 3.2 NM and 1,000 ft
+    apart, or 3.5 NM apart, is not. Each pair counts once however long it stays close. Two established on final
+    within 10 NM count against 2.75 NM (a tenth over 2.5): 2.6 NM apart is one, 3.0 NM is not. Near the runway the
+    tower's rules apply: none there."""
     from approach import scoring
 
     rw = "26L"
@@ -601,17 +602,17 @@ def test_close_calls_are_pairs_within_four_nm_and_under_the_vertical_minimum_awa
         x, y = airport.centreline_point(rw, along, lateral)
         return {"cs": cs, "x": x, "y": y, "alt": alt, "phase": phase}
 
-    frames = [{"t": 0, "ac": [at("A", 25.0, 5.0, 6000), at("B", 28.5, 5.0, 6500),  # 3.5 NM, 500 ft: one
-                              at("C", 25.0, 10.0, 6000), at("D", 28.5, 10.0, 7000),  # 3.5 NM, 1,000 ft: not
-                              at("E", 25.0, -10.0, 6000), at("F", 29.5, -10.0, 6000)]},  # 4.5 NM: not
+    frames = [{"t": 0, "ac": [at("A", 25.0, 5.0, 6000), at("B", 28.2, 5.0, 6500),  # 3.2 NM, 500 ft: one
+                              at("C", 25.0, 10.0, 6000), at("D", 28.2, 10.0, 7000),  # 3.2 NM, 1,000 ft: not
+                              at("E", 25.0, -10.0, 6000), at("F", 28.5, -10.0, 6000)]},  # 3.5 NM: not
               {"t": 4, "ac": [at("A", 25.0, 5.0, 6000), at("B", 27.0, 5.0, 6200)]}]  # (still A and B: once)
     assert scoring.close_pairs(frames, airport, rw) == {("A", "B")}
-    on_final = [{"t": 0, "ac": [at("G", 3.0, 0.0, 1300, "established"), at("H", 6.0, 0.0, 2100, "established"),
-                                at("I", 9.5, 0.0, 2900, "established")]}]
-    # (G and H 3.0 NM and 800 ft apart: one; H and I 3.5 NM and 800 ft apart: not)
+    on_final = [{"t": 0, "ac": [at("G", 3.0, 0.0, 1300, "established"), at("H", 5.6, 0.0, 2100, "established"),
+                                at("I", 8.6, 0.0, 2900, "established")]}]
+    # (G and H 2.6 NM and 800 ft apart: one; H and I 3.0 NM and 800 ft apart: not)
     assert scoring.close_pairs(on_final, airport, rw) == {("G", "H")}
-    beyond = [{"t": 0, "ac": [at("H", 8.0, 0.0, 2600, "established"), at("I", 11.5, 0.0, 3400, "established")]}]
-    assert scoring.close_pairs(beyond, airport, rw) == {("H", "I")}  # (I past 10 NM: 4 NM applies, and 3.5 is inside)
+    beyond = [{"t": 0, "ac": [at("H", 8.0, 0.0, 2600, "established"), at("I", 11.2, 0.0, 3400, "established")]}]
+    assert scoring.close_pairs(beyond, airport, rw) == {("H", "I")}  # (I past 10 NM: 3.3 NM applies, and 3.2 is inside)
     near = [{"t": 0, "ac": [at("J", 1.0, 0.0, 400, "established"), at("K", 3.5, 0.0, 1000, "established")]}]
     assert scoring.close_pairs(near, airport, rw) == set()
 
@@ -628,6 +629,6 @@ def test_close_calls_are_counted_at_each_band(airport):
                               at("C", 25.0, -10.0, 6000), at("D", 29.2, -10.0, 6000)]}]  # 4.2 NM: 1.4
     r = scoring.closest_ratios(frames, airport, "26L")
     assert r[("A", "B")] == pytest.approx(3.4 / 3.0, abs=1e-6) and r[("C", "D")] == pytest.approx(4.2 / 3.0, abs=1e-6)
-    assert scoring.close_pairs(frames, airport, "26L") == {("A", "B")}  # (4 NM)
+    assert scoring.close_pairs(frames, airport, "26L") == set()  # (3.3 NM)
+    assert scoring.close_pairs(frames, airport, "26L", 4.0 / 3.0) == {("A", "B")}
     assert scoring.close_pairs(frames, airport, "26L", 1.5) == {("A", "B"), ("C", "D")}
-    assert scoring.close_pairs(frames, airport, "26L", 1.1) == set()

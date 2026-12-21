@@ -48,8 +48,9 @@ WORLD = {"descents": "by_speed", "slowing": "needed", "pressed": "needed"}
 SESSION_OPTIONS = {"departures": True, "departure_control": True, "departures_clear": True, "others": True,
                    "from_handover": True}
 COLUMNS = ["session", "runway", "arrivals", "landed", "separation_losses", "losses_with_departures",
-           "losses_with_others", "close_calls", "close_calls_110", "close_calls_120", "close_calls_150", "go_arounds", "gaps_inside_minimum", "minutes_per_arrival_all", "departures_due",
-           "departures_gone", "departure_wait_min", "instructions", "blocked", "seconds"]
+           "losses_with_others", "close_calls", "close_calls_120", "close_calls_133", "close_calls_150", "go_arounds",
+           "gaps_inside_minimum", "minutes_per_arrival_all", "departures_due", "departures_gone", "departure_wait_min",
+           "instructions", "blocked", "seconds"]
 
 
 def safety_settings() -> dict[str, str]:
@@ -118,7 +119,7 @@ def fly_session(entrant, session: dict) -> dict:
             **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds", "gaps_inside_minimum",
                                    "minutes_per_arrival_all")},
             "close_calls": row.get("close_calls", ""),
-            **{k: row.get(k, "") for k in ("close_calls_110", "close_calls_120", "close_calls_150")},
+            **{k: row.get(k, "") for k in ("close_calls_120", "close_calls_133", "close_calls_150")},
             "losses_with_departures": info["counts"].get("losses_with_departures", 0),
             "losses_with_others": info["counts"].get("losses_with_others", 0),
             "departures_due": dep.get("departures_due", ""), "departures_gone": dep.get("departures_gone", ""),
@@ -212,7 +213,7 @@ def real(out: Path = REAL_CSV, log=print) -> list[dict]:
                      "losses_with_departures": traffic.get("losses_with_departures", 0),
                      "losses_with_others": traffic.get("losses_with_others", 0),
                      "close_calls": sc.get("close_calls", 0),
-                     **{k: sc.get(k, 0) for k in ("close_calls_110", "close_calls_120", "close_calls_150")},
+                     **{k: sc.get(k, 0) for k in ("close_calls_120", "close_calls_133", "close_calls_150")},
                      "go_arounds": sum(1 for e in rlog.events if e.get("kind") == "go_around"),
                      "gaps_inside_minimum": "", "minutes_per_arrival_all": sc.get("minutes_per_arrival", ""),
                      "departures_due": "", "departures_gone": "", "departure_wait_min": "", "instructions": "",

@@ -40,14 +40,15 @@ HORIZONTAL_TOLERANCE_NM = 0.1  # ADS-B positions and 4-second frames: a pair at 
 RUNWAY_ZONE_NM = 2.0  # inside this on final (or past the threshold) the tower's runway rules apply, not radar separation
 RMA_TOLERANCE_NM = 1.0  # outside the RMA by more than this counts as leaving it
 # A close call: a pair of arrivals less than the vertical minimum apart (as a loss of separation is counted) that came
-# within this many times its horizontal minimum, 4 NM (3.3 NM when both are established on final within 10 NM), away
-# from the runway. Every pair that lost separation is one. In the real controllers' tracks of the 120 test hours,
-# 35 pairs came this close, against 3 that lost separation (20 December 2026): about nine for each loss, a yardstick
-# that tells controllers apart in far fewer hours than losses alone do.
-CLOSE_CALL_RATIO = 4.0 / 3.0
-# Close calls counted at other bands beside it (score's close_calls_<band>, band in hundredths of the minimum), to
-# choose the band by how well each follows the losses of separation and tells controllers apart (20 December 2026).
-CLOSE_CALL_BANDS = (1.1, 1.2, 1.5)
+# within this many times its horizontal minimum, 3.3 NM (2.75 NM when both are established on final within 10 NM),
+# away from the runway. Every pair that lost separation is one. Chosen on 21 December 2026 among four bands (1.1,
+# 1.2, 4/3 and 1.5 of the minimum) on the 32 change hours (runs/pupil/yardstick): with the AI's look-ahead and
+# without it (losses of separation 6 against 121), this band told the two apart most clearly (40 close calls against
+# 151; t 7.1 hour by hour, against 5.5 for the losses themselves), went with the losses most closely (correlation
+# 0.80 hour by hour) and moved little on chance alone (40 against 52 with the look-ahead's draws changed).
+CLOSE_CALL_RATIO = 1.1
+# The wider bands, counted beside it (score's close_calls_<band>, the band in hundredths of the minimum).
+CLOSE_CALL_BANDS = (1.2, 4.0 / 3.0, 1.5)
 
 
 def _near_runway(a: dict, airport: Airport, runway: str) -> bool:
