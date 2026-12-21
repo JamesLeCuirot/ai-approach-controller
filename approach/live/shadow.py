@@ -27,8 +27,9 @@ network with its pair, trying before it speaks with trying's margin, the turns a
 look, the stall guard, the safety check's rules of the standard and crews pressed down as real ones are. The ways the
 earlier hours were flown are still there: ``--pupil planner`` for the planner with its look-ahead, ``--pupil kept``
 for the network kept until then, and ``--rules none --margin 0 --no-traffic-turns --stall-guard 0 --pressed drawn``
-for the settings of those days. Live departures and the other traffic are not in the simulator yet: the arrivals
-are flown alone, as on those days.
+for the settings of those days. From 22 December the feed's Gatwick departures and other traffic fly in the simulator
+too (approach.live.traffic; ``--no-traffic`` leaves the arrivals alone, as before), each known up to now and projected
+from there; ``refly`` has them from the hour's recording (``--feed``).
 
 With ``--pupil <model.pt>`` a trained network (approach.ai.pupil) flies the hour in place of the planner and the
 look-ahead: it gives every instruction itself, one aircraft at a time, and takes one process and little of it.
@@ -199,6 +200,7 @@ class ShadowEnv(LookAheadEnv):
                                          slowing=self.slowing, level_margin_ft=self.level_margin_ft,
                                          pressed=self.pressed, stack_seen=self.stack_seen)
         self.in_conflict, self.wake_flagged, self.gaps = set(), set(), []
+        self.dep_conflict, self.other_conflict = set(), set()  # (with live traffic: approach.live.traffic)
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0,
                        "decisions": 0, "base_turns": 0, "turns_held": 0}
@@ -262,7 +264,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         shorter: bool = False, sift: bool = False, catch_ft: float = 0.0,
         level_margin_ft: float | None = None, way_slowed: bool = False, stack_seen: bool | None = None,
         final_levels: bool = True, no_climbs: bool = False, margin_nm: float = 0.0, traffic_turns: bool = False,
-        draws: int | None = None, stall_guard_min: float = 0.0) -> dict:
+        draws: int | None = None, stall_guard_min: float = 0.0, traffic: bool = False) -> dict:
     """``planner``: the planner's settings: if not given, PLANNER for the planner with its look-ahead, and
     its own teacher under a trained network (teacher_of: the settings kept beside the network's file).
     ``pupil``: a trained network (approach.ai.pupil) to give every instruction itself, in place of the planner
@@ -278,6 +280,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     the environment variable APPROACH_LEVEL_MARGIN_FT): the safety check's margin with its stack rules
     (approach.controllers.safety.SafetyCheck). ``margin_nm``, ``traffic_turns`` and ``draws``: trying's margin, its
     turns away from traffic and its sets of crews (approach.ai.pupil.Trying; draws None: TRY_DRAWS);
+    ``traffic``: the feed's Gatwick departures and other traffic fly in the simulator too (approach.live.traffic);
     ``stall_guard_min``: the stall guard (approach.ai.pupil.Flight.stall_s; 0: off). The command line gives them
     today's standard (STANDARD)."""
     from approach.data.gfs import fetch_for_airport
@@ -339,6 +342,9 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
            + ("; close gaps as trouble" if tries is not None and gaps else "")
            if pupil is not None else ""))
 
+    from approach.live.traffic import LiveTraffic
+
+    around = LiveTraffic(airport, t0, spotter) if traffic else None
     judged: list[dict] = []
     names: dict[str, int] = {}
     total, behind_max, finished = 0.0, 0.0, False
@@ -346,6 +352,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         now = time.time()
         for row in tail.lines():
             for hexid, actype, reg, p in row["new"]:
+                if around is not None:
+                    around.add(hexid, p)
                 got = entries.add(hexid, p)
                 if not got or not (t0 <= got[0] < window_end):
                     continue
@@ -364,6 +372,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         s = env.session
         if s.t + STEP_S <= now - t0:  # the simulator is behind the clock: catch up
             behind_max = max(behind_max, now - t0 - s.t)
+            if around is not None:
+                around.into(env, t0 + s.t)
             if tries is not None:
                 tries.look()
             act = la.choose(env, obs) if la is not None else keep
@@ -384,7 +394,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     sim_log.save(out / "shadow_session.json")
     summary = {"t0_epoch": t0, "start_utc": f"{now_utc:%Y-%m-%d %H:%M:%S}", "minutes": minutes, "runway": runway,
                "winds": wind.source, "handed_over": sum(r["handed_over"] for r in judged), "judged": len(judged),
-               "counts": env.counts, "scores": sim_log.scores,
+               "counts": env.counts, "scores": sim_log.scores, "live_traffic": around is not None,
                "most_behind_clock_s": round(behind_max), "planner": planner,
                "trying_margin_nm": margin_nm, "traffic_turns": traffic_turns, "stall_guard_min": stall_guard_min,
                "safety_rules": {k: v for k, v in os.environ.items() if k.startswith("APPROACH_")},
@@ -450,7 +460,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
           catch_ft: float = 0.0, level_margin_ft: float | None = None, way_slowed: bool = False,
           stack_seen: bool | None = None, final_levels: bool = True, no_climbs: bool = False,
           margin_nm: float = 0.0, traffic_turns: bool = False, draws: int | None = None,
-          stall_guard_min: float = 0.0) -> dict:
+          stall_guard_min: float = 0.0, feed: Path | None = None) -> dict:
     """A shadow-mode hour flown again, offline and as fast as the computer goes, from the arrivals it handed over
     (``out``/run.json and judged.json, or the session it flew where it kept no judged file: handovers): each appears
     when it was handed over live, so nothing is known of an aircraft
@@ -458,7 +468,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
     itself (with ``trying``, trying before it speaks, its copies flown that many at a time; ``idle``,
     ``turn_ins``, ``gaps``, ``to_go``, ``level_holds``, ``quicker``, ``way_in``, ``shorter`` and ``sift`` as in
     run; ``level_margin_ft``: the safety check's margin with its stack rules, SafetyCheck); ``seed`` draws the
-    crews. Returns what landed, the losses of separation and go-arounds, and the minutes
+    crews; ``feed``: the hour's recording, for its departures and other traffic as they were known at each moment
+    (approach.live.traffic; without it the arrivals are flown alone). Returns what landed, the losses of separation and go-arounds, and the minutes
     from handover to touchdown, overall and for each aircraft. ``save``: where to keep the session, for a replay."""
     from approach.data.gfs import fetch_for_airport
 
@@ -491,6 +502,11 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
                                         urgent_weight=pupil_module.EMERGENCY_LOOK_WEIGHT, margin_nm=margin_nm,
                                         traffic_turns=traffic_turns,
                                         draws=pupil_module.TRY_DRAWS if draws is None else draws)
+    around = None
+    if feed is not None:
+        from approach.live.traffic import LiveTraffic, Rows
+
+        around, rows = LiveTraffic(airport, t0), Rows(feed)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     todo, handed = list(judged), {r["sim_callsign"]: r["t"] - t0 for r in judged}
     while True:
@@ -498,6 +514,11 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
         while todo and todo[0]["t"] - t0 <= s.t + STEP_S:
             r = todo.pop(0)
             env.add_arrival(r["sim_callsign"], r["type"] or "A320", r, r["t"] - t0)
+        if around is not None:  # (live, a step is taken when the clock is STEP_S past it: what had come by then)
+            for row in rows.until(t0 + s.t + STEP_S):
+                for hexid, _, _, p in row["new"]:
+                    around.add(hexid, p)
+            around.into(env, t0 + s.t)
         if tries is not None:
             tries.look()
         _, _, done, _, _ = env.step(keep)
@@ -514,6 +535,10 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
               "safety_rules": {k: v for k, v in os.environ.items() if k.startswith("APPROACH_")},
               "runway": info["runway"], "handed_over": len(judged), "landed": len(landed),
               "separation_losses": env.counts["separation_losses"], "go_arounds": env.counts["go_arounds"],
+              **({"live_traffic": True, "losses_with_departures": env.counts.get("losses_with_departures", 0),
+                  "losses_with_others": env.counts.get("losses_with_others", 0),
+                  "departures_flown": len(around.whole["departures"]), "others_flown": len(around.whole["others"])}
+                 if around is not None else {}),
               "wake_infringements": env.counts["wake_infringements"],
               "gaps_inside_minimum": sum(1 for g, t in env.gaps if g < t - 0.5),
               "minutes_per_arrival": round(float(np.mean([(landed[cs] - handed[cs]) / 60 for cs in mins])), 2)
@@ -591,6 +616,16 @@ def compare(feed: Path, out: Path, log=print) -> dict:
         })
     missed = [a for hs in real_by_hex.values() for a in hs if (a["hex"], a["handover"]["t"]) not in matched]
     both = [x for x in rows if x["handed_over"] and x["real_arrival"] and x["ai_minutes"] is not None]
+    with_traffic = {}
+    if run_info.get("live_traffic"):  # the real controllers' arrivals against the same departures and other traffic
+        from approach.live.traffic import LiveTraffic, Rows, real_losses
+
+        around = LiveTraffic(airport, t0)
+        for row in Rows(feed).rows:
+            for hexid, _, _, p in row["new"]:
+                around.add(hexid, p)
+        with_traffic = {"real_with_traffic": real_losses(
+            around, real_sessions.window_arrivals(day, t0, t0 + window), airport)}
     result = {
         "start_utc": run_info["start_utc"], "minutes": run_info["minutes"], "runway": run_info["runway"],
         "real_arrivals": sum(len(v) for v in real_by_hex.values()),
@@ -605,7 +640,7 @@ def compare(feed: Path, out: Path, log=print) -> dict:
                                                     "wake_violations", "minutes_per_arrival_all")},
         "real": {k: real_log.scores.get(k) for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                                       "wake_violations", "minutes_per_arrival_all")},
-        "ai_counts": run_info["counts"], "aircraft": rows,
+        "ai_counts": run_info["counts"], **with_traffic, "aircraft": rows,
         "labels": scoring.LABELS,
     }
     (out / "compare.json").write_text(json.dumps(result, indent=1, default=float))
@@ -617,7 +652,7 @@ def main() -> None:
     global DESCENTS, SLOWING, PRESSED  # (the world the hour is flown in: set from the command line below)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("run", "compare", "refly"))
-    ap.add_argument("--feed", default=None, help="the recorder's file (approach.live.feed); not needed for refly")
+    ap.add_argument("--feed", default=None, help="the recorder's file (approach.live.feed); refly: for the hour's departures and other traffic")
     ap.add_argument("--out", required=True)
     ap.add_argument("--minutes", type=float, default=60.0, help="hand over arrivals for this long")
     ap.add_argument("--copy-workers", type=int, default=2)
@@ -644,6 +679,9 @@ def main() -> None:
     ap.add_argument("--stall-guard", type=float, default=None, metavar="MIN",
                     help="with --pupil: the stall guard (default: the standard's, approach.ai.pupil.STALL_GUARD_MIN; "
                          "0: off)")
+    ap.add_argument("--traffic", action=argparse.BooleanOptionalAction, default=True,
+                    help="the feed's Gatwick departures and other traffic fly in the simulator too, each known up to "
+                         "now and projected from there (approach.live.traffic); refly needs --feed for them")
     ap.add_argument("--rules", default="standard", choices=("standard", "none"),
                     help="the safety check's rules: the standard's (approach.benchmark.safety_settings; any set in "
                          "the environment are kept), or none beyond those set in the environment (as the hours "
@@ -720,7 +758,8 @@ def main() -> None:
               level_holds=args.level_holds, quicker=args.quicker, way_in=args.way_in, sift=args.sift,
               shorter=args.shorter, catch_ft=args.catch_up, level_margin_ft=args.level_margin,
               way_slowed=args.way_slowed, stack_seen=True if args.stack_seen else None,
-              final_levels=args.final_levels, no_climbs=args.no_climbs, **standard)
+              final_levels=args.final_levels, no_climbs=args.no_climbs, **standard,
+              feed=Path(args.feed) if args.feed and args.traffic else None)
         return
     if args.feed is None:
         ap.error("--feed is needed for run and compare")
@@ -732,7 +771,7 @@ def main() -> None:
             quicker=args.quicker, way_in=args.way_in, sift=args.sift, shorter=args.shorter,
             catch_ft=args.catch_up, level_margin_ft=args.level_margin, way_slowed=args.way_slowed,
             stack_seen=True if args.stack_seen else None, final_levels=args.final_levels,
-            no_climbs=args.no_climbs, **standard)
+            no_climbs=args.no_climbs, **standard, traffic=args.traffic)
     else:
         compare(Path(args.feed), Path(args.out))
 

@@ -79,6 +79,53 @@ DEP_AFTER_GO_AROUND_S = 120.0
 # (A departure lines up and rolls only when it can be airborne by these rules, so no arrival meets it on the runway:
 # the landing before is long clear, and the next arrival is still at least DEP_ARRIVAL_CLEAR_S out when it lifts.)
 OTHER_GAP_S = 60.0  # others: a replayed aircraft is shown only between two of its points no further apart than this
+# foresight (World.foresight; on, as in every flight before 22 December 2026): the departures' and the other traffic's
+# real tracks are known in advance, to the safety check and in the look-ahead's copies. Off, they are known up to now
+# only, as a controller sees them on radar: ahead of that each is taken to go on straight at the speed over the ground
+# it has, its climb or descent held for PREDICT_HOLD_S and level from there (World.foreseen). On 14 training days that
+# is 0.3 to 0.5 NM out after a minute (the median), 1.5 to 1.8 after two and about 10 after five; of 0, 60, 120 and
+# 300 s, these holds came closest in height at two minutes and beyond.
+PREDICT_HOLD_S = {"traffic": 120.0, "departure": 300.0}
+PREDICT_BACK_S = 15.0  # its speed and rate: between where it is and where it was this long before
+PREDICT_STEP_S, PREDICT_FOR_S = 15.0, 600.0
+PREDICT_LOST_S = 60.0  # an aircraft not seen for this long is no longer there
+
+
+def projected(track: list, now: float, hold_s: float) -> list:
+    """A track of (t, x, y, alt_ft) as it is known at ``now``: its points up to then, where it is now if a later point
+    says so (radar sees it), and from there on projected (foresight). [] if it is not there now."""
+    ts = [p[0] for p in track]
+    k = bisect.bisect_right(ts, now)
+    if k == 0:
+        return []
+    past = list(track[:k])
+
+    def between(t: float):
+        m = bisect.bisect_right(ts, t)
+        if m == 0 or m == len(ts) or ts[m] - ts[m - 1] > OTHER_GAP_S:
+            return None
+        a, b = track[m - 1], track[m]
+        f = (t - a[0]) / (b[0] - a[0])
+        return (t, *(a[i] + (b[i] - a[i]) * f for i in (1, 2, 3)))
+
+    here = between(now)
+    if here is not None:
+        if here[0] > past[-1][0]:
+            past.append(here)
+    elif now - past[-1][0] > PREDICT_LOST_S or k < len(ts):  # (not seen lately, or in a gap in its track)
+        return []
+    here = past[-1]
+    back = next((q for q in reversed(past[:-1]) if here[0] - q[0] >= PREDICT_BACK_S), past[0])
+    if here[0] - back[0] > PREDICT_BACK_S:
+        back = between(here[0] - PREDICT_BACK_S) or back
+    dt = here[0] - back[0]
+    vx, vy, vz = ((here[i] - back[i]) / dt if dt > 0 else 0.0 for i in (1, 2, 3))
+    for n in range(1, int((now - here[0] + PREDICT_FOR_S) / PREDICT_STEP_S) + 2):
+        d = n * PREDICT_STEP_S
+        past.append((here[0] + d, here[1] + vx * d, here[2] + vy * d, max(0.0, here[3] + vz * min(d, hold_s))))
+    return past
+
+
 # departure_control (stage 3, off): a best guess at the departure controller, who keeps a departure's climb clear of
 # the arrivals. A departure flies its real track and climb, but is stopped where it is (below SID_ALT_FT, the SIDs'
 # first altitude, at no higher than that) while an arrival is within DEP_CLEAR_NM of where it will be in the next
@@ -561,6 +608,8 @@ def _remember_last_wind(field) -> None:
 
 
 class World:
+    foresight = True  # (see PREDICT_HOLD_S)
+
     def __init__(self, airport: Airport, runway: str, seed: int = 1, pilot_delay_s: tuple[float, float] = (3.0, 6.0),
                  wind: "WindProfile | None" = None, sim_dt: float | None = None, pilots: str = "bluesky",
                  go_arounds: str = "published", descents: str = "by_height", slowing: str = "drawn",
@@ -588,6 +637,7 @@ class World:
         # times (approach.data.other_traffic.others_for): each {"cs", "track": [(t, x, y, alt_ft)]}. It does not
         # answer to the controller: it is where it really was.
         self.others: list[dict] = []
+        self.foresight = os.environ.get("APPROACH_FORESIGHT", "1") != "0"  # (see PREDICT_HOLD_S)
         self.last_departure_t = -1e9
         self.departure_control = False  # (see SID_ALT_FT)
         self.departures_clear = False  # (see DEP_PATH_NM)
@@ -1166,8 +1216,35 @@ class World:
 
     def traffic_positions(self, t: float | None = None) -> list[tuple]:
         """The departures on their climb-outs and the other traffic (stage 3), for the safety check: (cs, x, y,
-        alt_ft) for a departure, (cs, x, y, alt_ft, "traffic") for the rest."""
-        return self.departed_positions(t) + self.other_positions(t)
+        alt_ft) for a departure, (cs, x, y, alt_ft, "traffic") for the rest. Without foresight, where they are
+        projected to be at a time still to come (foreseen)."""
+        if self.foresight or t is None or t <= self.t:
+            return self.departed_positions(t) + self.other_positions(t)
+        if getattr(self, "_foreseen", (None,))[0] != self.t:
+            self._foreseen = (self.t, *self.foreseen())
+        real = self.departures, self.others
+        _, self.departures, self.others = self._foreseen
+        try:
+            return self.departed_positions(t) + self.other_positions(t)
+        finally:
+            self.departures, self.others = real
+
+    def foreseen(self) -> tuple[list[dict], list[dict]]:
+        """The departures and the other traffic as they are known now (projected): what a controller could say of
+        them. A departure still waiting for its take-off keeps its climb-out: its route is known."""
+        deps = [d if d["gone_s"] is None or not d["track"] else
+                dict(d, track=projected(d["track"], self.t - d["gone_s"], PREDICT_HOLD_S["departure"]))
+                for d in self.departures]
+        others = [{"cs": o["cs"], "track": tr} for o in self.others
+                  if (tr := projected(o["track"], self.t, PREDICT_HOLD_S["traffic"]))]
+        return deps, others
+
+    def forget_ahead(self) -> None:
+        """In a look-ahead's copy, without foresight: from here on the departures and the other traffic fly as they
+        are projected to, not as they really went (which nobody knew when the copy was made)."""
+        if not self.foresight:
+            self.departures, self.others = self.foreseen()
+            self.foresight = True  # (nothing of what really happened is left in the copy to know)
 
     def _speed_factor(self, alt_ft: float, cas_kt: float) -> float:
         """descents="by_speed": the descent rate's factor for the aircraft's airspeed; 1 otherwise."""

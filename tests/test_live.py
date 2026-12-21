@@ -237,3 +237,65 @@ def test_shadow_mode_flies_todays_standard_unless_told_otherwise(monkeypatch, tm
     shadow.main()
     assert given["pupil"] is None and given["margin_nm"] == 0 and given["traffic_turns"] is False
     assert given["stall_guard_min"] == 0 and shadow.PRESSED == "drawn"
+
+
+def test_the_feed_is_sorted_into_arrivals_departures_and_other_traffic(airport):
+    """Shadow mode's simulator has the feed's Gatwick departures and other traffic (approach.live.traffic), not the
+    arrivals, nor an aircraft that was inside the region when the recording began, nor one on a Gatwick final."""
+    from approach.live.traffic import LiveTraffic
+
+    class Said:  # (the spotter: an aircraft entering from the south is an arrival)
+        def chance(self, states):
+            return [1.0 if s[1] < 0 else 0.0 for s in states]
+
+    ref, t0 = airport.reference, 1000.0
+    live = LiveTraffic(airport, t0, Said())
+    p = lambda t, dlat, dlon, alt, cs, v=0.0: [t, ref.lat + dlat, ref.lon + dlon, alt, 300.0, 90.0, v, cs, 0, None]  # noqa: E731
+    live.add("old", p(900, 0.3, 0.2, 9000, "BAW9"))  # inside at the first poll: not known
+    for k in range(20):
+        t = 1000 + 5 * k
+        live.add("old", p(t, 0.3, 0.2 + k / 200, 9000, "BAW9"))
+        live.add("arr", p(t, -0.7 + k / 50, 0.0, 14000 if k else 16000, "EZY5"))
+        live.add("oth", p(t, 0.12, 0.2 + k / 200, 9000 if k else 16000, "BAW1"))
+        live.add("pvt", p(t, 0.12, 0.2 + k / 200, 9000 if k else 16000, "GABCD"))  # no airline's call sign
+        live.add("dep", p(t, 0.0, k / 500, "ground" if k < 5 else 300 + 200 * (k - 4), "EZY7", 0 if k < 5 else 2400))
+    kinds = {h: a["kind"] for h, a in live.seen.items()}
+    assert kinds == {"old": "not known", "arr": "arrival", "oth": "other", "pvt": "other", "dep": "departure"}
+    departures, others = live.now(1095.0)
+    assert [o["cs"] for o in others] == ["BAW1"] and [d["cs"] for d in departures] == ["EZY7"]
+    assert departures[0]["gone_s"] == departures[0]["ready_s"] == 25.0  # airborne at 1025, 25 s into the session
+    # known up to its last point, straight on from there
+    track = others[0]["track"]
+    seen, ahead = [q for q in track if q[0] <= 95.0], [q for q in track if q[0] > 95.0]
+    assert ahead and ahead[-1][0] >= 95.0 + 300
+    vx = (seen[-1][1] - seen[-4][1]) / (seen[-1][0] - seen[-4][0])
+    assert abs(ahead[3][1] - (seen[-1][1] + vx * (ahead[3][0] - 95.0))) < 0.05
+    assert live.now(1300.0) == ([], [])  # none seen for more than a minute
+    # coming down one of Gatwick's finals, it was an arrival after all
+    for k in range(8):
+        live.add("oth", p(1100 + 5 * k, 0.02, 0.15, 2500, "BAW1"))
+    assert live.seen["oth"]["kind"] == "arrival" and live.now(1140.0)[1] == []
+
+
+def test_a_live_hours_traffic_reaches_the_world_and_the_safety_check(airport):
+    from approach.live.shadow import ShadowEnv
+    from approach.live.traffic import LiveTraffic
+
+    env = ShadowEnv()
+    env.start("26L", None, "calm", "2026-12-06", 1800, 1, "test")
+    ref = airport.reference
+    env.add_arrival("A", "A320", {"lat": ref.lat + 0.3, "lon": ref.lon + 0.3, "alt": 9000, "gs": 280, "track": 200}, 0)
+
+    class Known(LiveTraffic):
+        def __init__(self):
+            pass
+
+        def now(self, t):
+            x, y = airport.grid.to_xy(ref.lat + 0.3, ref.lon + 0.3)
+            return [], [{"cs": "BAW1", "track": [(s, x, y, 9000.0) for s in range(0, 700, 15)]}]
+
+    for _ in range(3):
+        Known().into(env, 0.0)
+        env.step(np.zeros(env.action_space.shape, dtype=np.int64))
+    assert env.counts["losses_with_others"] == 1 and env.others_on and env.departures_on
+    assert env.session.world.traffic_positions(60.0)[0][0] == "BAW1"

@@ -442,6 +442,7 @@ def quick_copy(env: VectorEnv, dt_s: float | None = COPY_DT_S) -> None:
     The copies are previews, so a step of a second (pilots respond in several) costs them little; together these
     roughly halve a copy's time. The session itself is never changed."""
     world = env.session.world
+    world.forget_ahead()
     bs = world.bs
     wind = bs.traf.wind
     if wind.fe is not None and not isinstance(wind.fe, _FastLinear):

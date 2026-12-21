@@ -981,3 +981,36 @@ def test_closure_hold_holds_arrivals_back_while_the_runway_is_closed(monkeypatch
             s.tick()
         assert "C2" in s.world.pilots and not s.closure_waiting
 
+
+
+def test_without_foresight_traffic_is_known_up_to_now_and_projected_from_there():
+    """An aircraft that turns and levels later: with foresight the simulator says where it will really be; without, it is
+    taken straight ahead with its climb held, and a look-ahead's copy keeps nothing of what really happened."""
+    import math
+
+    from approach.sim.world import PREDICT_HOLD_S, World, projected
+
+    # a minute east at 6 NM a minute, climbing 1,000 ft/min, then north and level
+    turns = [(t, t / 10, 0.0, 5000 + 1000 * t / 60) for t in range(0, 61, 15)]
+    turns += [(60 + t, 6.0, t / 10, 6000.0) for t in range(15, 301, 15)]
+    w = World.__new__(World)
+    w.t, w.departures = 50.0, []
+    w.others = [{"cs": "BAW1", "track": list(turns)}]
+    assert w.traffic_positions(110.0)[0][1:3] == pytest.approx((6.0, 5.0))  # (with foresight: where it really went)
+    w.foresight = False
+    assert w.traffic_positions(50.0)[0][1:3] == pytest.approx((5.0, 0.0))  # now is what radar shows, either way
+    cs, x, y, alt, kind = w.traffic_positions(110.0)[0]
+    assert (cs, kind) == ("BAW1", "traffic")
+    assert (x, y) == pytest.approx((11.0, 0.0), abs=0.01) and alt == pytest.approx(5000 + 1000 * 110 / 60, abs=5)
+    assert w.others[0]["track"] == turns  # (what really happened is untouched)
+    w.departures = [{"cs": "EZY1", "ready_s": 0.0, "gone_s": 0.0, "track": list(turns)},
+                    {"cs": "EZY2", "ready_s": 90.0, "gone_s": None, "track": list(turns)}]
+    w.t = 50.5
+    w.forget_ahead()
+    assert w.foresight and all(p[2] == 0.0 for d in (w.others[0], w.departures[0]) for p in d["track"])
+    assert w.departures[1]["track"] == turns  # (still to take off: its route is known)
+    # a climb is held for so long and no longer; an aircraft not seen lately, or not yet, is not there
+    tr = projected(turns[:4], 45.0, PREDICT_HOLD_S["traffic"])
+    assert max(p[3] for p in tr) == pytest.approx(5750 + 1000 * PREDICT_HOLD_S["traffic"] / 60)
+    assert projected(turns, -5.0, 60.0) == [] and projected(turns, 430.0, 60.0) == []
+    assert math.isfinite(projected(turns[:1], 3.0, 60.0)[-1][1])

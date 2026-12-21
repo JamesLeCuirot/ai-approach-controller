@@ -253,7 +253,6 @@ def real_losses_with_traffic(day: str, airport, start: float, end: float, step_s
     close. What the real controllers' hour gives against the same traffic."""
     from approach.data.arrivals import load_day
 
-    elev = airport.runways[next(iter(airport.runways))].elevation_ft
     arrivals = [a for a in load_day(date.fromisoformat(day), airport.icao)["arrivals"]
                 if start <= a["handover"]["t"] < end and a.get("landed_t")]
     xy = lambda p: (p[0], *airport.grid.to_xy(p[1], p[2]), float(p[3]) if isinstance(p[3], (int, float)) else 0.0)  # noqa: E731
@@ -265,8 +264,15 @@ def real_losses_with_traffic(day: str, airport, start: float, end: float, step_s
             deps[o.get("callsign") or o["hex"]] = [xy((p[0], p[1], p[2], _alt(p[3]) or 0.0)) for p in o["track"]
                                                    if t0 - 1 <= p[0] <= t0 + DEPARTURE_TRACK_S and p[1] is not None]
     others = {o["cs"]: [(p[0] + start, *p[1:]) for p in o["track"]] for o in others_for(day, airport, start, end + 3600)}
+    return {"arrivals": len(arrivals), **losses_with(arr, deps, others, airport, start, step_s)}
+
+
+def losses_with(arr: dict, deps: dict, others: dict, airport, start: float, step_s: float = 8.0) -> dict:
+    """Arrivals against departures and other traffic, each {name: [(t, x, y, alt_ft)]} in seconds since 1970, counted as
+    real_losses_with_traffic says."""
+    elev = airport.runways[next(iter(airport.runways))].elevation_ft
     last = max((tr[-1][0] for tr in arr.values() if tr), default=start)
-    counts = {"arrivals": len(arrivals), "losses_with_departures": 0, "losses_with_others": 0}
+    counts = {"losses_with_departures": 0, "losses_with_others": 0}
     pairs, close = [], set()
     t = start
     while t <= last:
