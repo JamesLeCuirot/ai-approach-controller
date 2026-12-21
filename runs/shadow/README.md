@@ -26,7 +26,7 @@ defaults from that day), and all fifteen recorded hours flown again offline with
 over live (`flown_again/fly_2026-12-21.sh`, `flown_again/tally_2026-12-21.py`). Every one of the 250 arrivals
 landed, with no loss of separation, no go-around, no landing pair inside the spacing and 2 close calls. The network of
 5 December, flown again the same way on thirteen of the hours, had 2 go-arounds and one aircraft not landed, and was
-0.35 minutes an arrival quicker (16.49 against 16.84). Against the real controllers, on the 222 aircraft both landed in
+0.35 minutes an arrival quicker (16.49 against 16.84). Against the real controllers, on the 206 aircraft both landed in
 the thirteen hours with a comparison, our AI took 16.96 minutes from handover to landing and the real controllers
 15.69; the real controllers had no loss of separation and no go-around on these hours either. These live hours are
 quieter than the test hours, where our AI is the quicker. Live departures and the other traffic are not in these
