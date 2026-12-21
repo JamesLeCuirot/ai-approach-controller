@@ -91,3 +91,14 @@ way from their tracks (`scripts/close_calls_where_real.py`).
 The real controllers' close calls are pairs in line on the glide path, one at about 7 NM and the next at 10 to 11 NM,
 where the minimum goes from 2.5 to 3 NM. Our AI's are mostly at the join: it turns an aircraft onto the final about
 3 NM from another at nearly the same height. The real controllers leave more room there.
+
+With trying's margin of 0.4 NM made standard (`runs/pupil/join_margin`), the 120 test hours were flown once more on
+21 December (`runs/pupil/test120_47_standard_21_december.csv`):
+
+| 120 test hours | Losses between arrivals | Close calls 3.3 NM | 3.6 NM | 4 NM | 4.5 NM | Go-arounds |
+| --- | --- | --- | --- | --- | --- | --- |
+| Real controllers | 4 | 7 | 18 | 37 | 69 | 14 |
+| Our AI, 18 December | 2 | 47 | 96 | 220 | 362 | 1 |
+| Our AI, 21 December (the margin) | 1 | 9 | 43 | 149 | 288 | 3 |
+
+In the tight band it is now close to the real controllers. Further out it still runs more pairs near the minimum.

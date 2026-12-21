@@ -210,7 +210,7 @@ beside the real controllers and our AI, on the hours all of them flew:
 | Controller | Sessions | Landed | Losses of separation (arrivals / departures / other traffic) | Close calls | Go-arounds | Pairs inside the spacing | Minutes per arrival | Departure wait (min) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Real controllers | 120 | 1776 of 1785 | 4 / 5 / 0 | 7 | 14 |  | 17.74 |  |
-| Our AI (18 December) | 120 | 1785 of 1785 | 2 / 0 / 0 | 47 | 1 | 2 | 17.14 | 1.35 |
+| Our AI (21 December) | 120 | 1785 of 1785 | 1 / 0 / 0 | 9 | 3 | 3 | 17.11 | 1.27 |
 | Rules controller (`--entrant rules`) | 120 | 1636 of 1785 | 258 / 56 / 34 | 300 | 100 | 65 | 23.69 | 1.21 |
 
 The rules controller is the hand-written controller this project started from: a fixed pattern of vectors and speeds,
@@ -223,11 +223,11 @@ so those columns are blank for the real controllers.
 
 A close call is a pair of arrivals under 1,000 ft apart that came within 10% of their minimum (3.3 NM, or 2.75 NM
 when both are established on the final within 10 NM), away from the runway; each pair counts once an hour. It is the
-sharper of the two measures for telling good controllers apart (`runs/pupil/yardstick`). Our AI has fewer losses of
-separation than the real controllers, but far more close calls. Most of its close calls come where it turns an
-aircraft onto the final about 3 NM from another at nearly the same height. The real controllers' close calls are
-almost all pairs in line on the final, at the 10 NM edge where the minimum goes from 2.5 to 3 NM. They leave more
-room at the join.
+sharper of the two measures for telling good controllers apart (`runs/pupil/yardstick`). Until 21 December our AI had
+47 close calls on these hours. Most came where it turned an aircraft onto the final about 3 NM from another at nearly
+the same height, where the real controllers leave more room. Its look-ahead now counts a pair that close as a loss of
+separation (`runs/pupil/join_margin`), and it has 9. It still runs more pairs a little further out, between 3.3 and
+4.5 NM, than the real controllers do.
 
 **Writing a controller.** An entrant is a class derived from `approach.controllers.base.Controller` whose constructor
 takes the airport and the runway in use (`approach/controllers/rules.py` is a worked example, the rules controller in

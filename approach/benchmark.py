@@ -36,7 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REAL_CSV = ROOT / "runs" / "benchmark" / "real_controllers.csv"
-OUR_AI_CSV = ROOT / "runs" / "pupil" / "test120_46_standard_18_december.csv"  # our AI, the standard of 18 December
+OUR_AI_CSV = ROOT / "runs" / "pupil" / "test120_47_standard_21_december.csv"  # our AI, the standard of 21 December
 
 # The test hours: 120 sessions drawn from the test days with seed 2026 (approach.ai.pupil.sessions_of), never used to
 # teach or choose anything; each an hour of real traffic from a drawn start minute, with its crews.
@@ -250,7 +250,7 @@ def totals(rows: list[dict]) -> dict:
 def table(paths: list[Path], log=print) -> list[tuple[str, dict]]:
     """The runs given, with our AI and the real controllers, on the sessions all of them flew."""
     runs = []
-    for name, p in [("Real controllers", REAL_CSV), ("Our AI (18 December)", OUR_AI_CSV)] + [(Path(p).stem, Path(p))
+    for name, p in [("Real controllers", REAL_CSV), ("Our AI (21 December)", OUR_AI_CSV)] + [(Path(p).stem, Path(p))
                                                                                               for p in paths]:
         if Path(p).exists():
             runs.append((name, {int(r["session"]): r for r in csv.DictReader(open(p))}))
