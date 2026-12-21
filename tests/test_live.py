@@ -299,3 +299,20 @@ def test_a_live_hours_traffic_reaches_the_world_and_the_safety_check(airport):
         env.step(np.zeros(env.action_space.shape, dtype=np.int64))
     assert env.counts["losses_with_others"] == 1 and env.others_on and env.departures_on
     assert env.session.world.traffic_positions(60.0)[0][0] == "BAW1"
+
+
+def test_a_real_arrival_the_spotter_missed_is_not_counted_against_itself(airport):
+    """Counting the real controllers' arrivals against the feed's other traffic: an arrival the spotter took for other
+    traffic is left out of that traffic; another aircraft in the same place is not."""
+    from approach.live.traffic import LiveTraffic, real_losses
+
+    ref = airport.reference
+    track = [[1000.0 + 8 * k, ref.lat + 0.3, ref.lon + k / 200, 6000] for k in range(20)]
+    arrivals = [{"hex": "a1", "callsign": "EZY1", "handover": {"t": 1000.0}, "landed_t": 2000.0, "track": track}]
+    live = LiveTraffic.__new__(LiveTraffic)
+    live.t0 = 1000.0
+    seen = [(p[0], *airport.grid.to_xy(p[1], p[2]), 6000.0) for p in track]
+    live.whole = {"departures": [], "others": [{"cs": "EZY1", "hex": "a1", "track": seen}]}
+    assert real_losses(live, arrivals, airport)["losses_with_others"] == 0
+    live.whole["others"].append({"cs": "BAW1", "hex": "b2", "track": seen})
+    assert real_losses(live, arrivals, airport)["losses_with_others"] == 1

@@ -98,7 +98,7 @@ class LiveTraffic:
                     a["track"].pop(0)
         if a["kind"] in ("departure", "other"):
             if "kept" not in a:
-                a["kept"] = {"cs": a["cs"] or hexid, "track": list(a["track"])}
+                a["kept"] = {"cs": a["cs"] or hexid, "hex": hexid, "track": list(a["track"])}
                 self.whole[a["kind"] + "s"].append(a["kept"])
             else:
                 a["kept"]["track"].append((t, x, y, z))
@@ -166,8 +166,11 @@ class Rows:
 
 def real_losses(traffic: LiveTraffic, arrivals: list[dict], airport) -> dict:
     """The real controllers' arrivals (approach.data.arrivals) against the same departures and other traffic, counted
-    as the simulated world counts the AI's (approach.data.other_traffic.losses_with)."""
+    as the simulated world counts the AI's (approach.data.other_traffic.losses_with). An arrival the spotter missed is
+    other traffic to the AI until it is on the final; it is not counted against itself here, nor against the rest."""
     from approach.data.other_traffic import losses_with
+
+    own = {a["hex"] for a in arrivals}
 
     arr = {a["callsign"] or a["hex"]: [(p[0], *airport.grid.to_xy(p[1], p[2]),
                                         float(p[3]) if isinstance(p[3], (int, float)) else 0.0)
@@ -175,5 +178,5 @@ def real_losses(traffic: LiveTraffic, arrivals: list[dict], airport) -> dict:
            for a in arrivals if a.get("landed_t")}
     deps = {o["cs"]: [p for p in o["track"] if p[0] - o["track"][0][0] <= DEPARTURE_TRACK_S]
             for o in traffic.whole["departures"]}
-    others = {f"{o['cs']}/{k}": o["track"] for k, o in enumerate(traffic.whole["others"]) if AIRLINE_CS.match(o["cs"])}
+    others = {f"{o['cs']}/{k}": o["track"] for k, o in enumerate(traffic.whole["others"]) if AIRLINE_CS.match(o["cs"]) and o["hex"] not in own}
     return losses_with(arr, deps, others, airport, traffic.t0)
