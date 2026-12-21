@@ -1548,6 +1548,7 @@ NO_CLOSER = True  # fly --no-closer: standard from 15 December 2026 (the user's 
 HANDOVER_CLEAR = True  # fly --handover-clear: standard from 17 December 2026 (the user's decision)
 LEVEL_MARGIN_FT = 300.0  # fly --level-margin: standard from 18 December 2026 (the user's decision)
 DEP_BAND = True  # fly --dep-band: standard from 18 December 2026 (the user's decision)
+TRY_MARGIN_NM = 0.4  # fly --margin: trying's margin, standard from 21 December 2026 (the user's decision)
 CLOSURE_HOLD_MIN = 5.0  # fly --closure-hold: standard from 17 December 2026 (the user's decision)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
@@ -4348,9 +4349,9 @@ def main() -> None:
     a.add_argument("--to-go", action=argparse.BooleanOptionalAction, default=True,
                    help="with --trying: the minutes the aircraft still have to fly when a copy ends count against "
                         "a change as well (--no-to-go: trying as the test of 1 December flew it)")
-    a.add_argument("--margin", type=float, default=0.0,
-                   help="with --trying: a pair that comes within this many miles of a loss of separation in a copy "
-                        "counts as one (0: only a loss does)")
+    a.add_argument("--margin", type=float, default=TRY_MARGIN_NM,
+                   help="with --trying: a pair that comes within this many miles of a loss of separation in a copy, "
+                        f"closing, counts as one (standard {TRY_MARGIN_NM}, so 3.3 NM; 0: only a loss does)")
     a.add_argument("--catch-up", type=float, default=0.0, metavar="FT",
                    help="with --trying: in a copy, an aircraft coming down faster onto another within three miles and "
                         "less than 1,000 ft plus this apart, cleared down through it, counts as a loss of separation "

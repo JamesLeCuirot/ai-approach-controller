@@ -2473,3 +2473,33 @@ def test_a_blend_answers_with_the_average_of_its_members_logits_and_passes_setti
     now = blend(x, m)[0]  # (with the settings just passed on)
     pair = P.Pair(blend, P.Pupil(), emergencies=False, changes=False)
     assert all(torch.allclose(pair(x, m)[0][k], now[k], atol=1e-6) for k in now)
+
+
+def test_trying_margin_is_standard(monkeypatch, tmp_path):
+    """The user's decision of 21 December 2026: fly has trying's margin at 0.4 NM unless told otherwise (--margin 0),
+    and passes it to the flight."""
+    import sys
+
+    import pytest
+
+    from approach.ai import pupil
+
+    class Flown(Exception):
+        pass
+
+    given = {}
+
+    def fake_fly(model, sessions, *a, **k):
+        given.update(k)
+        raise Flown
+
+    monkeypatch.setattr(pupil, "fly", fake_fly)
+    monkeypatch.setattr(pupil, "load_model", lambda p: None)
+    for extra, margin in (([], 0.4), (["--margin", "0"], 0.0), (["--margin", "0.2"], 0.2)):
+        monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
+                                          "--out", str(tmp_path / "f")] + extra)
+        given.clear()
+        with pytest.raises(Flown):
+            pupil.main()
+        assert given["trying_margin_nm"] == margin
+    assert pupil.TRY_MARGIN_NM == 0.4
