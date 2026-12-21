@@ -1303,6 +1303,16 @@ class Flight:
                 say(i, want)
         return out
 
+    def picture(self, t: float) -> tuple:
+        """What the pupil sees now, as at a step of its own but with nothing noted: (features, mask, callsign -> row)."""
+        world = self.session.world
+        x, m, row, day = np.zeros((N_MAX, N_FEATURES), dtype=np.float32), np.zeros(N_MAX, dtype=bool), {}, day_of(world, t)
+        for i, v in enumerate(world.views()[:N_MAX]):
+            a = dataclasses.asdict(v)
+            a["holding"] = getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
+            x[i], m[i], row[v.cs] = features(a, t, self.geo, self.done.get(v.cs), day), True, i
+        return x, m, row
+
     def decide(self, t: float, views: list) -> list[Instruction]:
         step = int(t) % 10 == 0
         if step and self.open is not None:  # marks for the last step
@@ -1540,6 +1550,9 @@ def _hour_counts() -> dict[tuple[str, int], tuple[str, int]]:
 LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
 JUDGE_SOON_S, JUDGE_LATEST_S = 10, 90  # paced by the judge: the soonest a look follows another, and the longest wait
 LOOK_SOON_S = 10  # fly --look-soon: how soon a look follows one that found trouble ahead
+ADVICE_KEEP = 5  # fly --advice: the changes flown at a look, the ones the networks of worth expect the most of
+ADVICE_DRAWS = 4  # and the sets of crews they are flown with, none of them the set that ran into the trouble
+ADVICE_MIN_GAIN = 0.5  # the least a change must gain over those to be made
 CONFIRM_KEEP = 3  # fly --confirm: the changes that came out best at a look, flown again with crews not yet drawn
 CONFIRM_MIN_GAIN = 0.5  # the least such a change must gain over those crews to be made
 TRY_HORIZON_S = 300  # how far each copy is flown
@@ -2152,7 +2165,7 @@ class Trying:
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
                  way_in: bool = False, shorter: bool = False, priority: bool = False, urgent_weight: float = 0.0,
                  urgent_way: bool = False, traffic_turns: bool = False, hold_weight: float = 0.0, look_soon: bool = False,
-                 traffic_margin: tuple[float, float] | None = None, confirm: int = 0):
+                 traffic_margin: tuple[float, float] | None = None, confirm: int = 0, advice: list | None = None):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -2179,6 +2192,11 @@ class Trying:
         # Over the looks of 2,256 stored flights a change picked blindly came out 0.72 better than doing nothing, and
         # doing nothing with other crews came out better by as much (21 December 2026).
         self.confirm = confirm
+        # advice (off): networks that tell from the picture what each change will gain (taught on what the look-ahead
+        # found in 2,256 stored flights: runs/pupil/round3/value.py). At a look with trouble only the ADVICE_KEEP
+        # changes they expect the most of are flown, with ADVICE_DRAWS sets of crews in place of the usual two, and
+        # neither those nor doing nothing with the set that ran into the trouble, which flatters every change.
+        self.advice = advice
         # hold_weight, traffic_margin (stage 3, off): see HOLD_TROUBLE_S and TRAFFIC_MARGIN. Arrivals the departure
         # controller stops departures for, in the departures' way at 6,000 to 7,000 ft where real arrivals keep to
         # 9,000 to 14,000 ft (on the 48 practice hours it stopped 60 departures for 185 minutes, the real arrivals
@@ -2418,8 +2436,13 @@ class Trying:
                  for c in self.alternatives(cs, cs in going, cs in losing, cs in wet, cs in with_traffic)]
         if not cands:
             return
-        n, kept = len(seeds), None
-        if getattr(self, "sift", False) and n > 1:
+        n, kept, least = len(seeds), None, self.min_gain
+        if getattr(self, "advice", None):
+            cands, least = self._advised(t, cands), ADVICE_MIN_GAIN
+            seeds = [self.rng.randrange(1 << 30) for _ in range(ADVICE_DRAWS)]
+            res = self._fly([(s, None) for s in seeds] + [(s, c) for c in cands for s in seeds])
+            base, res, n = res[:len(seeds)], res[len(seeds):], len(seeds)
+        elif getattr(self, "sift", False) and n > 1:
             # each change with the first set of crews; the other sets only for those that helped there (see the class)
             rest = [(s, None) for s in seeds[len(base):]]
             first = self._fly(rest + [(seeds[0], c) for c in cands])
@@ -2453,7 +2476,7 @@ class Trying:
                 continue
             gain = float(np.mean([self.score(r) for r in mine])) - base_score
             gains.append((cand, round(gain, 2)))
-            if gain >= self.min_gain and (best_gain is None or gain > best_gain):
+            if gain >= least and (best_gain is None or gain > best_gain):
                 best, best_gain = cand, gain
         if getattr(self, "confirm", 0) and best is not None:
             best, best_gain, again = self._confirmed(gains)
@@ -2482,6 +2505,23 @@ class Trying:
                                  "answer": c[2],
                                  "gain": round(gain, 2), **({"held_s": round(hold)} if len(c) > 3 else {}),
                                  **({"second": True} if k else {})})
+
+    def _advised(self, t: float, cands: list) -> list:
+        """``advice``: of the changes that could be tried, those the networks of worth expect the most of (ADVICE_KEEP),
+        and any they cannot tell the worth of (not one of the pupil's four kinds of answer, or an aircraft it does
+        not see). A turn whatever the aircraft is doing (kind 12) is told as the heading it is."""
+        x, m, row = self.flight.picture(t)
+        with torch.no_grad():
+            outs = [net(torch.from_numpy(x[None]), torch.from_numpy(m[None]))[0] for net in self.advice]
+        worth, rest = [], []
+        for c in cands:
+            kind = 1 if c[1] == 12 else c[1]
+            if c[0] in row and kind < len(HEADS) and 0 <= c[2] < HEADS[kind][1]:
+                worth.append((float(np.mean([float(o[HEADS[kind][0]][0, row[c[0]], c[2]]) for o in outs])), c))
+            else:
+                rest.append(c)
+        self.stats["advised_out"] += max(0, len(worth) - ADVICE_KEEP)
+        return [c for _, c in sorted(worth, key=lambda w: -w[0])[:ADVICE_KEEP]] + rest
 
     def _confirmed(self, gains: list) -> tuple:
         """``confirm``: the changes worth making that came out best at this look (CONFIRM_KEEP of them) and doing
@@ -3263,7 +3303,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_way_in: bool = False, trying_shorter: bool = False, trying_traffic_turns: bool = False,
         trying_look_soon: bool = False,
         trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None, stall_guard_s: float = 0.0, avoid: bool = False, stack_steps: bool = False,
-        trying_draws: int = TRY_DRAWS, trying_confirm: int = 0,
+        trying_draws: int = TRY_DRAWS, trying_confirm: int = 0, trying_advice: list | None = None,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
@@ -3368,7 +3408,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                             quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
                             traffic_turns=trying_traffic_turns, hold_weight=trying_hold_weight,
-                            look_soon=trying_look_soon, confirm=trying_confirm,
+                            look_soon=trying_look_soon, confirm=trying_confirm, advice=trying_advice,
                             traffic_margin=trying_traffic_margin,
                             way_slowed=trying_way_slowed, final_levels=trying_final_levels,
                             priority=trying_priority, urgent_weight=trying_urgent_weight,
@@ -4532,6 +4572,10 @@ def main() -> None:
     a.add_argument("--sift", action="store_true",
                    help="with --trying: try each change with the first set of crews alone, and fly the other sets "
                         "only for the six that helped most there")
+    a.add_argument("--advice", nargs="+", default=None, metavar="NETWORK",
+                   help="with --trying: networks that tell from the picture what a change will gain "
+                        f"(runs/pupil/round3): at a look with trouble the {ADVICE_KEEP} changes they expect the most of "
+                        f"are flown, with {ADVICE_DRAWS} sets of crews (Trying advice, off)")
     a.add_argument("--confirm", type=int, default=0, metavar="N",
                    help="with --trying: the changes that came out best at a look, and doing nothing, are flown again with "
                         "this many sets of crews not yet drawn, and the best over those is made if it is still better "
@@ -4774,6 +4818,7 @@ def main() -> None:
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
                             trying_traffic_turns=args.traffic_turns, trying_hold_weight=args.hold_weight,
                             trying_look_soon=args.look_soon, trying_confirm=args.confirm,
+                            trying_advice=[load_model(p) for p in args.advice] if args.advice else None,
                             trying_traffic_margin=TRAFFIC_MARGIN if args.traffic_margin else None,
                             stall_guard_s=args.stall_guard * 60.0, avoid=args.avoid, trying_draws=args.draws,
                             stack_steps=args.stack_steps,

@@ -861,6 +861,41 @@ def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_s
     assert forced == [("BBB2", 3, 5, 660.0)]
 
 
+def test_with_advice_only_the_changes_expected_to_gain_most_are_flown_and_with_crews_that_did_not_raise_the_alarm():
+    """Trying's advice (off): the networks of worth choose which changes a look flies; those and doing nothing are flown
+    with ADVICE_DRAWS sets of crews, none of them the set whose copy ran into the trouble."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 0.0}
+    trouble = {**quiet, "losses": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+    wanted = ("BBB2", 3, 5)
+
+    def net(x, m):  # expects 2 of the one change, and nothing of any other
+        out = {h: torch.zeros(1, P.N_MAX, n) for h, n in P.HEADS}
+        out["spd"][0, 1, 5] = 2.0
+        return out, None, None
+
+    def looked(advice, nothing_again=trouble):
+        tries, forced = _trying(standing, trouble, None)
+        tries.flight.picture = lambda t: (np.zeros((P.N_MAX, 4), np.float32), np.zeros(P.N_MAX, bool), {"AAA1": 0, "BBB2": 1})
+        flown = []
+
+        def fly(jobs, horizon_s=None):
+            flown.append(jobs)
+            return [dict((trouble if len(flown) == 1 else nothing_again) if c is None else quiet if c == wanted else trouble)
+                    for _, c in jobs]
+        tries._fly, tries.advice = fly, advice
+        tries.look()
+        return tries, [f[:3] for f in forced], flown
+
+    tries, forced, flown = looked([net])
+    assert forced == [wanted] and tries.stats["advised_out"] > 0
+    assert len({c for _, c in flown[1] if c is not None}) == P.ADVICE_KEEP and wanted in {c for _, c in flown[1]}
+    assert len(flown[1]) == (P.ADVICE_KEEP + 1) * P.ADVICE_DRAWS
+    assert not {s for s, _ in flown[0]} & {s for s, _ in flown[1]}  # (the alarm's crews count for nothing)
+    assert not looked([net], nothing_again=quiet)[1]  # the trouble was those crews' alone: nothing is made
+    assert len({c for _, c in looked(None)[2][1] if c is not None}) > P.ADVICE_KEEP  # off: every change is flown
+
+
 def test_with_confirm_a_change_is_made_only_if_it_still_helps_with_crews_not_yet_drawn():
     """Trying's confirm (off): the best changes of a look, and doing nothing, are flown again with other crews. A change
     that only helped with the first crews is not made, and the best of the others is where it holds up."""
