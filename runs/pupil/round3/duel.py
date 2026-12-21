@@ -24,7 +24,8 @@ except Caught as e: a, kw = e.args
 P.fly = real; kw["log"] = lambda *_: None; look0, book = P.Trying.look, [None]
 def look(self):
     self.record = self.record if self.record is not None else []; self.advice = None; force, kept, n = self.flight.force, [], self.stats["looks_with_trouble"]
-    self.flight.force = lambda *x: kept.append(x); r0 = len(self.record)
+    me = os.getpid(); r0 = len(self.record)  # (a change is given to a copy, another process, by the same call: only this one waits)
+    self.flight.force = lambda *x: kept.append(x) if os.getpid() == me else force(*x)
     try: look0(self)
     finally: del self.flight.force
     rec = self.record[-1] if len(self.record) > r0 else None
