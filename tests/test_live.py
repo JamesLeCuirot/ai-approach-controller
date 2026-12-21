@@ -197,3 +197,43 @@ def test_an_hours_handovers_are_read_from_its_judged_file_or_rebuilt_from_the_se
               {"sim_callsign": "EEE5", "handed_over": True, "t": t0 + 20}]
     (tmp_path / "judged.json").write_text(json.dumps(judged))
     assert [r["sim_callsign"] for r in handovers(tmp_path, airport, t0)] == ["EEE5", "CCC3"]  # the judged file, as it is
+
+
+def test_shadow_mode_flies_todays_standard_unless_told_otherwise(monkeypatch, tmp_path):
+    """From 21 December 2026 (the user asked for shadow mode to be brought up to date) run and refly fly today's
+    standard by default: the standard's network with its pair, trying with its margin, the turns away from traffic
+    and the stall guard, the safety check's rules of the standard and crews pressed down as real ones are. The ways
+    the earlier hours were flown are still named on the command line."""
+    import sys
+
+    from approach.ai import pupil as P
+    from approach.benchmark import safety_settings
+    from approach.live import shadow
+
+    assert shadow.network("standard") == shadow.STANDARD_NETWORK and shadow.STANDARD_NETWORK.name == "pupil_64_trial.pt"
+    assert shadow.network("planner") is None and shadow.network(None) is None
+    assert shadow.network("kept") == shadow.KEPT_NETWORK
+    if shadow.STANDARD_NETWORK.exists() and P.KEPT_SURPRISE.exists():
+        m = P.kept_arrangement(shadow.STANDARD_NETWORK)
+        assert isinstance(m, P.Pair) and m.changes is False
+    for name in ("DESCENTS", "SLOWING", "PRESSED"):  # (main sets them: put back as they were afterwards)
+        monkeypatch.setattr(shadow, name, getattr(shadow, name))
+    given = {}
+    monkeypatch.setattr(shadow, "refly", lambda out, seed, planner, pupil, save, **k: given.update(pupil=pupil, **k))
+    for k in safety_settings():
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(sys, "argv", ["shadow", "refly", "--out", str(tmp_path)])
+    shadow.main()
+    assert given["pupil"] == shadow.STANDARD_NETWORK and given["trying"] == 2
+    assert given["margin_nm"] == P.TRY_MARGIN_NM and given["traffic_turns"] is True
+    assert given["stall_guard_min"] == P.STALL_GUARD_MIN and given["draws"] is None
+    assert shadow.PRESSED == "needed"
+    import os
+
+    assert all(os.environ.get(k) == v for k, v in safety_settings().items())
+    given.clear()
+    monkeypatch.setattr(sys, "argv", ["shadow", "refly", "--out", str(tmp_path), "--pupil", "planner", "--margin", "0",
+                                      "--no-traffic-turns", "--stall-guard", "0", "--pressed", "drawn"])
+    shadow.main()
+    assert given["pupil"] is None and given["margin_nm"] == 0 and given["traffic_turns"] is False
+    assert given["stall_guard_min"] == 0 and shadow.PRESSED == "drawn"

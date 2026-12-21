@@ -1670,11 +1670,13 @@ KEPT_SURPRISE = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_
 
 
 def kept_arrangement(path) -> nn.Module:
-    """The network to fly from a file: the network kept (approach.live.shadow.KEPT_NETWORK) with KEPT_SURPRISE as its
-    pair, as standard; any other file alone."""
-    from approach.live.shadow import KEPT_NETWORK
+    """The network to fly from a file: the network kept (approach.live.shadow.KEPT_NETWORK) or the standard's
+    (approach.live.shadow.STANDARD_NETWORK, pupil_64_trial) with KEPT_SURPRISE as its pair, answering only while a
+    landing rate or a closure is told, as fly's standard has it; any other file alone."""
+    from approach.live.shadow import KEPT_NETWORK, STANDARD_NETWORK
 
-    if Path(path).resolve() == KEPT_NETWORK.resolve() and KEPT_SURPRISE.exists():
+    if (Path(path).resolve() in (KEPT_NETWORK.resolve(), STANDARD_NETWORK.resolve())
+            and KEPT_SURPRISE.exists()):
         return Pair(load_model(path), load_model(KEPT_SURPRISE), emergencies=False, changes=False)
     return load_model(path)
 
