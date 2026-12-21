@@ -221,6 +221,14 @@ count of closeness. It knows nothing of how two aircraft were kept apart (visual
 not say a rule was broken. Pairs landing inside the spacing and departures' waits are not counted from the real tracks,
 so those columns are blank for the real controllers.
 
+**A flaw in these figures, found on 21 December.** On the test hours the safety check, and our AI's look-ahead with it,
+could read where the departures and the other traffic *really* went in the minutes ahead. No controller knows that, and
+a live feed does not say. It helps every entrant that goes through the safety check, and our AI twice over, so the
+losses with departures and with other traffic in the table are better than they should be (its own arrivals' futures
+were always predicted, and the real controllers' figures are not affected). The simulator can now be flown without it
+(`APPROACH_FORESIGHT=0`: that traffic is known up to now and projected straight ahead); what the figures are then is
+being measured.
+
 A close call is a pair of arrivals under 1,000 ft apart that came within 10% of their minimum (3.3 NM, or 2.75 NM
 when both are established on the final within 10 NM), away from the runway; each pair counts once an hour. It is the
 sharper of the two measures for telling good controllers apart (`runs/pupil/yardstick`). Until 21 December our AI had
