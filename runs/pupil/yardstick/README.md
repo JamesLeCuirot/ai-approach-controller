@@ -63,3 +63,31 @@ Hour by hour over all 128 hours, close calls at 3.3 NM go with losses between ar
   of every kind. Small differences still need many hours. Close calls add to losses; they don't replace them.
 
 So `close_calls` is now the 3.3 NM band, alongside losses of separation in every flight and in the benchmark.
+
+## Our AI against the real controllers (21 December)
+
+The real controllers' rows on the 120 test hours were scored again with close calls
+(`runs/benchmark/real_controllers.csv`), and our AI's test hours were flown again from the same code to count them
+(`runs/pupil/fly_test120_46_close_calls.sh`). Every other figure in all 120 hours came out exactly as in the record of
+19 December, which now carries the close calls too (`runs/pupil/test120_46_standard_18_december.csv`).
+
+| 120 test hours | Losses between arrivals | Close calls 3.3 NM | 3.6 NM | 4 NM | 4.5 NM |
+| --- | --- | --- | --- | --- | --- |
+| Real controllers | 4 | 7 | 18 | 37 | 69 |
+| Our AI | 2 | 47 | 96 | 220 | 362 |
+
+Our AI has half the losses but nearly seven times the close calls. To see where, eight of its test hours with close
+calls were flown again keeping every position (`where/`, `scripts/keep_flight.py`; each came out as its record) and
+each close call found at its closest (`scripts/close_calls_where.py`). The real controllers' seven were found the same
+way from their tracks (`scripts/close_calls_where_real.py`).
+
+| Where the pair was | Our AI (16 found in 8 hours) | Real controllers (7 in 120 hours) |
+| --- | --- | --- |
+| One joining the final about 3 NM from another on it or lining up | 11 | 2 |
+| In line on the final | 2 | 5 |
+| Being vectored elsewhere (downwind, base) | 2 | 0 |
+| In or leaving a hold | 1 | 0 |
+
+The real controllers' close calls are pairs in line on the glide path, one at about 7 NM and the next at 10 to 11 NM,
+where the minimum goes from 2.5 to 3 NM. Our AI's are mostly at the join: it turns an aircraft onto the final about
+3 NM from another at nearly the same height. The real controllers leave more room there.
