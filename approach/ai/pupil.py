@@ -1540,6 +1540,8 @@ def _hour_counts() -> dict[tuple[str, int], tuple[str, int]]:
 LOOK_EVERY_S = 30  # how often the pupil's flight is flown on in copies
 JUDGE_SOON_S, JUDGE_LATEST_S = 10, 90  # paced by the judge: the soonest a look follows another, and the longest wait
 LOOK_SOON_S = 10  # fly --look-soon: how soon a look follows one that found trouble ahead
+CONFIRM_KEEP = 3  # fly --confirm: the changes that came out best at a look, flown again with crews not yet drawn
+CONFIRM_MIN_GAIN = 0.5  # the least such a change must gain over those crews to be made
 TRY_HORIZON_S = 300  # how far each copy is flown
 TRY_DRAWS = 2  # sets of crews each change is tried with (a look with no trouble in its first copy flies only that)
 STACK_RULE = "built"  # fly --stack-rule: standard from 11 December 2026 (the user's decision)
@@ -2150,7 +2152,7 @@ class Trying:
                  judge: tuple[float, float] | None = None, sift: bool = False, quicker: bool = False,
                  way_in: bool = False, shorter: bool = False, priority: bool = False, urgent_weight: float = 0.0,
                  urgent_way: bool = False, traffic_turns: bool = False, hold_weight: float = 0.0, look_soon: bool = False,
-                 traffic_margin: tuple[float, float] | None = None):
+                 traffic_margin: tuple[float, float] | None = None, confirm: int = 0):
         from approach.ai.lookahead import LookAhead
 
         torch.set_num_threads(1)  # a forked copy that finds the pupil's sums spread over threads it has not got hangs
@@ -2171,6 +2173,12 @@ class Trying:
         # on a fresh change hour of 13 December 2026 a loss began at 40 s with nothing looked at since the change);
         # and a look that finds trouble ahead is followed by another LOOK_SOON_S after it, not LOOK_EVERY_S.
         self.look_soon, self.trouble_at = look_soon, None
+        # confirm (off): how many sets of crews not yet drawn the best changes of a look, and doing nothing, are flown
+        # with again before one is made (_confirmed). A look goes on to its tries only where the first set of crews
+        # ran into trouble, and the change made is the best of a dozen or more over those same crews: both flatter it.
+        # Over the looks of 2,256 stored flights a change picked blindly came out 0.72 better than doing nothing, and
+        # doing nothing with other crews came out better by as much (21 December 2026).
+        self.confirm = confirm
         # hold_weight, traffic_margin (stage 3, off): see HOLD_TROUBLE_S and TRAFFIC_MARGIN. Arrivals the departure
         # controller stops departures for, in the departures' way at 6,000 to 7,000 ft where real arrivals keep to
         # 9,000 to 14,000 ft (on the 48 practice hours it stopped 60 departures for 185 minutes, the real arrivals
@@ -2447,6 +2455,10 @@ class Trying:
             gains.append((cand, round(gain, 2)))
             if gain >= self.min_gain and (best_gain is None or gain > best_gain):
                 best, best_gain = cand, gain
+        if getattr(self, "confirm", 0) and best is not None:
+            best, best_gain, again = self._confirmed(gains)
+            if rec is not None:
+                rec["confirmed"] = again
         if rec is not None:
             rec.update(ahead=[self._ahead(b) for b in base], tried=gains, made=best)
         if self.looks is not None:
@@ -2470,6 +2482,30 @@ class Trying:
                                  "answer": c[2],
                                  "gain": round(gain, 2), **({"held_s": round(hold)} if len(c) > 3 else {}),
                                  **({"second": True} if k else {})})
+
+    def _confirmed(self, gains: list) -> tuple:
+        """``confirm``: the changes worth making that came out best at this look (CONFIRM_KEEP of them) and doing
+        nothing, flown again with ``confirm`` sets of crews not yet drawn. The best over those alone is made, if it
+        beats doing nothing by CONFIRM_MIN_GAIN. (the change or None, its gain, every change flown again with its gain)"""
+        best = [c for c, g in sorted(gains, key=lambda g: -g[1]) if g >= self.min_gain][:CONFIRM_KEEP]
+        fresh = [self.rng.randrange(1 << 30) for _ in range(self.confirm)]
+        res = self._fly([(s, c) for c in [None, *best] for s in fresh])
+        n = len(fresh)
+        nothing, again = res[:n], []
+        if any("error" in r for r in nothing):
+            self.stats["errors"] += 1
+            return None, None, []
+        for k, c in enumerate(best, 1):
+            mine = res[k * n:(k + 1) * n]
+            if not any("error" in r for r in mine):
+                again.append((c, round(float(np.mean([self.score(a) - self.score(b) for a, b in zip(mine, nothing)])), 2)))
+        c, gain = max(again, key=lambda g: g[1], default=(None, None))
+        self.stats["confirm_looks"] += 1
+        self.stats["confirm_other"] += c is not None and gain >= CONFIRM_MIN_GAIN and c != best[0]
+        if c is None or gain < CONFIRM_MIN_GAIN:
+            self.stats["confirm_none"] += 1
+            return None, None, again
+        return c, gain, again
 
     def _second(self, best: tuple, cands: list, res: list, gains: list, seeds: list[int], here: set):
         """``second``: a second change at the same look, for trouble the first leaves alone. The copies flown with
@@ -3227,7 +3263,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         trying_way_in: bool = False, trying_shorter: bool = False, trying_traffic_turns: bool = False,
         trying_look_soon: bool = False,
         trying_hold_weight: float = 0.0, trying_traffic_margin: tuple[float, float] | None = None, stall_guard_s: float = 0.0, avoid: bool = False, stack_steps: bool = False,
-        trying_draws: int = TRY_DRAWS,
+        trying_draws: int = TRY_DRAWS, trying_confirm: int = 0,
         level_margin_ft: float | None = None, trying_way_slowed: bool = False,
         stack_seen: bool | None = None, trying_final_levels: bool = True,
         no_climbs: bool = False, rate: list[dict] | None = None,
@@ -3332,7 +3368,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                             judge=trying_judge if getattr(model, "judges", False) else None, sift=trying_sift,
                             quicker=trying_quicker, way_in=trying_way_in, shorter=trying_shorter,
                             traffic_turns=trying_traffic_turns, hold_weight=trying_hold_weight,
-                            look_soon=trying_look_soon,
+                            look_soon=trying_look_soon, confirm=trying_confirm,
                             traffic_margin=trying_traffic_margin,
                             way_slowed=trying_way_slowed, final_levels=trying_final_levels,
                             priority=trying_priority, urgent_weight=trying_urgent_weight,
@@ -4496,6 +4532,10 @@ def main() -> None:
     a.add_argument("--sift", action="store_true",
                    help="with --trying: try each change with the first set of crews alone, and fly the other sets "
                         "only for the six that helped most there")
+    a.add_argument("--confirm", type=int, default=0, metavar="N",
+                   help="with --trying: the changes that came out best at a look, and doing nothing, are flown again with "
+                        "this many sets of crews not yet drawn, and the best over those is made if it is still better "
+                        "than doing nothing (Trying confirm, off)")
     a.add_argument("--look-soon", action="store_true",
                    help="with --trying: a look with none of the pupil's aircraft about is not counted, so the first "
                         "with some comes at once (after a change of runway too), and a look that finds trouble ahead "
@@ -4733,7 +4773,7 @@ def main() -> None:
                             trying_judge=tuple(args.judge) if args.judge else None, trying_sift=args.sift,
                             trying_quicker="hurry" if args.hurry else args.quicker, trying_way_in=args.way_in,
                             trying_traffic_turns=args.traffic_turns, trying_hold_weight=args.hold_weight,
-                            trying_look_soon=args.look_soon,
+                            trying_look_soon=args.look_soon, trying_confirm=args.confirm,
                             trying_traffic_margin=TRAFFIC_MARGIN if args.traffic_margin else None,
                             stall_guard_s=args.stall_guard * 60.0, avoid=args.avoid, trying_draws=args.draws,
                             stack_steps=args.stack_steps,

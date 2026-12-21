@@ -861,6 +861,48 @@ def test_trying_makes_the_change_that_comes_out_best_and_none_where_the_copies_s
     assert forced == [("BBB2", 3, 5, 660.0)]
 
 
+def test_with_confirm_a_change_is_made_only_if_it_still_helps_with_crews_not_yet_drawn():
+    """Trying's confirm (off): the best changes of a look, and doing nothing, are flown again with other crews. A change
+    that only helped with the first crews is not made, and the best of the others is where it holds up."""
+    quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0, "minutes_to_go": 0.0}
+    trouble = {**quiet, "losses": [["AAA1", "BBB2"]]}
+    standing = {"AAA1": [1, 10, 3, 5], "BBB2": [1, 20, 4, 6]}
+    lucky, sound = ("AAA1", 3, 4), ("BBB2", 3, 5)
+
+    def looked(confirm, helps_again, nothing_again=trouble):
+        tries, forced = _trying(standing, trouble, None)
+        first = []
+
+        def fly(jobs, horizon_s=None):
+            if not first:
+                first.extend(seed for seed, _ in jobs)
+            crews = tries.first_crews = getattr(tries, "first_crews", set())
+            if not getattr(tries, "again", False):
+                crews.update(seed for seed, _ in jobs)
+            again = getattr(tries, "again", False)
+            assert not again or not crews & {seed for seed, _ in jobs}  # (none of the crews drawn before)
+            return [dict((nothing_again if again else trouble) if c is None
+                         else quiet if c == lucky and not again
+                         else {**quiet, "aircraft_minutes": 51.0} if c == sound and (helps_again or not again)
+                         else trouble) for _, c in jobs]
+
+        confirmed = tries._confirmed
+
+        def then_again(gains):
+            tries.again = True
+            return confirmed(gains)
+        tries._fly, tries._confirmed, tries.confirm = fly, then_again, confirm
+        tries.look()
+        return tries, [f[:3] for f in forced]
+
+    assert looked(0, True)[1] == [lucky]  # off: the best over the first crews is made
+    tries, forced = looked(2, True)
+    assert forced == [sound] and tries.stats["confirm_other"] == 1 and tries.changes[0]["gain"] == 4.9
+    tries, forced = looked(2, False)
+    assert not forced and tries.stats["confirm_none"] == 1  # nothing holds up: nothing is made
+    assert not looked(2, True, nothing_again=quiet)[1]  # the trouble was those crews' alone
+
+
 def test_with_the_runway_idle_the_lowest_aircraft_of_a_stack_is_taken_off_it_if_that_is_no_worse():
     quiet = {"losses": [], "go_arounds": [], "gaps": [], "aircraft_minutes": 50.0}
     standing = {"AAA1": [4, 0, 7, 3], "BBB2": [4, 0, 6, 3], "EEE5": [5, 0, 6, 3]}
