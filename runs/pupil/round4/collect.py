@@ -25,7 +25,9 @@ for k in range(lo, min(hi, len(ss))):
     except FileExistsError: continue
     rows, _ = P.fly(model, [ss[k]], seed=k, planner=teacher_of(STD), steady=P.STEADY, trying=0, level_margin_ft=300.0, world={"descents": "by_speed", "slowing": "needed", "pressed": "needed"},
                     stack_order=True, departures=True, departure_control=True, departures_clear=True, others=True, from_handover=True, stall_guard_s=300.0, log=lambda *_: None)
-    s = kept["flight"].samples; d = {q: np.stack([z[q] for z in s]) for q in K}; d["x"], d["eyes"] = d["x"].astype(np.float16), d["eyes"].astype(np.float16)
+    s = kept["flight"].samples
+    if not s: json.dump({"hour": ss[k]["hour"], "row": rows[0], "empty": True}, open(f + ".json", "w"), default=float); os.remove(f + ".busy"); print(k, "nothing flown:", rows[0].get("arrivals"), "arrivals", flush=True); continue
+    d = {q: np.stack([z[q] for z in s]) for q in K}; d["x"], d["eyes"] = d["x"].astype(np.float16), d["eyes"].astype(np.float16)
     np.savez_compressed(f + ".npz", **d); json.dump({"hour": ss[k]["hour"], "row": rows[0]}, open(f + ".json", "w"), default=float); os.remove(f + ".busy"); q = rows[0]
     print(k, len(s), "steps", int((d["held"].any(-1) & d["m"]).sum()), "guided", [q.get(z) for z in ("arrivals", "landed", "separation_losses", "losses_with_departures", "losses_with_others", "go_arounds")], flush=True)
 print("done", flush=True)

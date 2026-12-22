@@ -16,6 +16,7 @@ for d in a.data:
     for f in sorted(glob.glob(f"{R}/r4/{d}/*.json")):
         row = json.load(open(f))["row"]
         if a.clean and row["landed"] < row["arrivals"]: continue
+        if not os.path.exists(f[:-5] + ".npz"): continue  # (an hour with nothing flown)
         z = np.load(f[:-5] + ".npz"); any_ = z["m"].any(-1); X.append(np.concatenate([z["x"], z["eyes"]], -1)[any_]); M.append(z["m"][any_] & z["own"][any_]); D.append(z["did"][any_].astype(np.int16)); H.append(z["held"][any_]); E.append(z["m"][any_]); hour.append(np.full(any_.sum(), len(hour)))
 X, M, D, H, E, hour = (np.concatenate(q) for q in (X, M, D, H, E, hour)); H &= M[..., None]; guided = H.any((1, 2)); va = np.flatnonzero(hour % 10 == 4); tr = np.flatnonzero(hour % 10 != 4); trg, tro = tr[guided[tr]], tr[~guided[tr]]
 print(f"{hour.max() + 1} hours, {len(X)} steps, {int(guided.sum())} with a guided answer ({[int(H[..., j].sum()) for j in range(4)]} by kind); {len(va)} steps kept out", flush=True)
