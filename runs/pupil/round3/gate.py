@@ -8,6 +8,8 @@ for v in [k for k in os.environ if k.startswith("APPROACH_")]: os.environ.pop(v)
 os.environ["APPROACH_FORESIGHT"] = os.environ.get("J_FORESIGHT", "0")
 if os.environ.get("J_AHEAD"): os.environ["APPROACH_AHEAD"] = os.environ["J_AHEAD"]
 if os.environ.get("J_SEEN"): os.environ["APPROACH_SEEN_S"] = os.environ["J_SEEN"]
+if os.environ.get("J_LEVELS"): os.environ["APPROACH_DEP_LEVELS"] = os.environ["J_LEVELS"]
+if os.environ.get("J_FLOORS"): os.environ["APPROACH_REAL_FLOORS"] = os.environ["J_FLOORS"]
 from approach.ai import pupil as P
 if os.environ.get("J_TRACE"): import tracing
 name, net, lo, hi = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); kind = sys.argv[5] if len(sys.argv) > 5 else "plain"; extra = sys.argv[6:]

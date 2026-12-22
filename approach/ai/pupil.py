@@ -806,6 +806,8 @@ class Flight:
         self.blocked = self.spoken = self.disturbed = 0
         self.real_floors = float(os.environ.get("APPROACH_REAL_FLOORS") or 0.0)  # (see _above_real)
         self.floored = 0  # how many times a level wanted was raised for it, or left out
+        self.guide = os.environ.get("APPROACH_TRAFFIC_GUIDE", "")  # (see _clear_of_traffic) "known", "real" or off
+        self.guided = 0  # how many answers it changed
         # a pupil with the stack levels among its cues learnt speaking to one aircraft at a time, and flies so
         self.one = model is not None and model.seq >= TURNS_FROM
         self.offsets = heading_offsets()
@@ -1237,6 +1239,32 @@ class Flight:
                 return level
         return told[2]
 
+    def _clear_of_traffic(self, v, want: list[int], told: list[int], ahead) -> list[int] | None:
+        """traffic guide (APPROACH_TRAFFIC_GUIDE, off): what the pupil wants of the aircraft, changed as little as keeps it
+        clear of the departures in the air and the other traffic over the next three and a half minutes
+        (approach.ai.traffic.guide); None where it is clear as it is. "known": of where they are likely to go; "real": of where
+        they really went, to teach from. Not one cleared for the approach, going around or in an emergency."""
+        from approach.ai.traffic import guide
+
+        mode = want[0] or told[0]
+        if v.phase != "vectoring" or v.cleared or v.loc or getattr(v, "emergency", False) or mode == 6:
+            return None
+        world = self.session.world
+        fix = world.airport.xy(world.airport.holds[FIXES[mode % 2]].position) if mode in (2, 3, 4, 5) else None
+        hdg = want[1] or told[1] if mode == 1 else 0
+        hdg = hdg or hdg_class(v.hdg if fix is None else math.degrees(math.atan2(fix[0] - v.x, fix[1] - v.y)), self.geo)
+        level = want[2] or told[2]
+        ft = (level + 1) * 1000.0 if level else float(v.target_alt)
+        new = guide(ahead, v, mode, hdg, ft, lambda k: hdg_value(k, self.geo), fix)
+        if new is None:
+            return None
+        out = list(want)
+        if new[0] is not None:
+            out[0], out[1] = 1, new[0]
+        if new[1] != ft:
+            out[2] = alt_class(new[1])
+        return out
+
     def _pick(self, logits, i: int, told: list[int]) -> list[int]:
         """What the pupil wants of aircraft i: the likeliest answer of each kind; with ``steady``, a small change to
         what stands waits until the pupil is surer of it (a change of what the aircraft is doing, a real turn and a
@@ -1296,6 +1324,17 @@ class Flight:
                     want[2] = level  # no lower than real arrivals fly there
                     k["held"][i, 2] = True
                     self.floored += 1
+            if self.guide:
+                if "ahead" not in state:
+                    from approach.ai.traffic import Ahead
+
+                    state["ahead"] = Ahead(self.session.world, vs, real=self.guide == "real")
+                clear = self._clear_of_traffic(vs[i], want, told[i], state["ahead"])
+                if clear is not None:
+                    for kind in range(3):
+                        k["held"][i, kind] |= clear[kind] != want[kind]
+                    want = clear
+                    self.guided += 1
             if self._waits(vs[i], by_cs, told[i]):
                 want[0], want[1] = 1, told[i][1]  # room for another on a way in: on its heading until that one is on
                 k["held"][i, 0] = k["held"][i, 1] = True
@@ -3629,6 +3668,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                      **({"stack_steps": len(ctl.steps) + (len(first["ctl"].steps) if first else 0)}
                         if stack_steps else {}),
                      **({"levels_raised": ctl.floored} if ctl.real_floors else {}),
+                     **({"guided": ctl.guided} if ctl.guide else {}),
                      **({"stalls_taken_in": len(ctl.stalls) + (len(first["ctl"].stalls) if first else 0)}
                         if stall_guard_s else {}),
                      **({"avoiding_actions": len(ctl.avoided) + (len(first["ctl"].avoided) if first else 0)}
