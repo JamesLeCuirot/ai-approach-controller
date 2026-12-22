@@ -57,4 +57,8 @@ What is left for the network with the guide is spacing on the final. Of 87 losse
 kept every ten seconds), half began with the follower joining 3.2 to 3.5 NM behind: the one ahead slows to its approach speed first, and
 the gap closes to under 3 NM about two minutes later. In the other half it joined closer than that.
 
+Shown each gap 0.4 or 0.8 NM smaller than it is (fly's `--caution`; `caution.sh`), the network with the guide had 47 and 46 losses
+between arrivals over the 80 hours against 56, 102 and 97 pairs inside the spacing against 109, and took 0.04 and 0.12 minutes more
+an arrival: the right way, but small, and within chance.
+
 The scripts are kept as they were run, with the paths of the machine they ran on.
