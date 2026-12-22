@@ -1014,3 +1014,38 @@ def test_without_foresight_traffic_is_known_up_to_now_and_projected_from_there()
     assert max(p[3] for p in tr) == pytest.approx(5750 + 1000 * PREDICT_HOLD_S["traffic"] / 60)
     assert projected(turns, -5.0, 60.0) == [] and projected(turns, 430.0, 60.0) == []
     assert math.isfinite(projected(turns[:1], 3.0, 60.0)[-1][1])
+
+
+def test_what_comes_next_is_told_from_what_aircraft_there_did_on_other_days(tmp_path, monkeypatch):
+    """A library where everyone turns north at 6 NM: an aircraft on its way there is told to turn as they did, one
+    going somewhere nobody went goes straight on, and nothing of its own future is used."""
+    import types
+
+    import numpy as np
+
+    from approach.data import ahead
+    from approach.sim.world import World
+
+    def route(dx):
+        go = [(t, t / 10 + dx, dx, 5000.0) for t in range(0, 61, 15)]
+        return np.array(go + [(60 + t, 6.0 + dx, t / 10 + dx, 5000.0) for t in range(15, 601, 15)])
+
+    monkeypatch.setattr(ahead, "REAL_DIR", tmp_path)
+    (tmp_path / "egkk").mkdir()
+    airport = types.SimpleNamespace(icao="EGKK")
+    monkeypatch.setattr(ahead, "_tracks", lambda day, kind, a: iter([route(0.02 * k) for k in range(12)]))
+    ahead.library.cache_clear()
+    ahead.build(["2024-01-01"], airport)
+    w = World.__new__(World)
+    w.airport, w.t, w.departures, w.foresight, w.ahead = airport, 30.0, [], False, "learnt"
+    mine = [(t, t / 10, 0.0, 5000.0) for t in range(0, 301, 15)]  # (it will really go straight on)
+    away = [(t, t / 10, 30.0, 5000.0) for t in range(0, 301, 15)]
+    w.others = [{"cs": "BAW1", "track": list(mine)}, {"cs": "BAW2", "track": list(away)}]
+    at = {p[0]: p[1:3] for p in w.traffic_positions(150.0)}
+    assert at["BAW1"] == pytest.approx((6.1, 9.1), abs=0.3)  # where they went on other days
+    assert at["BAW2"] == pytest.approx((15.0, 30.0), abs=0.05)
+    assert {p[0]: p[1:3] for p in w.traffic_positions(30.0)}["BAW1"] == pytest.approx((3.0, 0.0))
+    w.ahead = "straight"
+    w._foreseen = (None,)
+    assert {p[0]: p[1:3] for p in w.traffic_positions(150.0)}["BAW1"] == pytest.approx((15.0, 0.0), abs=0.05)
+    ahead.library.cache_clear()
