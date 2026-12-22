@@ -100,23 +100,29 @@ class Ahead:
             self.start[kind] = i
             self.tree[kind] = cKDTree(np.concatenate([p[i], rate[i]], 1) * SCALE)
 
-    def next(self, kind: str, now: np.ndarray, hold_s: float) -> np.ndarray:
+    def next(self, kind: str, now: np.ndarray, hold_s: float, draw: int | None = None) -> np.ndarray:
         """``now``: rows of x, y, alt and their rates a second. Returns for each the FOR_STEPS places to come, STEP_S
         apart. Where too few aircraft like it are known, it goes straight on from the last place told, at the speed it
-        has there, its climb held for ``hold_s`` from now and level from then."""
+        has there, its climb held for ``hold_s`` from now and level from then. ``draw``: not the middle of what the
+        neighbours did but what one of them did, taken at random with this seed: one way it may go, not the likeliest."""
         now = np.atleast_2d(np.asarray(now, float))
         dist, idx = self.tree[kind].query(now * SCALE, k=NEIGHBOURS)
         i = self.start[kind][np.minimum(idx, len(self.start[kind]) - 1)]
         moved = self.at[kind][i[..., None] + np.arange(1, FOR_STEPS + 1)] - self.at[kind][i][:, :, None]
         moved[dist > FAR] = np.nan
         moved = np.where(np.maximum.accumulate(np.isnan(moved), axis=2), np.nan, moved)  # (not past a gap)
+        if draw is not None:
+            near = (dist <= FAR).sum(axis=1)  # (they come nearest first)
+            one = [np.random.default_rng((draw, a)).integers(n) if n >= ENOUGH else 0 for a, n in enumerate(near)]
+            moved = np.where((near >= ENOUGH)[:, None, None, None], moved[np.arange(len(now)), one][:, None], np.nan)
+        enough = ENOUGH if draw is None else 1
         out = np.empty((len(now), FOR_STEPS, 3))
         for a in range(len(now)):
             here, rate = now[a, :3], now[a, 3:]
             for n in range(FOR_STEPS):
                 m = moved[a, :, n]
                 m = m[~np.isnan(m[:, 0])]
-                if len(m) >= ENOUGH:
+                if len(m) >= enough:
                     q = now[a, :3] + np.median(m, axis=0)
                     rate = np.array([*(q - here)[:2] / STEP_S, rate[2]])
                 else:

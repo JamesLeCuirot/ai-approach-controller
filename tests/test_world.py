@@ -1048,6 +1048,16 @@ def test_what_comes_next_is_told_from_what_aircraft_there_did_on_other_days(tmp_
     w.ahead = "straight"
     w._foreseen = (None,)
     assert {p[0]: p[1:3] for p in w.traffic_positions(150.0)}["BAW1"] == pytest.approx((15.0, 0.0), abs=0.05)
+    # drawn: in a copy it goes as one of them did, the same one for the same seed; the safety check has the middle
+    w.ahead, w._foreseen = "drawn", (None,)
+    assert {p[0]: p[1:3] for p in w.traffic_positions(150.0)}["BAW1"] == pytest.approx(at["BAW1"])
+    ways, real = set(), w.others
+    for seed in (1, 1, 2, 3, 4, 5):
+        w.others, w.foresight = real, False
+        w.forget_ahead(seed)
+        ways.add(tuple(round(c, 3) for c in w.other_positions(150.0)[0][1:3]))
+        assert w.other_positions(150.0)[0][2] > 5.0  # (north, as they all did, some sooner than others)
+    assert 2 <= len(ways) <= 5
     ahead.library.cache_clear()
 
 

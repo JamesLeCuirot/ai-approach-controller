@@ -1791,7 +1791,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
     from approach.scoring import RMA_TOLERANCE_NM
 
-    quick_copy(env)
+    quick_copy(env, seed=seed)
     world = env.session.world
     redraw_pilots(world, seed)
     # What the session still has in store is not known in a copy: an emergency not yet declared does not happen in

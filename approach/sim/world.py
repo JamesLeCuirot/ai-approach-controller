@@ -98,7 +98,9 @@ PREDICT_GAP_S = 300.0
 
 
 # ahead (World.ahead, "straight"; only without foresight): "learnt" reads what comes next from what aircraft in the same
-# place, going the same way, did on other days (approach.data.ahead), in place of going straight on.
+# place, going the same way, did on other days (approach.data.ahead), in place of going straight on. "drawn": the safety
+# check the same, but each of the look-ahead's copies has them go as one such aircraft did, taken at random, so that
+# trouble shows when it is only likely, and a change has to work for more than one way they may go.
 
 
 def known(track: list, now: float, seen_s: float = 0.0) -> tuple[list, tuple]:
@@ -641,7 +643,7 @@ def _remember_last_wind(field) -> None:
 
 class World:
     foresight = True  # (see PREDICT_HOLD_S)
-    ahead = "straight"  # or "learnt" (see PREDICT_HOLD_S)
+    ahead = "straight"  # or "learnt" or "drawn" (see PREDICT_HOLD_S)
     seen_s = 0.0  # (see PREDICT_GAP_S)
 
     def __init__(self, airport: Airport, runway: str, seed: int = 1, pilot_delay_s: tuple[float, float] = (3.0, 6.0),
@@ -1265,35 +1267,37 @@ class World:
         finally:
             self.departures, self.others = real
 
-    def foreseen(self) -> tuple[list[dict], list[dict]]:
+    def foreseen(self, draw: int | None = None) -> tuple[list[dict], list[dict]]:
         """The departures and the other traffic as they are known now (projected): what a controller could say of
-        them. A departure still waiting for its take-off keeps its climb-out: its route is known."""
+        them. A departure still waiting for its take-off keeps its climb-out: its route is known. ``draw``: one way
+        each may go (ahead)."""
         gone = [k for k, d in enumerate(self.departures) if d["gone_s"] is not None and d["track"]]
         deps = list(self.departures)
         for k, tr in zip(gone, self._projected([(deps[k]["track"], self.t - deps[k]["gone_s"]) for k in gone],
-                                               "departure")):
+                                               "departure", draw)):
             deps[k] = dict(deps[k], track=tr)
         others = [{"cs": o["cs"], "track": tr} for o, tr in
-                  zip(self.others, self._projected([(o["track"], self.t) for o in self.others], "traffic")) if tr]
+                  zip(self.others, self._projected([(o["track"], self.t) for o in self.others], "traffic", draw)) if tr]
         return deps, others
 
-    def _projected(self, tracks: list[tuple[list, float]], kind: str) -> list[list]:
+    def _projected(self, tracks: list[tuple[list, float]], kind: str, draw: int | None = None) -> list[list]:
         """Each (track, now) projected (see PREDICT_HOLD_S and ahead)."""
         hold, first, seen = PREDICT_HOLD_S[kind], {}, self.seen_s if kind == "traffic" else 0.0
-        if self.ahead == "learnt":
+        if self.ahead in ("learnt", "drawn"):
             from approach.data.ahead import library
 
             now_at = (known(tr, now, seen) for tr, now in tracks)
             at = {k: (*past[-1][1:], *v) for k, (past, v) in enumerate(now_at) if past}
             if at:
-                first = dict(zip(at, library(self.airport.icao).next(kind, list(at.values()), hold)))
+                first = dict(zip(at, library(self.airport.icao).next(kind, list(at.values()), hold, draw)))
         return [projected(tr, now, hold, first.get(k, ()), seen) for k, (tr, now) in enumerate(tracks)]
 
-    def forget_ahead(self) -> None:
+    def forget_ahead(self, seed: int | None = None) -> None:
         """In a look-ahead's copy, without foresight: from here on the departures and the other traffic fly as they
-        are projected to, not as they really went (which nobody knew when the copy was made)."""
+        are projected to, not as they really went (which nobody knew when the copy was made). ahead "drawn": each
+        in one way it may go, taken at random with the copy's ``seed``."""
         if not self.foresight:
-            self.departures, self.others = self.foreseen()
+            self.departures, self.others = self.foreseen(seed if self.ahead == "drawn" else None)
             self.foresight = True  # (nothing of what really happened is left in the copy to know)
 
     def _speed_factor(self, alt_ft: float, cas_kt: float) -> float:

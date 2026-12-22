@@ -437,12 +437,12 @@ class _FastLinear:
 COPY_DT_S = 1.0  # the simulator's step in the copies (the session itself steps every 0.5 s)
 
 
-def quick_copy(env: VectorEnv, dt_s: float | None = COPY_DT_S) -> None:
+def quick_copy(env: VectorEnv, dt_s: float | None = COPY_DT_S, seed: int | None = None) -> None:
     """In a forked child: fly the copy with the faster wind interpolation and the simulator stepping every dt_s.
     The copies are previews, so a step of a second (pilots respond in several) costs them little; together these
     roughly halve a copy's time. The session itself is never changed."""
     world = env.session.world
-    world.forget_ahead()
+    world.forget_ahead(seed)
     bs = world.bs
     wind = bs.traf.wind
     if wind.fe is not None and not isinstance(wind.fe, _FastLinear):
@@ -464,7 +464,7 @@ QUICK_COPIES = True
 def _copy(env: VectorEnv, seed: int, move: tuple | None, horizon_s: float) -> dict:
     """In a forked child: make the move, then fly on with fresh pilots, keeping everything, for horizon_s."""
     if QUICK_COPIES:
-        quick_copy(env)
+        quick_copy(env, seed=seed)
     redraw_pilots(env.session.world, seed)
     log = {"losses": [], "go_arounds": [], "gaps": []}
     _instrument(env, log)
