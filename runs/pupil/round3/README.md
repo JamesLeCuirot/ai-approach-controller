@@ -59,8 +59,25 @@ aircraft a controller would have had on radar all along appeared from nowhere.
   minutes (where it is, never where it goes next).
 
 In at least four of the six losses left the guess was well out a minute or so before: 700 to 1,000 ft in height, or more
-than a mile in place. Two ways of allowing for that are being flown on the same hours: `APPROACH_AHEAD=drawn` (each copy
-has the others go as one such aircraft did, taken at random) and `--traffic-margin` (within half a mile and 300 ft of a
-loss with traffic counts as one in a copy).
+than a mile in place. Ways of allowing for that were flown on the same 36 hours, 762 arrivals (`thirty_six_hours.json`):
+`--traffic-margin` (`seen_margin`: within half a mile and 300 ft of a loss with traffic counts as one in a copy), and with
+it the departure rule (`lev_margin`, `APPROACH_DEP_LEVELS=1`: the simulated departure controller stops a departure 1,000 ft
+clear of an arrival, not wherever it happens to be):
+
+| 36 hours | With foresight | `seen_ahead` | `seen_margin` | `lev_margin` |
+| --- | --- | --- | --- | --- |
+| Losses between arrivals | 1 | 1 | 3 | 0 |
+| Losses with departures | 0 | 2 | 1 | 1 |
+| Losses with other traffic | 1 | 4 | 2 | 5 |
+| Every loss | 2 | 7 | 6 | 6 |
+| Close calls | 3 | 8 | 8 | 6 |
+| Go-arounds | 3 | 8 | 6 | 6 |
+| Pairs inside the spacing | 2 | 0 | 2 | 2 |
+| Not landed (all in hour 67) | 6 | 6 | 6 | 6 |
+| Minutes per arrival | 18.83 | 19.06 | 19.25 | 19.30 |
+
+Neither is a gain that can be told from chance, and both stay off. (After 17 ordinary hours the margin had looked like one: 2
+losses with traffic against 5.) `APPROACH_AHEAD=drawn` (each copy has the others go as one such aircraft did, taken at
+random) was stopped after 14 hours, no better than the margin. What does help is round 4's guide (`runs/pupil/round4`).
 
 `gate.py` flies the hours, `gate_score.py` compares, `losses.py` lists the losses with traffic and how far out the guess was.
