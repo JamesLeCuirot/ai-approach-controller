@@ -59,6 +59,24 @@ The likely cause of the pairs: the look-ahead chooses a heading or a level in co
 looks at, and the guide, which does not look at them, then changed it. `APPROACH_GUIDE_YIELDS=1` leaves alone an aircraft the
 look-ahead has just told something of its own (`pipe20.sh`).
 
+So flown (`with_the_look_ahead_yielding.json`), the same 36 hours:
+
+| | With foresight | Without, no guide | Guide | Guide, the look-ahead's answers left alone |
+| --- | --- | --- | --- | --- |
+| Losses between arrivals | 1 | 1 | 0 | 0 |
+| Losses with departures | 0 | 2 | 2 | 2 |
+| Losses with other traffic | 1 | 4 | 1 | 0 |
+| Every loss | 2 | 7 | 3 | 2 |
+| Close calls | 3 | 8 | 8 | 9 |
+| Go-arounds | 3 | 8 | 1 | 3 |
+| Pairs inside the spacing | 2 | 0 | 8 | 5 |
+| Not landed | 6 | 6 | 0 | 0 |
+| Minutes per arrival | 18.83 | 19.06 | 18.49 | 18.51 |
+
+As many losses and go-arounds as with foresight. The pairs inside their spacing are fewer (5) but not gone: against no guide still beyond
+chance (t +2.4), against foresight not (t +1.1). Hour 67 cleared again. Both losses are with departures the simulated
+departure controller had stopped, whose climb had been guessed 2,000 ft or more too high two minutes before.
+
 ## Eyes, and lessons
 
 `collect.py` flies the network alone with the guide on training hours and keeps every step; `learn4.py` teaches it the
