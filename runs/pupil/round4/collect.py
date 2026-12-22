@@ -2,7 +2,7 @@
 practice hour; the test hours are never in training_hours), every step kept for lessons: the rows, what it sees of the traffic (eyes), what each aircraft had been told
 before and after, and which answers the guide changed. One npz an hour (float16) and one json with the hour's scores."""
 import json, os, sys, random
-os.environ["ROOT"] = os.environ.get("W_ROOT", "/home/user/aac-eyes-fly"); sys.path.insert(0, "/tmp/claude-0/s/673045013810/scratchpad/r3")
+os.environ["ROOT"] = os.environ.get("W_ROOT", "/home/user/aac-eyes2-fly"); sys.path.insert(0, "/tmp/claude-0/s/673045013810/scratchpad/r3")
 from common import *
 import numpy as np
 for v in [k for k in os.environ if k.startswith("APPROACH_")]: os.environ.pop(v)
