@@ -47,6 +47,14 @@ answers the guide changed and holds every other answer to its own odds. Three ne
   14 go-arounds against 2 and 18 losses between arrivals against 7 (`n2_alone.txt`). The eyes show something for three aircraft in ten,
   and the lesson had been weighted so that a guided answer counted some fourteen times one that was not: the network
   had learnt that the guide acts far more often than it does.
-* **n3**. As n2 with every answer counting the same (`--even`).
+* **n3** (292 hours). As n2 with every answer counting the same (`--even`). The guide's answer 30% of the time on hours kept
+  out, and another answer where the guide left it in 0.5% of cases. Over 18 hours alone its ordinary flying was as before (18
+  losses between arrivals and 5 go-arounds either way) and its losses with traffic 14 against 21; the guide itself leaves 3
+  (`n3_alone.txt`). With the guide, over 43 hours, level with today's network with the guide: 26 losses against 25
+  (`n3_guided.txt`). Copying the guide adds nothing to using it; collecting stopped at 380 hours.
+
+What is left for the network with the guide is spacing on the final. Of 87 losses there over the 80 hours (counted from places
+kept every ten seconds), half began with the follower joining 3.2 to 3.5 NM behind: the one ahead slows to its approach speed first, and
+the gap closes to under 3 NM about two minutes later. In the other half it joined closer than that.
 
 The scripts are kept as they were run, with the paths of the machine they ran on.
