@@ -35,10 +35,18 @@ spacing, which the guide does not look at. Between two aircraft being vectored t
 
 ## Eyes, and lessons
 
-`Pupil.eyes`: 25 more columns for each arrival (`approach.ai.traffic.columns`), how soon it would lose separation with the traffic
-as it has been told, at each level from 3,000 to 14,000 ft, and on each twelfth of the compass. They start counting for
-nothing (`open_eyes`), so a network given them answers as it did. `collect.py` flies the network alone with the guide on
-training hours and keeps every step; `learn4.py` teaches the answers the guide changed and holds everything else to the
-network's own odds.
+`collect.py` flies the network alone with the guide on training hours and keeps every step; `learn4.py` teaches it the
+answers the guide changed and holds every other answer to its own odds. Three networks so far:
+
+* **n1** (212 hours). Shown the traffic, 25 more columns for each arrival (how soon it would lose separation as it has been
+  told, at each level from 3,000 to 14,000 ft, on each twelfth of the compass), and taught all through. On hours kept out it
+  gave the guide's answer half the time (5% before), but its ordinary flying went: over ten hours alone 17 go-arounds
+  against 3, 23 losses between arrivals against 9, 21.9 minutes an arrival against 18.3 (`n1_alone.txt`).
+* **n2** (250 hours). The eyes are a part of their own (`Pupil.eyes`) that adds nothing for an aircraft they show nothing
+  for, only that part is taught, and they see pairs of arrivals too. Losses with traffic over eight hours alone 13 to 4, but
+  14 go-arounds against 2 and 18 losses between arrivals against 7 (`n2_alone.txt`). The eyes show something for three aircraft in ten,
+  and the lesson had been weighted so that a guided answer counted some fourteen times one that was not: the network
+  had learnt that the guide acts far more often than it does.
+* **n3**. As n2 with every answer counting the same (`--even`).
 
 The scripts are kept as they were run, with the paths of the machine they ran on.
