@@ -89,15 +89,28 @@ PREDICT_HOLD_S = {"traffic": 120.0, "departure": 300.0}
 PREDICT_BACK_S = 15.0  # its speed and rate: between where it is and where it was this long before
 PREDICT_STEP_S, PREDICT_FOR_S = 15.0, 600.0
 PREDICT_LOST_S = 60.0  # an aircraft not seen for this long is no longer there
+# seen (World.seen_s, 0; only without foresight): the saved tracks begin where they come near the RMAs and have gaps (on
+# 16 days, 40% of the airliners are first saved within 25 NM of Gatwick between 4,000 and 14,000 ft, and one in two has a
+# gap of a minute to five), where a controller's radar shows them all along. With it, an aircraft is known for this
+# long before its track begins, coming straight in at the speed it then has, and through gaps of up to PREDICT_GAP_S,
+# between the points either side: where it is now, never where it goes next. Nothing is scored against it there.
+PREDICT_GAP_S = 300.0
 
 
 # ahead (World.ahead, "straight"; only without foresight): "learnt" reads what comes next from what aircraft in the same
 # place, going the same way, did on other days (approach.data.ahead), in place of going straight on.
 
 
-def known(track: list, now: float) -> tuple[list, tuple]:
+def known(track: list, now: float, seen_s: float = 0.0) -> tuple[list, tuple]:
     """A track of (t, x, y, alt_ft) as it is known at ``now``: its points up to then, with where it is now if a later
-    point says so (radar sees it), and its velocity (x, y and height a second). ([], ()) if it is not there now."""
+    point says so (radar sees it), and its velocity (x, y and height a second). ([], ()) if it is not there now.
+    ``seen_s``: known this long before it begins, and through its gaps (see PREDICT_GAP_S)."""
+    if seen_s and len(track) >= 2:
+        a, b = track[0], next((q for q in track[1:] if q[0] - track[0][0] >= PREDICT_BACK_S), track[-1])
+        if a[0] - seen_s <= now < a[0] and OTHER_GAP_S >= b[0] - a[0] > 0:
+            v = tuple((b[i] - a[i]) / (b[0] - a[0]) for i in (1, 2, 3))
+            return [(now, *(a[i] - v[i - 1] * (a[0] - now) for i in (1, 2, 3)))], v
+    gap = PREDICT_GAP_S if seen_s else OTHER_GAP_S
     ts = [p[0] for p in track]
     k = bisect.bisect_right(ts, now)
     if k == 0:
@@ -106,7 +119,7 @@ def known(track: list, now: float) -> tuple[list, tuple]:
 
     def between(t: float):
         m = bisect.bisect_right(ts, t)
-        if m == 0 or m == len(ts) or ts[m] - ts[m - 1] > OTHER_GAP_S:
+        if m == 0 or m == len(ts) or ts[m] - ts[m - 1] > gap:
             return None
         a, b = track[m - 1], track[m]
         f = (t - a[0]) / (b[0] - a[0])
@@ -126,11 +139,11 @@ def known(track: list, now: float) -> tuple[list, tuple]:
     return past, tuple((here[i] - back[i]) / dt if dt > 0 else 0.0 for i in (1, 2, 3))
 
 
-def projected(track: list, now: float, hold_s: float, first: list = ()) -> list:
+def projected(track: list, now: float, hold_s: float, first: list = (), seen_s: float = 0.0) -> list:
     """A track as it is known at ``now`` (known), and from there on projected (foresight): through the places
     ``first`` (x, y, alt_ft), PREDICT_STEP_S apart, where given, and straight on after them. [] if it is not there
     now."""
-    past, v = known(track, now)
+    past, v = known(track, now, seen_s)
     if not past:
         return []
     here, (vx, vy, vz) = past[-1], v
@@ -629,6 +642,7 @@ def _remember_last_wind(field) -> None:
 class World:
     foresight = True  # (see PREDICT_HOLD_S)
     ahead = "straight"  # or "learnt" (see PREDICT_HOLD_S)
+    seen_s = 0.0  # (see PREDICT_GAP_S)
 
     def __init__(self, airport: Airport, runway: str, seed: int = 1, pilot_delay_s: tuple[float, float] = (3.0, 6.0),
                  wind: "WindProfile | None" = None, sim_dt: float | None = None, pilots: str = "bluesky",
@@ -659,6 +673,7 @@ class World:
         self.others: list[dict] = []
         self.foresight = os.environ.get("APPROACH_FORESIGHT", "1") != "0"  # (see PREDICT_HOLD_S)
         self.ahead = os.environ.get("APPROACH_AHEAD") or "straight"
+        self.seen_s = float(os.environ.get("APPROACH_SEEN_S") or 0.0)
         self.last_departure_t = -1e9
         self.departure_control = False  # (see SID_ALT_FT)
         self.departures_clear = False  # (see DEP_PATH_NM)
@@ -1264,14 +1279,15 @@ class World:
 
     def _projected(self, tracks: list[tuple[list, float]], kind: str) -> list[list]:
         """Each (track, now) projected (see PREDICT_HOLD_S and ahead)."""
-        hold, first = PREDICT_HOLD_S[kind], {}
+        hold, first, seen = PREDICT_HOLD_S[kind], {}, self.seen_s if kind == "traffic" else 0.0
         if self.ahead == "learnt":
             from approach.data.ahead import library
 
-            at = {k: (*past[-1][1:], *v) for k, (tr, now) in enumerate(tracks) for past, v in [known(tr, now)] if past}
+            now_at = (known(tr, now, seen) for tr, now in tracks)
+            at = {k: (*past[-1][1:], *v) for k, (past, v) in enumerate(now_at) if past}
             if at:
                 first = dict(zip(at, library(self.airport.icao).next(kind, list(at.values()), hold)))
-        return [projected(tr, now, hold, first.get(k, ())) for k, (tr, now) in enumerate(tracks)]
+        return [projected(tr, now, hold, first.get(k, ()), seen) for k, (tr, now) in enumerate(tracks)]
 
     def forget_ahead(self) -> None:
         """In a look-ahead's copy, without foresight: from here on the departures and the other traffic fly as they

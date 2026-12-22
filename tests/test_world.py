@@ -1049,3 +1049,23 @@ def test_what_comes_next_is_told_from_what_aircraft_there_did_on_other_days(tmp_
     w._foreseen = (None,)
     assert {p[0]: p[1:3] for p in w.traffic_positions(150.0)}["BAW1"] == pytest.approx((15.0, 0.0), abs=0.05)
     ahead.library.cache_clear()
+
+
+def test_traffic_is_seen_before_its_saved_track_begins_and_through_its_gaps():
+    """The saved tracks begin near the RMAs and have gaps; a controller's radar shows the aircraft all along. Seen, it
+    is known where it is, coming straight in, and never where it goes next; nothing is scored against it there."""
+    from approach.sim.world import World, known
+
+    track = [(100 + t, 10.0 - t / 10, 0.0, 6000.0 - 10 * t) for t in range(0, 61, 15)]  # west, coming down
+    track += [(280 + t, 4.0, t / 10, 3000.0) for t in range(0, 61, 15)]  # (two minutes unseen, then north)
+    w = World.__new__(World)
+    w.t, w.departures, w.foresight = 50.0, [], False
+    w.others = [{"cs": "BAW1", "track": list(track)}]
+    assert w.traffic_positions(70.0) == []
+    w.seen_s, w._foreseen = 120.0, (None,)
+    assert w.traffic_positions(50.0) == []  # (what is scored is unchanged)
+    assert w.traffic_positions(70.0)[0][1:4] == pytest.approx((13.0, 0.0, 6300.0))
+    assert w.traffic_positions(290.0)[0][2] == pytest.approx(0.0)  # (its turn north is not known)
+    past, v = known(track, 220.0, 120.0)  # in the gap: between the points either side
+    assert past[-1][0] == 220.0 and past[-1][1:3] == pytest.approx((4.0, 0.0)) and v[1] == pytest.approx(0.0)
+    assert known(track, 220.0) == ([], ()) and known(track, -21.0, 120.0) == ([], ())

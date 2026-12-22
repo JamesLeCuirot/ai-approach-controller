@@ -6,7 +6,10 @@ from common import *
 sys.path.insert(0, ROOT)
 for v in [k for k in os.environ if k.startswith("APPROACH_")]: os.environ.pop(v)
 os.environ["APPROACH_FORESIGHT"] = os.environ.get("J_FORESIGHT", "0")
+if os.environ.get("J_AHEAD"): os.environ["APPROACH_AHEAD"] = os.environ["J_AHEAD"]
+if os.environ.get("J_SEEN"): os.environ["APPROACH_SEEN_S"] = os.environ["J_SEEN"]
 from approach.ai import pupil as P
+if os.environ.get("J_TRACE"): import tracing
 name, net, lo, hi = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); kind = sys.argv[5] if len(sys.argv) > 5 else "plain"; extra = sys.argv[6:]
 ss = dev_sessions(600, 1 if kind == "plain" else 2); out = f"{R}/gated/{name}/{kind}"; os.makedirs(out, exist_ok=True); real = P.fly
 pair = "/home/user/aac-order/runs/pupil/pupil_54_surprises_no_weather.pt"
@@ -23,4 +26,4 @@ for k in range(lo, hi):
     if os.path.exists(f): continue
     try: os.close(os.open(f + ".busy", os.O_CREAT | os.O_EXCL))
     except FileExistsError: continue
-    rows = real(a[0], [ss[k]], **{**kw, "seed": k})[0]; json.dump(rows[0], open(f, "w"), default=float); os.remove(f + ".busy"); print(k, {x: rows[0].get(x) for x in ("arrivals", "landed", "separation_losses", "close_calls", "go_arounds", "minutes_per_arrival_all")}, flush=True)
+    rows = real(a[0], [ss[k]], **{**kw, "seed": k})[0]; json.dump({**rows[0], **({"traffic_losses": [r for b in tracing.book.values() for r in b["out"]]} if os.environ.get("J_TRACE") else {})}, open(f, "w"), default=float); os.remove(f + ".busy"); print(k, {x: rows[0].get(x) for x in ("arrivals", "landed", "separation_losses", "close_calls", "go_arounds", "minutes_per_arrival_all")}, flush=True)
