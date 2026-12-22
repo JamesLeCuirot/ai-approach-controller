@@ -19,6 +19,7 @@ from approach.sim.world import descent_rate_at, speed_factor
 
 STEP_S, LOOK_S = 10.0, 210.0
 NEED_NM, NEED_FT = 3.3, 1100.0  # nearer than both of these is trouble: the minima and a little
+PAIR_NM, PAIR_FT = 3.1, 1000.0  # and between two arrivals, whose instructions are known
 SLOW, FAST = 0.8, 1.25  # a crew comes down at between these shares of the typical rate for its height and speed
 CLIMB_FPM = 1500.0
 TURNS = (3, -3, 6, -6, 9, -9, 12, -12)  # in 5 degrees
@@ -48,6 +49,10 @@ class Ahead:
         pilot = median_pilot(self.icao)
         self.profile = tuple(float(x) for x in pilot.descent_profile[0])
         self.told: dict[str, tuple] = {}
+
+    def said(self, v, hdg: float | None, fix: tuple | None, level: float) -> None:
+        """An arrival has just been told something else: the ones looked at after it see it going there."""
+        self.told[v.cs] = (self.way(v, hdg, fix), *self.heights(v, level))
 
     def heights(self, v, level: float) -> tuple[np.ndarray, np.ndarray]:
         """The lowest and the highest the aircraft may be at each step, told ``level`` now."""
@@ -91,42 +96,64 @@ class Ahead:
                 and math.hypot(o.x - v.x, o.y - v.y) < 40.0]
         if not rows:
             return LOOK_S + STEP_S
-        return self._soonest(way, low, high, *(np.array(c) for c in zip(*rows)))
+        return self._soonest(way, low, high, *(np.array(c) for c in zip(*rows)), PAIR_NM, PAIR_FT)
 
     def _as_told(self, o) -> tuple:
         if o.cs not in self.told:
             fix = self.fix(o.fix) if o.fix else None
-            self.told[o.cs] = (self.way(o, o.target_hdg, fix), *self.heights(o, float(o.target_alt)))
+            way = self.way(o, o.target_hdg, fix)
+            if o.cleared:  # it turns along the final approach where it meets it
+                way = self._joining(way, o)
+            self.told[o.cs] = (way, *self.heights(o, float(o.target_alt)))
         return self.told[o.cs]
+
+    def _joining(self, way: np.ndarray, o) -> np.ndarray:
+        airport, runway = self.world.airport, self.world.runway.name
+        beside = np.array([airport.runway_frame(runway, x, y)[1] for x, y in way])
+        over = np.flatnonzero(np.sign(beside) != np.sign(o.lateral))
+        if not len(over):
+            return way
+        k, out = int(over[0]), way.copy()
+        c, step = math.radians(self.world.runway.course_true), o.gs_kt * STEP_S / 3600.0
+        for m in range(k + 1, len(way)):
+            out[m] = out[m - 1] + (step * math.sin(c), step * math.cos(c))
+        return out
 
     def fix(self, name: str) -> tuple | None:
         hold = self.world.airport.holds.get(name)
         return None if hold is None else self.world.airport.xy(hold.position)
 
     @staticmethod
-    def _soonest(way, low, high, xy, their_low, their_high) -> float:
+    def _soonest(way, low, high, xy, their_low, their_high, need_nm=NEED_NM, need_ft=NEED_FT) -> float:
         n = len(way)
         if not len(xy):
             return (n + 1) * STEP_S
-        near = np.hypot(xy[..., 0] - way[:, 0], xy[..., 1] - way[:, 1]) < NEED_NM
+        near = np.hypot(xy[..., 0] - way[:, 0], xy[..., 1] - way[:, 1]) < need_nm
         apart = np.maximum(low - their_high, their_low - high)
-        hit = (near & (apart < NEED_FT)).any(axis=0)
+        hit = (near & (apart < need_ft)).any(axis=0)
         return (float(np.argmax(hit)) + 1) * STEP_S if hit.any() else (n + 1) * STEP_S
 
 
-def guide(ahead: Ahead, v, mode: int, hdg_k: int, level_ft: float, hdg_value, fix: tuple | None) -> tuple | None:
+def guide(ahead: Ahead, v, mode: int, hdg_k: int, level_ft: float, hdg_value, fix: tuple | None,
+          pairs_s: float = 0.0) -> tuple | None:
     """What to tell an arrival instead of ``hdg_k`` (class of heading; None for one going to or holding at ``fix``) and
     ``level_ft``, so that it stays clear of the traffic: (class of heading or None, level). None where what is wanted
     stays clear, or nothing does better.
 
     The smallest change first: coming down less far, further down, a turn of 15 to 60 degrees, and a turn and a level
-    together. One that would lose separation with another arrival sooner than what is wanted is left out."""
+    together. One that would lose separation with another arrival sooner than what is wanted is left out. ``pairs_s``: a
+    loss with another arrival within this many seconds is trouble too, as one with the traffic is."""
     way = ahead.way(v, None if fix is not None else hdg_value(hdg_k), fix)
     band = {level_ft: ahead.heights(v, level_ft)}
-    soon = ahead.meets(way, *band[level_ft])
+    never = LOOK_S + STEP_S
+
+    def look(w, at):
+        with_pair = ahead.meets_arrival(v, w, *at)
+        return min(ahead.meets(w, *at), with_pair if with_pair <= pairs_s else never), with_pair
+
+    soon, among = look(way, band[level_ft])
     if soon > LOOK_S:
         return None
-    among = ahead.meets_arrival(v, way, *band[level_ft])
     top = math.ceil((max(v.alt_ft, float(v.target_alt)) - 300.0) / 1000.0) * 1000.0
     levels = [(0.0, level_ft)]
     levels += [((ft - level_ft) / 1000.0, ft) for ft in np.arange(level_ft + 1000.0, top + 1.0, 1000.0)]
@@ -139,10 +166,10 @@ def guide(ahead: Ahead, v, mode: int, hdg_k: int, level_ft: float, hdg_value, fi
         if ft not in band:
             band[ft] = ahead.heights(v, ft)
         w = way if d is None else ahead.way(v, hdg_value((hdg_k - 1 + d) % 72 + 1))
-        s = ahead.meets(w, *band[ft])
+        s, pair = look(w, band[ft])
         if s <= soon + (0.0 if s > LOOK_S else LATER_S) or (best is not None and s <= best[0]):
             continue
-        if ahead.meets_arrival(v, w, *band[ft]) < min(among, LOOK_S):
+        if pair < min(among, LOOK_S):
             continue
         best = (s, None if d is None else (hdg_k - 1 + d) % 72 + 1, float(ft))
         if s > LOOK_S:

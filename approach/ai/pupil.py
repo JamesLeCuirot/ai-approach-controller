@@ -807,6 +807,8 @@ class Flight:
         self.real_floors = float(os.environ.get("APPROACH_REAL_FLOORS") or 0.0)  # (see _above_real)
         self.floored = 0  # how many times a level wanted was raised for it, or left out
         self.guide = os.environ.get("APPROACH_TRAFFIC_GUIDE", "")  # (see _clear_of_traffic) "known", "real" or off
+        # APPROACH_GUIDE_PAIRS_S (off): a loss of separation with another arrival this soon is the guide's business too
+        self.guide_pairs_s = float(os.environ.get("APPROACH_GUIDE_PAIRS_S") or 0.0)
         self.guided = 0  # how many answers it changed
         # a pupil with the stack levels among its cues learnt speaking to one aircraft at a time, and flies so
         self.one = model is not None and model.seq >= TURNS_FROM
@@ -1255,7 +1257,7 @@ class Flight:
         hdg = hdg or hdg_class(v.hdg if fix is None else math.degrees(math.atan2(fix[0] - v.x, fix[1] - v.y)), self.geo)
         level = want[2] or told[2]
         ft = (level + 1) * 1000.0 if level else float(v.target_alt)
-        new = guide(ahead, v, mode, hdg, ft, lambda k: hdg_value(k, self.geo), fix)
+        new = guide(ahead, v, mode, hdg, ft, lambda k: hdg_value(k, self.geo), fix, self.guide_pairs_s)
         if new is None:
             return None
         out = list(want)
@@ -1379,6 +1381,10 @@ class Flight:
             if new != told[i]:
                 retold(x[0, i].numpy(), told[i], new, self.offsets)  # (in place: the tensor's own memory)
                 told[i], state["fresh"] = new, False
+                if "ahead" in state and new[0] != 6:
+                    at = FIXES[new[0] % 2] if new[0] in (2, 3, 4, 5) else None
+                    state["ahead"].said(v, hdg_value(new[1], self.geo) if new[1] else v.target_hdg, at and state["ahead"].fix(at),
+                                        (new[2] + 1) * 1000.0 if new[2] else float(v.target_alt))
 
         spoke = set()
         for i in order:
