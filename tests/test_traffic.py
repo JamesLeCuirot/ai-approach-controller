@@ -30,14 +30,20 @@ def test_the_guide_leaves_an_arrival_that_meets_nothing_as_it_is():
     assert _guide(_world({}), _view(), 5000.0)[1] is None
 
 
-def test_the_guide_stops_a_descent_above_a_departure_crossing_under_it():
-    # it flies north from (30, 0) at 4 NM a minute; the departure is level at 8,000 ft across its way two minutes on
-    world = _world({"DEP1": lambda t: (30.0, 8.0, 8000.0)})
+def test_the_guide_stops_a_descent_above_departures_crossing_under_it():
+    # it flies north from (30, 0) at 4 NM a minute; departures are level at 8,000 ft all across its way two minutes on
+    world = _world({f"DEP{n}": lambda t, n=n: (15.0 + 3.0 * n, 8.0, 8000.0) for n in range(12)})
     _, new = _guide(world, _view(), 4000.0)
-    assert new is not None and new[0] is None and new[1] == 10000.0  # no turn; stopped above it
+    assert new == (None, 10000.0)  # no turn helps: stopped above them (9,000 ft leaves less than it asks for)
     v = _view()
     ahead = Ahead(world, [v])
-    assert ahead.meets(ahead.way(v, 360.0), *ahead.heights(v, new[1])) > LOOK_S
+    assert ahead.meets(ahead.way(v, 360.0), *ahead.heights(v, 10000.0)) > LOOK_S
+
+
+def test_a_small_turn_is_less_of_a_change_than_staying_thousands_of_feet_high():
+    world = _world({"DEP1": lambda t: (30.0, 8.0, 8000.0)})
+    k, new = _guide(world, _view(), 4000.0)
+    assert new[1] == 4000.0 and new[0] == k + 6  # one departure in its way: 30 degrees round it, and down as wanted
 
 
 def test_the_guide_turns_an_arrival_that_no_level_keeps_clear():
