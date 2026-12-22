@@ -13,7 +13,6 @@ import math
 
 import numpy as np
 
-from approach.geo import heading_difference
 from approach.response import median_pilot
 from approach.sim.world import descent_rate_at, speed_factor
 
@@ -49,6 +48,7 @@ class Ahead:
         pilot = median_pilot(self.icao)
         self.profile = tuple(float(x) for x in pilot.descent_profile[0])
         self.told: dict[str, tuple] = {}
+        self.down: dict[str, np.ndarray] = {}
 
     def said(self, v, hdg: float | None, fix: tuple | None, level: float) -> None:
         """An arrival has just been told something else: the ones looked at after it see it going there."""
@@ -56,35 +56,37 @@ class Ahead:
 
     def heights(self, v, level: float) -> tuple[np.ndarray, np.ndarray]:
         """The lowest and the highest the aircraft may be at each step, told ``level`` now."""
-        out = []
-        for share in (FAST, SLOW):
-            alt, hs = v.alt_ft, np.empty(self.n)
-            for k in range(self.n):
-                if alt > level:
+        if level >= v.alt_ft:
+            up = np.minimum(level, v.alt_ft + CLIMB_FPM * STEP_S / 60.0 * np.arange(1, self.n + 1))
+            return up, up
+        if v.cs not in self.down:  # coming down for as long as the look lasts, a fast crew and a slow one
+            both = np.empty((2, self.n))
+            for row, share in zip(both, (FAST, SLOW)):
+                alt = v.alt_ft
+                for k in range(self.n):
                     rate = descent_rate_at(self.icao, self.profile, alt) * speed_factor(self.icao, alt, v.cas_kt) * share
-                    alt = max(level, alt - rate * STEP_S / 60.0)
-                elif alt < level:
-                    alt = min(level, alt + CLIMB_FPM * STEP_S / 60.0)
-                hs[k] = alt
-            out.append(hs)
-        return np.minimum(*out), np.maximum(*out)
+                    row[k] = alt = max(0.0, alt - rate * STEP_S / 60.0)
+            self.down[v.cs] = both
+        low, high = np.maximum(self.down[v.cs], level)
+        return low, high
+
+    def ways(self, v, hdgs) -> np.ndarray:
+        """Where it goes over the ground on each of several headings: (headings, steps, 2)."""
+        hdgs = np.asarray(hdgs, float)
+        off = (hdgs - v.hdg + 180.0) % 360.0 - 180.0
+        turned = np.sign(off) * np.minimum(np.abs(off), 3.0 * STEP_S * np.arange(1, self.n + 1)[:, None])
+        h = np.radians(v.hdg + turned)
+        hours = STEP_S / 3600.0
+        return np.stack([v.x + np.cumsum(v.tas_kt * np.sin(h) + v.wind_e_kt, axis=0) * hours,
+                         v.y + np.cumsum(v.tas_kt * np.cos(h) + v.wind_n_kt, axis=0) * hours], -1).transpose(1, 0, 2)
 
     def way(self, v, hdg: float | None = None, fix: tuple | None = None) -> np.ndarray:
         """Where it goes over the ground, on a heading or straight to a fix (and there from then on)."""
-        x, y, h, out = v.x, v.y, v.hdg, np.empty((self.n, 2))
-        hours = STEP_S / 3600.0
-        for k in range(self.n):
-            if fix is not None:
-                left = math.hypot(fix[0] - x, fix[1] - y)
-                f = min(1.0, v.gs_kt * hours / left) if left > 0.1 else 1.0
-                x, y = x + (fix[0] - x) * f, y + (fix[1] - y) * f
-            else:
-                off = heading_difference(hdg, h)
-                h += max(-3.0 * STEP_S, min(3.0 * STEP_S, off))
-                x += (v.tas_kt * math.sin(math.radians(h)) + v.wind_e_kt) * hours
-                y += (v.tas_kt * math.cos(math.radians(h)) + v.wind_n_kt) * hours
-            out[k] = x, y
-        return out
+        if fix is None:
+            return self.ways(v, [hdg])[0]
+        left = math.hypot(fix[0] - v.x, fix[1] - v.y)
+        f = np.minimum(1.0, v.gs_kt * STEP_S / 3600.0 * np.arange(1, self.n + 1) / max(left, 0.1))
+        return np.stack([v.x + (fix[0] - v.x) * f, v.y + (fix[1] - v.y) * f], -1)
 
     def meets(self, way: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
         """Seconds until it would lose separation with one of the traffic (LOOK_S and a step: not in the look)."""
@@ -132,6 +134,25 @@ class Ahead:
         apart = np.maximum(low - their_high, their_low - high)
         hit = (near & (apart < need_ft)).any(axis=0)
         return (float(np.argmax(hit)) + 1) * STEP_S if hit.any() else (n + 1) * STEP_S
+
+
+N_EYES = 25  # columns: as it has been told; each level from 3,000 to 14,000 ft; each twelfth of the compass
+
+
+def columns(ahead: Ahead, v, course: float) -> list[float]:
+    """What a network with eyes for the traffic is shown of it for one arrival: how soon it would lose separation with
+    a departure in the air or one of the other traffic (1: in ten seconds; 0: not in the look), as it has been told; if told each
+    level from 3,000 to 14,000 ft now, going where it goes; and if turned to each twelfth of the compass, from the
+    runway's course round to the right, coming down to the level it has. All 0 for one cleared for the approach or going around."""
+    if v.cleared or v.loc or v.phase != "vectoring" or not len(ahead.traffic):
+        return [0.0] * N_EYES
+    sooner = lambda s: 1.0 - (s - STEP_S) / LOOK_S  # noqa: E731
+    way = ahead.way(v, v.target_hdg, ahead.fix(v.fix) if v.fix else None)
+    here = ahead.heights(v, float(v.target_alt))
+    out = [sooner(ahead.meets(way, *here))]
+    out += [sooner(ahead.meets(way, *ahead.heights(v, 1000.0 * k))) for k in range(3, 15)]
+    out += [sooner(ahead.meets(w, *here)) for w in ahead.ways(v, course + np.arange(12) * 30.0)]
+    return out
 
 
 def guide(ahead: Ahead, v, mode: int, hdg_k: int, level_ft: float, hdg_value, fix: tuple | None,

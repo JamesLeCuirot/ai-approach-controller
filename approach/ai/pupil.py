@@ -642,7 +642,7 @@ class Pupil(nn.Module):
     learn: neither is used when it flies) the teacher's stage for it and the time to its landing slot in the
     teacher's plan."""
 
-    def __init__(self, d: int = 128, layers: int = 3, heads: int = 4, n_cues: int = N_CUES):
+    def __init__(self, d: int = 128, layers: int = 3, heads: int = 4, n_cues: int = N_CUES, n_eyes: int = 0):
         super().__init__()
         self.seq = n_cues  # how many order cues
         self.register_buffer("n_day", torch.tensor(N_DAY))  # the day's columns it has (saved with it: load_model)
@@ -657,11 +657,23 @@ class Pupil(nn.Module):
         # A judge of trouble ahead (trouble_ahead): for each aircraft, a loss of separation and a go-around in the
         # next five minutes. Not used when it flies; learnt beside its answers where fit is asked to (risk_weight).
         self.risk = nn.Linear(d, 2)
+        # Eyes for the departures in the air and the other traffic (approach.ai.traffic.columns, after the row's
+        # own columns): until it had them (22 December 2026) the network had never been shown an aircraft it does not
+        # control. They start counting for nothing, so that a network given them answers as it did (open_eyes).
+        self.n_eyes = n_eyes
+        if n_eyes:
+            self.eyes = nn.Sequential(nn.Linear(n_eyes, d), nn.ReLU(), nn.Linear(d, d))
+            nn.init.zeros_(self.eyes[2].weight)
+            nn.init.zeros_(self.eyes[2].bias)
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
+        x, seen = x[..., :N_FEATURES], x[..., N_FEATURES:]
         if self.seq:
             x = torch.cat([x, cues(x, mask, self.seq, self.caution, getattr(self, "nearer", None))], -1)
-        h = self.enc(self.inp(x), src_key_padding_mask=~mask)
+        x = self.inp(x)
+        if self.n_eyes:
+            x = x + self.eyes(seen)
+        h = self.enc(x, src_key_padding_mask=~mask)
         out = {k: head(h) for k, head in self.out.items()}
         out["slot"] = self.slot(h).squeeze(-1)
         out["risk"] = self.risk(h)
@@ -693,6 +705,7 @@ class Pair(nn.Module):
         # 2 losses and 7 go-arounds against none and 2 (7 December).
         self.changes = changes
         self.seq, self.judges = ordinary.seq, False
+        self.n_eyes = max(getattr(ordinary, "n_eyes", 0), getattr(surprise, "n_eyes", 0))
         self.eval()
 
     @property
@@ -727,6 +740,7 @@ class Blend(nn.Module):
         super().__init__()
         self.members = nn.ModuleList(members)
         self.seq, self.judges = members[0].seq, False
+        self.n_eyes = max(getattr(m, "n_eyes", 0) for m in members)
         self.eval()
 
     @property
@@ -810,6 +824,9 @@ class Flight:
         # APPROACH_GUIDE_PAIRS_S (off): a loss of separation with another arrival this soon is the guide's business too
         self.guide_pairs_s = float(os.environ.get("APPROACH_GUIDE_PAIRS_S") or 0.0)
         self.guided = 0  # how many answers it changed
+        # eyes for the traffic (Pupil.eyes): how many columns the network has, or APPROACH_EYES=1 to note them for lessons
+        self.n_eyes = getattr(model, "n_eyes", 0)
+        self.note_eyes = bool(self.n_eyes) or os.environ.get("APPROACH_EYES", "") == "1"
         # a pupil with the stack levels among its cues learnt speaking to one aircraft at a time, and flies so
         self.one = model is not None and model.seq >= TURNS_FROM
         self.offsets = heading_offsets()
@@ -1289,12 +1306,16 @@ class Flight:
             want[j] = int(torch.multinomial(probs, 1, generator=self.torch_rng))
         return want
 
+    def _shown(self, k: dict) -> torch.Tensor:
+        """The step's rows as the network is given them: with what it sees of the traffic, where it has eyes for it."""
+        return torch.from_numpy((np.concatenate([k["x"], k["eyes"]], -1) if self.n_eyes else k["x"])[None])
+
     def _one_at_a_time(self, k: dict, vs: list, logits, exp) -> list[Instruction]:
         """The pupil speaks to one aircraft at a time, each instruction made knowing those just given (the picture
         retold after each). It goes through its aircraft twice, each time in the order of their miles to go: first
         for what each is to be doing (an aircraft whose answer to that changes is told everything there and then),
         then through the others for their headings, levels and speeds."""
-        x, m = torch.from_numpy(k["x"][None].copy()), torch.from_numpy(k["m"][None])
+        x, m = self._shown(k).clone(), torch.from_numpy(k["m"][None])
         order = [int(i) for i in landing_order(k["x"][None], k["m"][None])[0]
                  if k["m"][i] and self.owner[vs[i].cs] == "pupil"]
         told = {i: list(self.done.get(vs[i].cs)) for i in order}
@@ -1330,7 +1351,8 @@ class Flight:
                 if "ahead" not in state:
                     from approach.ai.traffic import Ahead
 
-                    state["ahead"] = Ahead(self.session.world, vs, real=self.guide == "real")
+                    seen = getattr(self, "_ahead", None) if self.note_eyes and self.guide != "real" else None
+                    state["ahead"] = seen or Ahead(self.session.world, vs, real=self.guide == "real")
                 clear = self._clear_of_traffic(vs[i], want, told[i], state["ahead"])
                 if clear is not None:
                     for kind in range(3):
@@ -1403,11 +1425,23 @@ class Flight:
         """What the pupil sees now, as at a step of its own but with nothing noted: (features, mask, callsign -> row)."""
         world = self.session.world
         x, m, row, day = np.zeros((N_MAX, N_FEATURES), dtype=np.float32), np.zeros(N_MAX, dtype=bool), {}, day_of(world, t)
-        for i, v in enumerate(world.views()[:N_MAX]):
+        views = world.views()[:N_MAX]
+        for i, v in enumerate(views):
             a = dataclasses.asdict(v)
             a["holding"] = getattr(world.pilots.get(v.cs), "hold_fix", None) is not None
             x[i], m[i], row[v.cs] = features(a, t, self.geo, self.done.get(v.cs), day), True, i
+        if self.n_eyes and views:
+            x = np.concatenate([x, self._eyes(views)[1]], -1)
         return x, m, row
+
+    def _eyes(self, views: list) -> tuple:
+        """The traffic ahead, and what a network with eyes is shown of it for each arrival (approach.ai.traffic)."""
+        from approach.ai.traffic import N_EYES, Ahead, columns
+
+        ahead, out = Ahead(self.session.world, views), np.zeros((N_MAX, N_EYES), dtype=np.float32)
+        for i, v in enumerate(views):
+            out[i] = columns(ahead, v, self.geo["course"])
+        return ahead, out
 
     def decide(self, t: float, views: list) -> list[Instruction]:
         step = int(t) % 10 == 0
@@ -1453,10 +1487,12 @@ class Flight:
                 level = plan.alt_cmd if plan is not None and plan.alt_cmd else v.target_alt
                 if self.expediting.get(v.cs) and v.alt_ft <= level + 300:
                     self.expediting[v.cs] = False  # down at the level the teacher wants it at
+            if self.note_eyes:
+                self._ahead, k["eyes"] = self._eyes(vs)
             if self.model is not None:
                 self._urgent(vs)
                 with torch.no_grad():
-                    logits, exp, _ = self.model(torch.from_numpy(k["x"][None]), torch.from_numpy(k["m"][None]))
+                    logits, exp, _ = self.model(self._shown(k), torch.from_numpy(k["m"][None]))
                 self.pupil_want = {}
                 if getattr(self.model, "judges", False):  # trouble ahead, as its judge reads this picture
                     marks = torch.sigmoid(logits["risk"][0]).max(-1).values
@@ -4352,6 +4388,17 @@ def _ranked_right(score: np.ndarray, truth: np.ndarray) -> float:
     return round(100 * float((ranks[pos].sum() - pos.sum() * (pos.sum() + 1) / 2) / (pos.sum() * (~pos).sum())), 1)
 
 
+def open_eyes(model: Pupil) -> Pupil:
+    """The same network with eyes for the traffic (Pupil.eyes), which count for nothing until it is taught to use
+    them."""
+    from approach.ai.traffic import N_EYES
+
+    out = Pupil(n_cues=model.seq, n_eyes=N_EYES)
+    out.load_state_dict(model.state_dict(), strict=False)
+    out.judges = getattr(model, "judges", False)
+    return out.eval()
+
+
 def load_model(path: Path) -> Pupil:
     """A saved pupil, with however many order cues it was taught with (told from the width of its first layer)."""
     state = torch.load(path)
@@ -4365,7 +4412,8 @@ def load_model(path: Path) -> Pupil:
         state["inp.0.weight"] = torch.cat([w[:, :DAY + had], torch.zeros(w.shape[0], N_DAY - had, dtype=w.dtype),
                                             w[:, DAY + had:]], 1)
         state["n_day"] = torch.tensor(N_DAY)
-    model = Pupil(n_cues=state["inp.0.weight"].shape[1] - N_FEATURES)
+    model = Pupil(n_cues=state["inp.0.weight"].shape[1] - N_FEATURES,
+                  n_eyes=state["eyes.0.weight"].shape[1] if "eyes.0.weight" in state else 0)
     model.load_state_dict(state, strict=False)  # (an older pupil has no slot head; it is not used flying)
     model.judges = "risk.weight" in state  # taught to judge trouble ahead (fit --risk-weight): Trying can be paced by it
     model.eval()

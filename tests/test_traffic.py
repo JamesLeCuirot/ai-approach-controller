@@ -69,3 +69,41 @@ def test_heights_allow_for_a_slow_crew_and_a_fast_one():
     v = _view()
     low, high = Ahead(_world({}), [v]).heights(v, 5000.0)
     assert len(low) == int(LOOK_S / STEP_S) and (low <= high).all() and low[3] < high[3] < 11000.0 and low.min() >= 5000.0
+
+
+def test_a_network_given_eyes_answers_as_it_did_until_it_is_taught():
+    import torch
+
+    from approach.ai.traffic import N_EYES
+
+    torch.manual_seed(1)
+    blind = P.Pupil().eval()
+    seeing = P.open_eyes(blind)
+    x = torch.randn(2, P.N_MAX, P.N_FEATURES + N_EYES)
+    m = torch.zeros(2, P.N_MAX, dtype=torch.bool)
+    m[:, :6] = True
+    a, b = blind(x, m)[0], seeing(x, m)[0]
+    assert all(torch.allclose(a[h], b[h]) for h, _ in P.HEADS)
+    with torch.no_grad():
+        seeing.eyes[2].weight += 0.1
+    assert not torch.allclose(a["alt"], seeing(x, m)[0]["alt"])
+
+
+def test_a_network_with_eyes_is_saved_and_loaded(tmp_path):
+    import torch
+
+    net = P.open_eyes(P.Pupil())
+    torch.save(net.state_dict(), tmp_path / "a.pt")
+    assert P.load_model(tmp_path / "a.pt").n_eyes == net.n_eyes > 0
+
+
+def test_the_columns_say_which_levels_and_headings_meet_the_traffic():
+    from approach.ai.traffic import N_EYES, columns
+
+    world = _world({f"DEP{n}": lambda t, n=n: (15.0 + 3.0 * n, 8.0, 8000.0) for n in range(12)})
+    v = _view(phase="vectoring", to=4000.0)
+    cols = columns(Ahead(world, [v]), v, 0.0)
+    assert len(cols) == N_EYES and cols[0] > 0.3  # coming down to 4,000 ft, north: into them
+    assert cols[1 + 9 - 3] > 0.3 and cols[1 + 10 - 3] == 0.0  # so it would at 9,000 ft; at 10,000 ft it would not
+    assert cols[13] > 0.3 and cols[13 + 6] == 0.0  # north, and south
+    assert columns(Ahead(world, [v]), _view(phase="vectoring", cleared="26L"), 0.0) == [0.0] * N_EYES
