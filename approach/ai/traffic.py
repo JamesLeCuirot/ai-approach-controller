@@ -136,22 +136,26 @@ class Ahead:
         return (float(np.argmax(hit)) + 1) * STEP_S if hit.any() else (n + 1) * STEP_S
 
 
-N_EYES = 25  # columns: as it has been told; each level from 3,000 to 14,000 ft; each twelfth of the compass
+N_EYES = 50  # columns: the traffic's 25 and the other arrivals' 25: as it has been told; levels; twelfths of the compass
+PAIRS_S = 120.0  # the other arrivals are looked at this far ahead: further, what they will be told is not known
 
 
 def columns(ahead: Ahead, v, course: float) -> list[float]:
-    """What a network with eyes for the traffic is shown of it for one arrival: how soon it would lose separation with
-    a departure in the air or one of the other traffic (1: in ten seconds; 0: not in the look), as it has been told; if told each
-    level from 3,000 to 14,000 ft now, going where it goes; and if turned to each twelfth of the compass, from the
-    runway's course round to the right, coming down to the level it has. All 0 for one cleared for the approach or going around."""
-    if v.cleared or v.loc or v.phase != "vectoring" or not len(ahead.traffic):
+    """What a network with eyes is shown for one arrival: how soon it would lose separation with a departure in the air or
+    one of the other traffic (1: in ten seconds; 0: not in the look), as it has been told; if told each level from
+    3,000 to 14,000 ft now, going where it goes; and if turned to each twelfth of the compass, from the runway's course
+    round to the right, coming down to the level it has. Then the same of the other arrivals, each going as it has been
+    told, in the next PAIRS_S. All 0 for one cleared for the approach or going around."""
+    if v.cleared or v.loc or v.phase != "vectoring":
         return [0.0] * N_EYES
-    sooner = lambda s: 1.0 - (s - STEP_S) / LOOK_S  # noqa: E731
     way = ahead.way(v, v.target_hdg, ahead.fix(v.fix) if v.fix else None)
     here = ahead.heights(v, float(v.target_alt))
-    out = [sooner(ahead.meets(way, *here))]
-    out += [sooner(ahead.meets(way, *ahead.heights(v, 1000.0 * k))) for k in range(3, 15)]
-    out += [sooner(ahead.meets(w, *here)) for w in ahead.ways(v, course + np.arange(12) * 30.0)]
+    looks = [(way, here)] + [(way, ahead.heights(v, 1000.0 * k)) for k in range(3, 15)]
+    looks += [(w, here) for w in ahead.ways(v, course + np.arange(12) * 30.0)]
+    out = []
+    for meets, last in ((ahead.meets, LOOK_S), (lambda *a: ahead.meets_arrival(v, *a), PAIRS_S)):
+        soon = [meets(w, *at) for w, at in looks]
+        out += [1.0 - (s - STEP_S) / last if s <= last else 0.0 for s in soon]
     return out
 
 

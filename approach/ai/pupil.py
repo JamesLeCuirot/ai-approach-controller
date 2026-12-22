@@ -657,27 +657,34 @@ class Pupil(nn.Module):
         # A judge of trouble ahead (trouble_ahead): for each aircraft, a loss of separation and a go-around in the
         # next five minutes. Not used when it flies; learnt beside its answers where fit is asked to (risk_weight).
         self.risk = nn.Linear(d, 2)
-        # Eyes for the departures in the air and the other traffic (approach.ai.traffic.columns, after the row's
-        # own columns): until it had them (22 December 2026) the network had never been shown an aircraft it does not
-        # control. They start counting for nothing, so that a network given them answers as it did (open_eyes).
+        # Eyes for the departures in the air, the other traffic and pairs of arrivals (approach.ai.traffic.columns, after
+        # the row's own columns): until it had them (22 December 2026) the network had never been shown an aircraft it
+        # does not control. What they add to its answers starts at nothing (open_eyes), and is nothing for an aircraft
+        # they show nothing for: taught alone, with the rest of the network left as it is (learn4 --eyes-only), they
+        # cannot spoil its ordinary flying. (The first network with eyes, taught all through, had drifted 25 times as
+        # far from it as round 3's had, and flew eight hours with 15 go-arounds against 2.)
         self.n_eyes = n_eyes
         if n_eyes:
-            self.eyes = nn.Sequential(nn.Linear(n_eyes, d), nn.ReLU(), nn.Linear(d, d))
-            nn.init.zeros_(self.eyes[2].weight)
-            nn.init.zeros_(self.eyes[2].bias)
+            self.eyes = nn.Sequential(nn.Linear(d + n_eyes, 256), nn.ReLU(), nn.Linear(256, 256), nn.ReLU(),
+                                      nn.Linear(256, sum(n for _, n in HEADS) + 1))
+            nn.init.zeros_(self.eyes[-1].weight)
+            nn.init.zeros_(self.eyes[-1].bias)
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor):
         x, seen = x[..., :N_FEATURES], x[..., N_FEATURES:]
         if self.seq:
             x = torch.cat([x, cues(x, mask, self.seq, self.caution, getattr(self, "nearer", None))], -1)
-        x = self.inp(x)
-        if self.n_eyes:
-            x = x + self.eyes(seen)
-        h = self.enc(x, src_key_padding_mask=~mask)
+        h = self.enc(self.inp(x), src_key_padding_mask=~mask)
         out = {k: head(h) for k, head in self.out.items()}
+        exp = self.exp(h).squeeze(-1)
+        if self.n_eyes:
+            more = self.eyes(torch.cat([h, seen], -1)) * (seen != 0).any(-1, keepdim=True)
+            *parts, hurry = more.split([n for _, n in HEADS] + [1], -1)
+            out = {k: out[k] + part for (k, _), part in zip(HEADS, parts)}
+            exp = exp + hurry.squeeze(-1)
         out["slot"] = self.slot(h).squeeze(-1)
         out["risk"] = self.risk(h)
-        return out, self.exp(h).squeeze(-1), self.stage(h)
+        return out, exp, self.stage(h)
 
 
 # ---- flying --------------------------------------------------------------------------------------------------
@@ -4413,7 +4420,7 @@ def load_model(path: Path) -> Pupil:
                                             w[:, DAY + had:]], 1)
         state["n_day"] = torch.tensor(N_DAY)
     model = Pupil(n_cues=state["inp.0.weight"].shape[1] - N_FEATURES,
-                  n_eyes=state["eyes.0.weight"].shape[1] if "eyes.0.weight" in state else 0)
+                  n_eyes=state["eyes.0.weight"].shape[1] - state["inp.0.weight"].shape[0] if "eyes.0.weight" in state else 0)
     model.load_state_dict(state, strict=False)  # (an older pupil has no slot head; it is not used flying)
     model.judges = "risk.weight" in state  # taught to judge trouble ahead (fit --risk-weight): Trying can be paced by it
     model.eval()

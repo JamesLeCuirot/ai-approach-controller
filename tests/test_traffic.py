@@ -85,8 +85,11 @@ def test_a_network_given_eyes_answers_as_it_did_until_it_is_taught():
     a, b = blind(x, m)[0], seeing(x, m)[0]
     assert all(torch.allclose(a[h], b[h]) for h, _ in P.HEADS)
     with torch.no_grad():
-        seeing.eyes[2].weight += 0.1
+        seeing.eyes[-1].bias += torch.randn_like(seeing.eyes[-1].bias)
     assert not torch.allclose(a["alt"], seeing(x, m)[0]["alt"])
+    x[0, 3, P.N_FEATURES:] = 0.0  # one they show nothing for is answered as before, whatever they have been taught
+    a, b = blind(x, m)[0], seeing(x, m)[0]
+    assert all(torch.allclose(a[h][0, 3], b[h][0, 3]) for h, _ in P.HEADS) and not torch.allclose(a["alt"][0, 2], b["alt"][0, 2])
 
 
 def test_a_network_with_eyes_is_saved_and_loaded(tmp_path):
@@ -106,4 +109,9 @@ def test_the_columns_say_which_levels_and_headings_meet_the_traffic():
     assert len(cols) == N_EYES and cols[0] > 0.3  # coming down to 4,000 ft, north: into them
     assert cols[1 + 9 - 3] > 0.3 and cols[1 + 10 - 3] == 0.0  # so it would at 9,000 ft; at 10,000 ft it would not
     assert cols[13] > 0.3 and cols[13 + 6] == 0.0  # north, and south
+    assert not any(cols[25:])  # no other arrival
+    other = _view("BBB2", x=30.0, y=8.0, hdg=180.0, alt=11000.0, phase="vectoring")
+    level = _view(alt=11000.0, to=11000.0, phase="vectoring")
+    cols = columns(Ahead(_world({}), [level, other]), level, 0.0)
+    assert not any(cols[:25]) and cols[25] > 0.4 and cols[25 + 13 + 3] == 0.0  # head on; turned east, clear
     assert columns(Ahead(world, [v]), _view(phase="vectoring", cleared="26L"), 0.0) == [0.0] * N_EYES
