@@ -772,6 +772,9 @@ def test_with_departure_levels_a_departure_is_stopped_a_thousand_feet_below_the_
         return w, heights
 
     at = lambda alt: lambda t: SimpleNamespace(cs="A1", x=6.0, y=1.0, alt_ft=alt, target_alt=alt)  # noqa: E731
+    # one at 9,900 ft coming down at 1,200 ft a minute to 4,000 ft: it will be at 8,700 ft a minute on, so 7,000 ft
+    down = lambda t: SimpleNamespace(cs="A1", x=8.0, y=1.0, alt_ft=9900.0, target_alt=4000.0, vs_fpm=-1200.0)  # noqa: E731
+    assert max(flown(True, down, until=180)[1]) == pytest.approx(7000.0)
     w, heights = flown(True, at(6500.0))
     assert max(heights) == pytest.approx(5000.0) and w.departures[0]["held_by"] == ["A1"]
     w, heights = flown(True, at(6500.0), until=90)  # on its way up to it: told as levelling there

@@ -168,8 +168,8 @@ def projected(track: list, now: float, hold_s: float, first: list = (), seen_s: 
 # departures, 4.6 minutes in all (12 with DEP_CLEAR_NM 4 NM; nearly all of them before an unstopped departure was
 # let climb as fast as it really did): it rarely changes what real controllers did.
 # departure_levels (off unless APPROACH_DEP_LEVELS is set to 1): it is stopped at a level, the highest whole thousand at
-# least 1,000 ft below the lowest height those arrivals are at or cleared to (but not below SID_ALT_FT), and climbs to
-# it; one already above that level climbs on, unless it was stopped before. Stopped "where it is" it could be stopped at
+# least 1,000 ft below the lowest those arrivals will be in the next DEP_CLEAR_LOOK_S (coming down as they are, to the
+# level they are cleared to at most), but not below SID_ALT_FT, and climbs to it; one already above that level climbs on, unless it was stopped before. Stopped "where it is" it could be stopped at
 # the very height of the arrival it was to be kept clear of: all four losses of separation with a departure traced on
 # hours flown without foresight (22 December 2026) were with one stopped, three of them within 1,000 ft of the arrival.
 SID_ALT_FT, DEP_CLEAR_NM, DEP_CLEAR_LOOK_S, DEP_CLIMB_FPM = 4000.0, 3.0, 60.0, 2000.0
@@ -1183,7 +1183,9 @@ class World:
             in_way = [v.cs for v in views.values() if alt - 500.0 <= v.alt_ft < top + 1000.0 and any(
                 math.hypot(*self._ahead_of(v, p[0] - dt, p)) < DEP_CLEAR_NM for p in here)] if top > new + 50.0 else []
             if in_way and getattr(self, "departure_levels", False):
-                low = min(min(v.alt_ft, getattr(v, "target_alt", None) or v.alt_ft) for v in map(views.get, in_way))
+                low = min(max(min(v.alt_ft, getattr(v, "target_alt", None) or v.alt_ft),
+                              v.alt_ft + min(getattr(v, "vs_fpm", 0.0) or 0.0, 0.0) * DEP_CLEAR_LOOK_S / 60.0)
+                          for v in map(views.get, in_way))
                 level = max(math.floor((low - 1000.0) / 1000.0) * 1000.0, SID_ALT_FT)
                 if alt > level:  # already above it: kept where it is if it was stopped before, else it climbs on
                     level, in_way = alt, in_way if d.get("stopped") else []
