@@ -1,0 +1,13 @@
+19 hours 367 arrivals: where / guide2_p120 / guide_n3_alone
+  separation_losses            18.00     7.00    18.00    last less first +0.00 an hour, t +0.0
+  losses_with_departures       11.00     3.00     5.00    last less first -0.32 an hour, t -2.1
+  losses_with_others           10.00     0.00     9.00    last less first -0.05 an hour, t -0.4
+  close_calls                  30.00    25.00    33.00    last less first +0.16 an hour, t +0.5
+  go_arounds                    5.00     6.00     5.00    last less first +0.00 an hour, t +0.0
+  gaps_inside_minimum          22.00    26.00    30.00    last less first +0.42 an hour, t +1.5
+  departures_held              34.00    24.00    24.00    last less first -0.53 an hour, t -1.9
+  departure_held_min          117.80    57.70    71.90    last less first -2.42 an hour, t -2.1
+  with traffic, both           21.00     3.00    14.00    last less first -0.37 an hour, t -1.6
+  every loss                   39.00    10.00    32.00    last less first -0.37 an hour, t -1.3
+  not landed                    0.00     0.00     0.00    last less first +0.00 an hour, t +0.0
+  minutes                      17.70    17.51    17.74    last less first +0.04 an hour, t +0.2
