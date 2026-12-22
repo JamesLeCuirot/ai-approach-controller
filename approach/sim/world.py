@@ -167,6 +167,11 @@ def projected(track: list, now: float, hold_s: float, first: list = (), seen_s: 
 # Run against the real arrivals of the eight busiest practice hours, it would have stopped 3 of their 162 real
 # departures, 4.6 minutes in all (12 with DEP_CLEAR_NM 4 NM; nearly all of them before an unstopped departure was
 # let climb as fast as it really did): it rarely changes what real controllers did.
+# departure_levels (off unless APPROACH_DEP_LEVELS is set to 1): it is stopped at a level, the highest whole thousand at
+# least 1,000 ft below the lowest height those arrivals are at or cleared to (but not below SID_ALT_FT), and climbs to
+# it; one already above that level climbs on, unless it was stopped before. Stopped "where it is" it could be stopped at
+# the very height of the arrival it was to be kept clear of: all four losses of separation with a departure traced on
+# hours flown without foresight (22 December 2026) were with one stopped, three of them within 1,000 ft of the arrival.
 SID_ALT_FT, DEP_CLEAR_NM, DEP_CLEAR_LOOK_S, DEP_CLIMB_FPM = 4000.0, 3.0, 60.0, 2000.0
 # departures_clear (off): the tower releases a departure only while no arrival that is not on this runway's
 # approach is low over its climb-out: from the threshold to DEP_PATH_NM beyond it, within DEP_PATH_HALF_NM of the
@@ -676,6 +681,7 @@ class World:
         self.foresight = os.environ.get("APPROACH_FORESIGHT", "1") != "0"  # (see PREDICT_HOLD_S)
         self.ahead = os.environ.get("APPROACH_AHEAD") or "straight"
         self.seen_s = float(os.environ.get("APPROACH_SEEN_S") or 0.0)
+        self.departure_levels = os.environ.get("APPROACH_DEP_LEVELS", "") == "1"  # (see SID_ALT_FT)
         self.last_departure_t = -1e9
         self.departure_control = False  # (see SID_ALT_FT)
         self.departures_clear = False  # (see DEP_PATH_NM)
@@ -1139,11 +1145,15 @@ class World:
         """departure_control: a departure's height dt after its take-off, its real one being ``real``: where the
         departure controller has it (``alt``, at ``alt_t``), and from there on its real climb, or no faster than
         DEP_CLIMB_FPM back to it, unless it has been stopped (``stopped``)."""
-        if not getattr(self, "departure_control", False) or d.get("alt") is None or d.get("on_climb", True):
+        levelling = d.get("stopped") and d.get("level") is not None  # (departure_levels: up to the level it is stopped at)
+        if not getattr(self, "departure_control", False) or d.get("alt") is None or (
+                d.get("on_climb", True) and not levelling):
             return real
         ahead = dt - d["alt_t"]
-        if ahead <= 0.0 or d.get("stopped"):
+        if ahead <= 0.0 or (d.get("stopped") and not levelling):
             return min(real, d["alt"])
+        if levelling:
+            return min(real, max(d["alt"], min(d["level"], d["alt"] + DEP_CLIMB_FPM * ahead / 60.0)))
         return min(real, d["alt"] + DEP_CLIMB_FPM * ahead / 60.0)
 
     def _departure_control_tick(self, views: dict) -> None:
@@ -1172,9 +1182,15 @@ class World:
             here = [(dt, *self._dep_xy(d, dt))] + ahead
             in_way = [v.cs for v in views.values() if alt - 500.0 <= v.alt_ft < top + 1000.0 and any(
                 math.hypot(*self._ahead_of(v, p[0] - dt, p)) < DEP_CLEAR_NM for p in here)] if top > new + 50.0 else []
+            if in_way and getattr(self, "departure_levels", False):
+                low = min(min(v.alt_ft, getattr(v, "target_alt", None) or v.alt_ft) for v in map(views.get, in_way))
+                level = max(math.floor((low - 1000.0) / 1000.0) * 1000.0, SID_ALT_FT)
+                if alt > level:  # already above it: kept where it is if it was stopped before, else it climbs on
+                    level, in_way = alt, in_way if d.get("stopped") else []
+                d["level"] = level if in_way else None
             stopped = bool(in_way)
             if stopped:
-                new = min(new, max(alt, SID_ALT_FT))
+                new = min(new, d.get("level") or max(alt, SID_ALT_FT))
             if real > new + 50.0:
                 d["held_s"] += step
             d["alt"], d["alt_t"], d["real"], d["stopped"] = new, dt, real, stopped

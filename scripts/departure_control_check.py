@@ -1,7 +1,7 @@
 """How often the departure controller (approach.sim.world, departure_control) would have stopped REAL departures
 under the REAL arrivals of the eight busiest practice hours. Real departures climbed as they did, so a rule that suits
 holds few of them.   PYTHONPATH=. python scripts/departure_control_check.py <clear_nm> <below_ft> <above_ft> <look_s>"""
-import sys, math
+import os, sys, math
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from approach.ai import pupil as P
@@ -37,6 +37,7 @@ for n in (35, 17, 6, 7, 10, 20, 28, 24):
             arr.append((a["callsign"], tr))
     w = Wm.World.__new__(Wm.World)
     w.departure_control, w.departures = True, deps
+    w.departure_levels = os.environ.get("APPROACH_DEP_LEVELS", "") == "1"
     t = 0.0
     while t <= 3600 + 900:
         views = {}

@@ -750,6 +750,40 @@ def test_with_departure_control_a_departure_is_stopped_under_an_arrival_in_its_w
     assert free.departures[0]["held_s"] == 0.0 and free.departed_positions(150.0)[0][3] == pytest.approx(7500.0)
 
 
+def test_with_departure_levels_a_departure_is_stopped_a_thousand_feet_below_the_arrival_or_climbs_on():
+    """departure_levels: stopped at the highest whole thousand at least 1,000 ft below the arrival (what is told of it
+    ahead climbs to that level and no further); one already above that level is not stopped at the arrival's own
+    height but climbs on; one stopped stays so as the arrival comes down. Off, it is stopped where it is."""
+    from types import SimpleNamespace
+
+    from approach.sim.world import World
+
+    def flown(levels, arrival, t0=0, until=150):
+        w = World.__new__(World)
+        w.departure_control, w.departure_levels, w.departures = True, levels, [{
+            "cs": "D1", "ready_s": 0.0, "gone_s": 0.0, "track": [
+                (0.0, 0.0, 0.0, 200.0), (60.0, 3.0, 0.0, 3000.0), (120.0, 6.0, 0.0, 6000.0), (180.0, 9.0, 0.0, 9000.0)]}]
+        heights = []
+        for t in range(0, until + 1, 5):
+            w.t = float(t)
+            v = {"A1": arrival(t)} if t >= t0 else {}
+            w._departure_control_tick(v)
+            heights.append(w.departures[0]["alt"])
+        return w, heights
+
+    at = lambda alt: lambda t: SimpleNamespace(cs="A1", x=6.0, y=1.0, alt_ft=alt, target_alt=alt)  # noqa: E731
+    w, heights = flown(True, at(6500.0))
+    assert max(heights) == pytest.approx(5000.0) and w.departures[0]["held_by"] == ["A1"]
+    w, heights = flown(True, at(6500.0), until=90)  # on its way up to it: told as levelling there
+    assert heights[-1] == pytest.approx(4500.0) and w.departed_positions(170.0)[0][3] == pytest.approx(5000.0)
+    # the arrival comes into its way only once it is at 4,750 ft, 350 ft from the arrival's height: it climbs on
+    w, heights = flown(True, at(5100.0), t0=100)
+    assert heights[-1] == pytest.approx(7500.0) and not w.departures[0]["stopped"] and w.departures[0]["held_s"] == 0.0
+    assert flown(False, at(5100.0), t0=100)[1][-1] == pytest.approx(4750.0)  # off: stopped beside it
+    # stopped at 5,000 ft under one at 6,500 ft that then comes down: it stays there
+    assert max(flown(True, lambda t: at(6500.0 if t < 120 else 5900.0)(t))[1]) == pytest.approx(5000.0)
+
+
 def test_an_aircraft_coming_down_a_gatwick_final_is_not_replayed_as_other_traffic():
     """Stage 3: a saved aircraft below 4,000 ft on one of Gatwick's final approaches is one of its arrivals (part of
     a track the arrivals were not given): left out of the other traffic, which the simulated arrivals would
