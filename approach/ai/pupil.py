@@ -830,6 +830,8 @@ class Flight:
         self.guide = os.environ.get("APPROACH_TRAFFIC_GUIDE", "")  # (see _clear_of_traffic) "known", "real" or off
         # APPROACH_GUIDE_PAIRS_S (off): a loss of separation with another arrival this soon is the guide's business too
         self.guide_pairs_s = float(os.environ.get("APPROACH_GUIDE_PAIRS_S") or 0.0)
+        # APPROACH_GUIDE_YIELDS=1 (off): it leaves alone an aircraft the look-ahead has just told something of its own
+        self.guide_yields = os.environ.get("APPROACH_GUIDE_YIELDS", "") == "1"
         self.guided = 0  # how many answers it changed
         # eyes for the traffic (Pupil.eyes): how many columns the network has, or APPROACH_EYES=1 to note them for lessons
         self.n_eyes = getattr(model, "n_eyes", 0)
@@ -1265,6 +1267,15 @@ class Flight:
                 return level
         return told[2]
 
+    def _looked_after(self, cs: str) -> bool:
+        """Whether an answer of the look-ahead's stands for the aircraft now (Trying): it was chosen in copies that flew on
+        for minutes with everyone in them, the traffic too, and looked at the gaps on the final, which the guide does not. With
+        the guide over it (36 hours, 22 December 2026) 8 pairs landed inside their spacing, against none without the guide."""
+        t = self.session.world.t
+        return (any(t < until for _, until in self.forced.get(cs, {}).values())
+                or any(t < d.get(cs, -1e9) for d in (self.off_stack, self.on_way, self.way_plan))
+                or t < (self.closing.get(cs) or [0, -1e9])[1])
+
     def _clear_of_traffic(self, v, want: list[int], told: list[int], ahead) -> list[int] | None:
         """traffic guide (APPROACH_TRAFFIC_GUIDE, off): what the pupil wants of the aircraft, changed as little as keeps it
         clear of the departures in the air and the other traffic over the next three and a half minutes
@@ -1354,7 +1365,7 @@ class Flight:
                     want[2] = level  # no lower than real arrivals fly there
                     k["held"][i, 2] = True
                     self.floored += 1
-            if self.guide:
+            if self.guide and not (self.guide_yields and self._looked_after(vs[i].cs)):
                 if "ahead" not in state:
                     from approach.ai.traffic import Ahead
 

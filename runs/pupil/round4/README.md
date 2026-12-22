@@ -33,6 +33,32 @@ hours, against 7 over 46.
 Of the losses between arrivals that are left, four in five are between two aircraft established on the final approach:
 spacing, which the guide does not look at. Between two aircraft being vectored there are next to none.
 
+## With the look-ahead
+
+The guide (pairs of arrivals 120 s ahead) with the look-ahead, without foresight, on the 36 judging hours, 762 arrivals
+(`with_the_look_ahead.json`; the others in `../round3/thirty_six_hours.json`):
+
+| | With foresight | Without, no guide (`seen_ahead`) | With the margin | With the margin and the guide |
+| --- | --- | --- | --- | --- |
+| Losses between arrivals | 1 | 1 | 3 | 0 |
+| Losses with departures | 0 | 2 | 1 | 2 |
+| Losses with other traffic | 1 | 4 | 2 | 1 |
+| Every loss | 2 | 7 | 6 | 3 |
+| Close calls | 3 | 8 | 8 | 8 |
+| Go-arounds | 3 | 8 | 6 | 1 |
+| Pairs inside the spacing | 2 | 0 | 2 | 8 |
+| Not landed | 6 | 6 | 6 | 0 |
+| Minutes per arrival | 18.83 | 19.06 | 19.25 | 18.49 |
+
+Losses 7 to 3 is not beyond chance (t -1.1); go-arounds 8 to 1 are (t -2.2), and so, the wrong way, are the pairs inside their spacing,
+0 to 8 (t +3.2), one in each of eight hours. The time is hour 67, which jammed in every other version (32 minutes an arrival, 18 with
+the guide); without it the guide is 0.2 minutes quicker than no guide and level with foresight. Two of the three losses came
+60 and 70 s after the arrival was handed over.
+
+The likely cause of the pairs: the look-ahead chooses a heading or a level in copies, with the gaps on the final among what it
+looks at, and the guide, which does not look at them, then changed it. `APPROACH_GUIDE_YIELDS=1` leaves alone an aircraft the
+look-ahead has just told something of its own (`pipe20.sh`).
+
 ## Eyes, and lessons
 
 `collect.py` flies the network alone with the guide on training hours and keeps every step; `learn4.py` teaches it the

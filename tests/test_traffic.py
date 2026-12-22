@@ -115,3 +115,10 @@ def test_the_columns_say_which_levels_and_headings_meet_the_traffic():
     cols = columns(Ahead(_world({}), [level, other]), level, 0.0)
     assert not any(cols[:25]) and cols[25] > 0.4 and cols[25 + 13 + 3] == 0.0  # head on; turned east, clear
     assert columns(Ahead(world, [v]), _view(phase="vectoring", cleared="26L"), 0.0) == [0.0] * N_EYES
+
+
+def test_the_guide_can_leave_the_look_aheads_answers_alone():
+    f = SimpleNamespace(session=SimpleNamespace(world=SimpleNamespace(t=100.0)), forced={"AAA1": {1: (7, 160.0)}, "BBB2": {1: (7, 90.0)}},
+                        off_stack={}, on_way={"CCC3": 300.0}, way_plan={}, closing={"DDD4": [7, 130.0, 1.0]})
+    after = {cs: P.Flight._looked_after(f, cs) for cs in ("AAA1", "BBB2", "CCC3", "DDD4", "EEE5")}
+    assert after == {"AAA1": True, "BBB2": False, "CCC3": True, "DDD4": True, "EEE5": False}
