@@ -804,7 +804,7 @@ class Flight:
         self.judged: dict[str, float] = {}  # the judge's mark for each aircraft at the last step (a network with one)
         self.orders: list[list[str]] = []  # the aircraft of each step, in the order of its rows
         self.blocked = self.spoken = self.disturbed = 0
-        self.real_floors = os.environ.get("APPROACH_REAL_FLOORS", "") == "1"  # (see _above_real)
+        self.real_floors = float(os.environ.get("APPROACH_REAL_FLOORS") or 0.0)  # (see _above_real)
         self.floored = 0  # how many times a level wanted was raised for it, or left out
         # a pupil with the stack levels among its cues learnt speaking to one aircraft at a time, and flies so
         self.one = model is not None and model.seq >= TURNS_FROM
@@ -1196,11 +1196,14 @@ class Flight:
         return want[2] > told[2] if told[2] else (want[2] + 1) * 1000 > v.alt_ft + 300.0
 
     def _above_real(self, v, want: list[int], told: list[int]) -> int:
-        """real_floors (APPROACH_REAL_FLOORS=1, off): the level the pupil wants for the aircraft, or the lowest above it
+        """real_floors (APPROACH_REAL_FLOORS, in feet; off): the level the pupil wants for the aircraft, or the lowest above it
         that keeps the aircraft no lower than real arrivals fly (approach.data.arrival_floors, less FLOOR_LEEWAY_FT) on
         its way over the next FLOOR_FOR_S, coming down at FLOOR_FPM: on the heading wanted, or straight to its fix and
         there from then on. What it has been told already where only that does. Not one cleared for the approach,
-        going around or in an emergency."""
+        going around or in an emergency. Floors lower than ``real_floors`` are left out. With every floor counted
+        (1), an arrival was kept high on its base leg, where nothing climbs under it, met the final approach too high
+        to be cleared and flew through it; every one of the 44 losses with other aircraft under a floor (80 hours, the
+        network alone, 22 December 2026) was under one of 6,500 ft or more."""
         if (not want[2] or v.phase != "vectoring" or v.cleared or v.loc or getattr(v, "emergency", False)
                 or (want[0] or told[0]) == 6):
             return want[2]
@@ -1224,7 +1227,8 @@ class Flight:
                 hdg += max(-3.0 * FLOOR_STEP_S, min(3.0 * FLOOR_STEP_S, off))
                 x += (v.tas_kt * math.sin(math.radians(hdg)) + v.wind_e_kt) * miles
                 y += (v.tas_kt * math.cos(math.radians(hdg)) + v.wind_n_kt) * miles
-            way.append(floor_at(world.airport.icao, self.geo["runway"], x, y) - FLOOR_LEEWAY_FT)
+            floor = floor_at(world.airport.icao, self.geo["runway"], x, y)
+            way.append(floor - FLOOR_LEEWAY_FT if floor >= self.real_floors else 0.0)
         for level in range(want[2], N_ALT):
             ft = (level + 1) * 1000.0
             if ft >= stands - 100.0:

@@ -2589,7 +2589,7 @@ def test_with_real_floors_an_arrival_is_brought_down_no_lower_than_real_arrivals
 
     airport, geo = P.airport(), P.geometry("26L")
     monkeypatch.setattr(arrival_floors, "floor_at", lambda icao, runway, x, y: 8000.0 if x > 10.0 else 3000.0)
-    flight = SimpleNamespace(session=SimpleNamespace(world=SimpleNamespace(airport=airport)), geo=geo)
+    flight = SimpleNamespace(session=SimpleNamespace(world=SimpleNamespace(airport=airport)), geo=geo, real_floors=1.0)
 
     def level(want, x=30.0, alt=11000.0, stands=11000.0, hdg=360.0, mode=1, told=10, **kw):
         v = SimpleNamespace(**{**dict(cs="AAA1", x=x, y=0.0, hdg=hdg, target_hdg=hdg, alt_ft=alt, target_alt=stands, tas_kt=300.0,
@@ -2608,6 +2608,8 @@ def test_with_real_floors_an_arrival_is_brought_down_no_lower_than_real_arrivals
     assert level(P.alt_class(12000), alt=8000.0, stands=8000.0) == P.alt_class(12000)  # a climb is not its business
     # bound for WILLO, west of the line, 15 NM away: over the line three minutes from now, too soon for 5,000 ft
     assert level(P.alt_class(5000), x=28.0, mode=2) > P.alt_class(7000)
+    flight.real_floors = 8500.0  # floors lower than this left out
+    assert level(P.alt_class(5000)) == P.alt_class(5000)
 
 
 def test_the_real_floors_are_lower_nearer_the_final():
