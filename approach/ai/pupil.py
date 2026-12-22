@@ -89,6 +89,7 @@ from torch import nn
 
 from approach import scoring, wake
 from approach.airports import egkk
+from approach.geo import heading_difference
 from approach.instructions import Instruction
 
 FIXES = ("WILLO", "TIMBA")  # the two stacks
@@ -803,6 +804,8 @@ class Flight:
         self.judged: dict[str, float] = {}  # the judge's mark for each aircraft at the last step (a network with one)
         self.orders: list[list[str]] = []  # the aircraft of each step, in the order of its rows
         self.blocked = self.spoken = self.disturbed = 0
+        self.real_floors = os.environ.get("APPROACH_REAL_FLOORS", "") == "1"  # (see _above_real)
+        self.floored = 0  # how many times a level wanted was raised for it, or left out
         # a pupil with the stack levels among its cues learnt speaking to one aircraft at a time, and flies so
         self.one = model is not None and model.seq >= TURNS_FROM
         self.offsets = heading_offsets()
@@ -1192,6 +1195,44 @@ class Flight:
                     and v.alt_ft >= CLIMB_FROM_FT)
         return want[2] > told[2] if told[2] else (want[2] + 1) * 1000 > v.alt_ft + 300.0
 
+    def _above_real(self, v, want: list[int], told: list[int]) -> int:
+        """real_floors (APPROACH_REAL_FLOORS=1, off): the level the pupil wants for the aircraft, or the lowest above it
+        that keeps the aircraft no lower than real arrivals fly (approach.data.arrival_floors, less FLOOR_LEEWAY_FT) on
+        its way over the next FLOOR_FOR_S, coming down at FLOOR_FPM: on the heading wanted, or straight to its fix and
+        there from then on. What it has been told already where only that does. Not one cleared for the approach,
+        going around or in an emergency."""
+        if (not want[2] or v.phase != "vectoring" or v.cleared or v.loc or getattr(v, "emergency", False)
+                or (want[0] or told[0]) == 6):
+            return want[2]
+        first, stands = (want[2] + 1) * 1000.0, float(v.target_alt)
+        if first >= min(stands, v.alt_ft) - 100.0:
+            return want[2]
+        from approach.data.arrival_floors import floor_at
+
+        world, mode = self.session.world, want[0] or told[0]
+        fix = world.airport.xy(world.airport.holds[FIXES[mode % 2]].position) if mode in (2, 3, 4, 5) else None
+        turn_to = hdg_value(want[1], self.geo) if want[1] else v.target_hdg
+        x, y, hdg, way = v.x, v.y, v.hdg, []
+        for _ in range(int(FLOOR_FOR_S / FLOOR_STEP_S)):
+            miles = FLOOR_STEP_S / 3600.0
+            if fix is not None:
+                left = math.hypot(fix[0] - x, fix[1] - y)
+                f = min(1.0, v.gs_kt * miles / left) if left > 0.1 else 1.0
+                x, y = x + (fix[0] - x) * f, y + (fix[1] - y) * f
+            else:
+                off = heading_difference(turn_to, hdg)
+                hdg += max(-3.0 * FLOOR_STEP_S, min(3.0 * FLOOR_STEP_S, off))
+                x += (v.tas_kt * math.sin(math.radians(hdg)) + v.wind_e_kt) * miles
+                y += (v.tas_kt * math.cos(math.radians(hdg)) + v.wind_n_kt) * miles
+            way.append(floor_at(world.airport.icao, self.geo["runway"], x, y) - FLOOR_LEEWAY_FT)
+        for level in range(want[2], N_ALT):
+            ft = (level + 1) * 1000.0
+            if ft >= stands - 100.0:
+                break
+            if all(max(ft, v.alt_ft - FLOOR_FPM * (n + 1) * FLOOR_STEP_S / 60.0) >= low for n, low in enumerate(way)):
+                return level
+        return told[2]
+
     def _pick(self, logits, i: int, told: list[int]) -> list[int]:
         """What the pupil wants of aircraft i: the likeliest answer of each kind; with ``steady``, a small change to
         what stands waits until the pupil is surer of it (a change of what the aircraft is doing, a real turn and a
@@ -1245,6 +1286,12 @@ class Flight:
             if self._no_climb(vs[i], want, told[i]):
                 want[2] = told[i][2]  # on a way straight in, or with no_climbs: not told to climb
                 k["held"][i, 2] = True
+            if self.real_floors:
+                level = self._above_real(vs[i], want, told[i])
+                if level != want[2]:
+                    want[2] = level  # no lower than real arrivals fly there
+                    k["held"][i, 2] = True
+                    self.floored += 1
             if self._waits(vs[i], by_cs, told[i]):
                 want[0], want[1] = 1, told[i][1]  # room for another on a way in: on its heading until that one is on
                 k["held"][i, 0] = k["held"][i, 1] = True
@@ -1698,6 +1745,9 @@ def kept_arrangement(path) -> nn.Module:
 
 FREE_LEVEL_S = 240.0  # a free level given after a refused hold or direct is the pupil's answer for this long (_free_level)
 CLIMB_FT = 300.0  # no_climbs: a level this far or more above where an aircraft is is a climb (less: a descent stopped)
+# real_floors (_above_real): a descent is looked at this far ahead, at this rate, and the floor is the real arrivals'
+# lowest twentieth less this (their heights are pressure altitudes, a few hundred feet either side of the level flown)
+FLOOR_FOR_S, FLOOR_STEP_S, FLOOR_FPM, FLOOR_LEEWAY_FT = 180.0, 10.0, 1500.0, 300.0
 CLIMB_FROM_FT = 2700.0  # no_climbs: below this an aircraft may be climbed (an approach broken off low down)
 
 
@@ -3574,6 +3624,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         or os.environ.get("APPROACH_CLOSURE_HOLD", "") != "" else {}),
                      **({"stack_steps": len(ctl.steps) + (len(first["ctl"].steps) if first else 0)}
                         if stack_steps else {}),
+                     **({"levels_raised": ctl.floored} if ctl.real_floors else {}),
                      **({"stalls_taken_in": len(ctl.stalls) + (len(first["ctl"].stalls) if first else 0)}
                         if stall_guard_s else {}),
                      **({"avoiding_actions": len(ctl.avoided) + (len(first["ctl"].avoided) if first else 0)}

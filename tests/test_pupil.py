@@ -2580,3 +2580,38 @@ def test_trying_margin_is_standard(monkeypatch, tmp_path):
             pupil.main()
         assert given["trying_margin_nm"] == margin
     assert pupil.TRY_MARGIN_NM == 0.4
+
+
+def test_with_real_floors_an_arrival_is_brought_down_no_lower_than_real_arrivals_fly(monkeypatch):
+    """The level wanted is raised to the lowest that keeps the aircraft above the real arrivals' floor on its way over
+    the next three minutes; nothing is told where only the level it has does; the approach is left alone."""
+    from approach.data import arrival_floors
+
+    airport, geo = P.airport(), P.geometry("26L")
+    monkeypatch.setattr(arrival_floors, "floor_at", lambda icao, runway, x, y: 8000.0 if x > 10.0 else 3000.0)
+    flight = SimpleNamespace(session=SimpleNamespace(world=SimpleNamespace(airport=airport)), geo=geo)
+
+    def level(want, x=30.0, alt=11000.0, stands=11000.0, hdg=360.0, mode=1, told=10, **kw):
+        v = SimpleNamespace(**{**dict(cs="AAA1", x=x, y=0.0, hdg=hdg, target_hdg=hdg, alt_ft=alt, target_alt=stands, tas_kt=300.0,
+                                      gs_kt=300.0, wind_e_kt=0.0, wind_n_kt=0.0, phase="vectoring", cleared=None,
+                                      loc=False, emergency=False), **kw})
+        return P.Flight._above_real(flight, v, [mode, 0, want, 0], [1, 5, told, 0])
+
+    assert level(P.alt_class(5000)) == P.alt_class(8000)  # flying north, east of the line: 8,000 ft and no lower
+    assert level(P.alt_class(9000)) == P.alt_class(9000)  # above it: as wanted
+    assert level(P.alt_class(5000), x=0.0) == P.alt_class(5000)  # west of it: as wanted
+    assert level(P.alt_class(5000), alt=8000.0, stands=8000.0, told=P.alt_class(8000)) == P.alt_class(8000)  # it stays
+    # flying west with 3 NM to go to the line: down there before it is 3,000 ft lower
+    assert level(P.alt_class(5000), x=13.0, hdg=270.0) == P.alt_class(5000)
+    assert level(P.alt_class(5000), mode=6) == P.alt_class(5000)  # cleared for the approach
+    assert level(P.alt_class(5000), emergency=True) == P.alt_class(5000)
+    assert level(P.alt_class(12000), alt=8000.0, stands=8000.0) == P.alt_class(12000)  # a climb is not its business
+    # bound for WILLO, west of the line, 15 NM away: over the line three minutes from now, too soon for 5,000 ft
+    assert level(P.alt_class(5000), x=28.0, mode=2) > P.alt_class(7000)
+
+
+def test_the_real_floors_are_lower_nearer_the_final():
+    from approach.data.arrival_floors import floor_at
+
+    assert floor_at("EGKK", "26L", 25.0, 0.0) > floor_at("EGKK", "26L", 12.0, 0.0) > 0.0
+    assert floor_at("EGKK", "26L", 0.0, 30.0) == 0.0 == floor_at("EGKK", "26L", 200.0, 0.0)  # no arrivals there
