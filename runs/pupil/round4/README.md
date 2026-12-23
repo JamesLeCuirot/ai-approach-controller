@@ -77,6 +77,13 @@ As many losses and go-arounds as with foresight. The pairs inside their spacing 
 chance (t +2.4), against foresight not (t +1.1). Hour 67 cleared again. Both losses are with departures the simulated
 departure controller had stopped, whose climb had been guessed 2,000 ft or more too high two minutes before.
 
+With the departure rule on top (`APPROACH_DEP_LEVELS=1`: the simulated departure controller stops a departure 1,000 ft clear of an
+arrival, where it used to stop it wherever it was; `pipe21.sh`, `with_the_look_ahead_and_the_departure_rule.json`), the same 36
+hours beside the last column above: 1 loss against 2, 5 close calls against 9, 2 go-arounds against 3, 5 pairs inside their spacing
+either way, 18.56 minutes against 18.51: level or better, within chance. What is beyond it is the departures: 6 held on their
+climb for 13 minutes in all, against 30 for 72 (t -4.1). Under the real arrivals the old rule stops 3 of 162 real departures,
+this one none. The loss left came 60 s after the arrival was handed over.
+
 ## Eyes, and lessons
 
 `collect.py` flies the network alone with the guide on training hours and keeps every step; `learn4.py` teaches it the
