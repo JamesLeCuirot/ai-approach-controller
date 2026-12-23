@@ -97,6 +97,9 @@ to its approach speed first. Two answers were tried:
   speeds, and the second one is slowed early, never below 160 kt, where that is less than the minimum and this much room. The network
   alone with the guide, 80 hours: pairs inside their spacing 109 to 64 with no room to spare (t -4.0) and 77 with 0.2 NM (t -3.1); every
   loss 64 to 55 and 45; not landed 7 to 0; 17.87 minutes an arrival to 17.64 and 17.71.
+  With the look-ahead, on 16 of the 36 hours beside the guide and the departure rule alone, it is no gain: 4 pairs against 5, 2 losses
+  against 1, 6 close calls against 1, 18.41 minutes against 18.31. The look-ahead manages the speeds on the final already. Stopped there
+  (`with_the_look_ahead_slowed_early_on_the_final.json`); it stays off, and is of use only to the network flying alone.
 
 ## Eyes, and lessons
 
