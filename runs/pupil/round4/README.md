@@ -119,7 +119,24 @@ standard of 21 December, which has foresight, on six judging-day hours of each s
 Minutes by surprise: closed runway 20.75 / 21.55, landing rate 18.77 / 19.53, emergency 17.77 / 18.38, storms 17.17 / 16.98, change of runway
 19.47 / 19.58. Safety is level as far as 30 hours can tell; the time is not. No aircraft went into a storm cell. The first start of these flights had left
 the closures, rates and emergencies out (`gate.py` flies its own sessions, and they are drawn into the command line's): stopped
-within minutes and none of it kept. The same hours without foresight and without the guide (`pipe27.sh`) will say which of the two the time is.
+within minutes and none of it kept. 
+The same 30 hours without foresight and without the guide, the margin or the departure rule (`pipe27.sh`, `sur3_score.py`), and all 66 hours together (these
+and the 36 above, 1,327 arrivals):
+
+| | Surprises: foresight / no guide / proposed | All 66 hours: foresight / no guide / proposed |
+| --- | --- | --- |
+| Losses of separation | 1 / 6 / 2 | 3 / 13 / 3 (proposed less no guide t -2.3) |
+| of them with departures or other traffic | 0 / 5 / 1 | 1 / 11 / 2 (t -2.4) |
+| Close calls | 3 / 2 / 6 | 6 / 10 / 11 |
+| Go-arounds | 5 / 3 / 9 (t +2.0) | 8 / 11 / 11 |
+| Pairs inside the spacing | 7 / 6 / 4 | 9 / 6 / 9 |
+| Departures held on their climb | 25 / 25 / 9 | 64 / 64 / 15 (t -4.7) |
+| Not landed | 0 / 0 / 0 | 6 / 6 / 0 |
+| Minutes per arrival | 18.78 / 18.90 / 19.21 | 18.81 / 18.99 / 18.85 |
+
+Losing foresight costs ten losses of separation over the 66 hours, and what is proposed wins them all back in the same time per arrival. (The guide and
+the departure rule were settled on the 36, which so flatter them; the 30 were fresh.) What it costs is in the surprises: 0.3 minutes an arrival against no
+guide (t +1.6), most of it in emergencies (17.50 to 18.38), and go-arounds in closures.
 
 ## Eyes, and lessons
 
