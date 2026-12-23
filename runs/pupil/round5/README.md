@@ -42,4 +42,16 @@ beside the AI's own copy of it. It happened to three aircraft in the two hours (
 | Off | 0 / 1 / 0 | 0 | 18.92 |
 | 60 s | 0 / 0 / 0 | 0 | 18.72 |
 
-Next: 60 s with the look-ahead on the 36 judging hours, beside the standard on the same hours (`pipe43.sh`).
+**With the look-ahead** (`pipe43.sh`), no harm either:
+
+| 36 judging hours, 762 arrivals, with the look-ahead | Off (the standard) | 60 s |
+| --- | --- | --- |
+| Landed | 762 | 762 |
+| Losses: arrivals / departures / other traffic | 0 / 1 / 0 | 0 / 1 / 0 |
+| Close calls | 5 | 6 |
+| Go-arounds | 2 | 3 |
+| Pairs landing too close | 5 | 5 |
+| Minutes per arrival | 18.69 | 18.76 |
+
+The gain is for shadow mode, where no departure controller holds a departure clear of the AI's copies. It was built after seeing the loss it
+cures, so those two live hours cannot show that it holds in general. Proposed as part of the standard at 60 s; the user decides.
