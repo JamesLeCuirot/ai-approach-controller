@@ -179,3 +179,28 @@ between arrivals over the 80 hours against 56, 102 and 97 pairs inside the spaci
 an arrival: the right way, but small, and within chance.
 
 The scripts are kept as they were run, with the paths of the machine they ran on.
+
+## The new standard checked (23 December)
+
+- **The code.** With the new rules off, both check flights equal their records, and with yesterday's standard they equal yesterday's
+  check. Judging hours 13 and 16 and closed-runway hour 305 come out as measured before, on every figure. All 298 tests pass.
+- **The two check hours with the new standard:** 15 of 15 at 15.3 minutes an arrival (15.4 before), and 23 of 23 with one
+  go-around at 18.3 (none, 17.8). They have no departures or other traffic, so only the guide's other half, pairs of arrivals, acts.
+- **The recorded live hours of 6 December in shadow mode,** each flown with two sets of crews, as on 21 December:
+
+| Four flights, 74 arrivals | Landed | Losses: arrivals / departures / other traffic | Go-arounds | Minutes per arrival |
+| --- | --- | --- | --- | --- |
+| The standard of 21 December | 74 | 0 / 0 / 1 | 0 | 19.53 |
+| The new standard | 74 | 0 / 1 / 1 | 0 | 19.05 |
+
+- **The loss with a departure:** the arrival crossed 1,800 ft above it. It had been level at 5,300 ft and then climbed at up to
+  3,900 ft a minute, faster than guessed, and they were 730 ft apart as they came 2.8 NM apart, moving away. Live, no
+  departure controller holds a departure for our copy: the real one was kept clear of the real arrival.
+- **The loss with other traffic** was with a real Gatwick arrival the spotter had missed, which flew as other traffic until it
+  was on the final.
+- **A hole found on the way: traffic nobody is shown.** Other traffic is kept only within 10 NM of the RMAs
+  (`NEAR_RMA_NM`), on the grounds that arrivals can't leave them. They are handed over at 40 NM, outside. In these hours
+  they spent 5 to 14% of their time out there. In three of the eight flights (one with the old standard, two with the new) an
+  arrival met BAW7TG, climbing out of Heathrow, 27 NM out (1.7 to 2.4 NM, less than 900 ft): the AI was never shown it and the score did not
+  count it. The real controllers had none. The recorded hours are the same, for every entrant and for the real controllers' rows.
+
