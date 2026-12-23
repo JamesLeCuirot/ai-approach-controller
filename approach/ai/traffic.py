@@ -14,7 +14,7 @@ import math
 import numpy as np
 
 from approach.response import median_pilot
-from approach.sim.world import descent_rate_at, speed_factor
+from approach.sim.world import PREDICT_STEP_S, descent_rate_at, speed_factor
 
 STEP_S, LOOK_S = 10.0, 210.0
 NEED_NM, NEED_FT = 3.3, 1100.0  # nearer than both of these is trouble: the minima and a little
@@ -28,9 +28,10 @@ LATER_S = 40.0  # where nothing stays clear, a change has to put the loss off by
 class Ahead:
     """Where the traffic will be over the next LOOK_S, and the arrivals as they have been told, at one moment.
     ``real``: where the traffic really went (to teach from, and to see what knowing it would be worth); otherwise as it is
-    known now (World.foreseen)."""
+    known now (World.foreseen). ``spread_s`` (0): for this many seconds it is not taken to be at the height it is likeliest
+    to have but anywhere between the heights aircraft like it had by then (World.height_spread)."""
 
-    def __init__(self, world, views: list, real: bool = False):
+    def __init__(self, world, views: list, real: bool = False, spread_s: float = 0.0):
         self.world, self.icao, self.views = world, world.airport.icao, views
         self.n = int(LOOK_S / STEP_S)
         at: dict[str, np.ndarray] = {}
@@ -45,6 +46,15 @@ class Ahead:
             world.foresight = was
         self.traffic = np.array(list(at.values())) if at else np.zeros((0, self.n, 3))
         self.names = list(at)
+        self.low, self.high = self.traffic[..., 2], self.traffic[..., 2]
+        if spread_s and at and not real:
+            steps = STEP_S * np.arange(1, self.n + 1)
+            self.low, self.high = self.low.copy(), self.high.copy()
+            for cs, off in world.height_spread().items():
+                if cs in at:
+                    row, t = self.names.index(cs), PREDICT_STEP_S * np.arange(len(off) + 1)
+                    for side, k in ((self.low, 0), (self.high, 1)):
+                        side[row] += np.where(steps <= spread_s, np.interp(steps, t, [0.0, *off[:, k]]), 0.0)
         pilot = median_pilot(self.icao)
         self.profile = tuple(float(x) for x in pilot.descent_profile[0])
         self.told: dict[str, tuple] = {}
@@ -95,7 +105,7 @@ class Ahead:
 
     def meets(self, way: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
         """Seconds until it would lose separation with one of the traffic (LOOK_S and a step: not in the look)."""
-        return self._soonest(way, low, high, self.traffic[..., :2], self.traffic[..., 2], self.traffic[..., 2])
+        return self._soonest(way, low, high, self.traffic[..., :2], self.low, self.high)
 
     def meets_arrival(self, v, way: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
         """The same with another arrival, each as it has been told."""

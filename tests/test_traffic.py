@@ -193,3 +193,42 @@ def test_miles_to_go_by_the_usual_way_round():
     x, y = airport.centreline_point("26L", 5.0, 6.0)
     assert abs(ahead.to_go(x, y) - 23.0) < 0.4  # 5 NM out on a downwind 6 NM to the side: 6 on, 6 across, 11 in
     assert ahead.to_go(*airport.centreline_point("26L", 20.0, 6.0)) > ahead.to_go(*airport.centreline_point("26L", 14.0, 6.0))
+
+
+def test_the_guide_can_allow_for_the_heights_the_traffic_may_have():
+    """APPROACH_GUIDE_SPREAD_S (off): a departure level at 5,000 ft that others like it climbed from is, for so long
+    ahead, anywhere up to where they had got to."""
+    import numpy as np
+
+    world = _world({"DEP1": lambda t: (30.0, 6.0, 5000.0)})  # under its way a minute and a half on
+    world.height_spread = lambda: {"DEP1": np.array([(-100.0 * n, 200.0 * n) for n in range(1, 21)])}
+    v = _view(alt=8000.0, to=7000.0)
+    assert _guide(world, v, 7000.0)[1] is None  # 2,000 ft over it, if it stays where it is
+    ahead = Ahead(world, [v], spread_s=120.0)
+    assert ahead.high[0, 5] == 5800.0 and ahead.low[0, 5] == 4600.0  # a minute on
+    assert ahead.high[0, 11] == 6600.0 and ahead.high[0, 12] == 5000.0  # and only for so long
+    way = ahead.way(v, 360.0)
+    assert ahead.meets(way, *ahead.heights(v, 7000.0)) < 120.0 < LOOK_S < ahead.meets(way, *ahead.heights(v, 8000.0))
+    assert Ahead(world, [v], real=True, spread_s=120.0).high[0, 5] == 5000.0  # (where it really went needs none)
+
+
+def test_how_far_the_heights_of_aircraft_like_it_spread():
+    """approach.data.ahead: the band is round the middle, wider the further ahead, and nothing where too few are like
+    it; the simulated world gives it for a departure only where no departure controller holds it clear."""
+    import numpy as np
+    from approach.data.ahead import FOR_STEPS, library
+    from approach.sim.world import PREDICT_STEP_S, World
+
+    lib = library("EGKK")
+    k = int(np.flatnonzero(np.abs(lib.at["departure"][lib.start["departure"], 2] - 5000.0) < 200.0)[500])
+    i = lib.start["departure"][k]
+    now = [*lib.at["departure"][i], *(lib.at["departure"][i] - lib.at["departure"][i - 1]) / PREDICT_STEP_S]
+    off = lib.spread("departure", [now, [500.0, 500.0, 5000.0, 0.0, 0.0, 0.0]])
+    assert off.shape == (2, FOR_STEPS, 2) and (off[..., 0] <= 0.0).all() and (off[..., 1] >= 0.0).all()
+    assert (off[1] == 0.0).all() and np.ptp(off[0, 3]) > np.ptp(off[0, 0]) > 0.0
+    track = [(float(t), now[0] + now[3] * t, now[1] + now[4] * t, now[2] + now[5] * t) for t in range(0, 61, 5)]
+    world = SimpleNamespace(t=60.0, airport=P.airport(), seen_s=0.0, departure_control=False, others=[],
+                            departures=[{"cs": "DEP1", "gone_s": 0.0, "track": track}, {"cs": "DEP2", "gone_s": None, "track": track}])
+    assert set(World.height_spread(world)) == {"DEP1"}
+    world.departure_control = True
+    assert World.height_spread(world) == {}

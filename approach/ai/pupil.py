@@ -832,6 +832,8 @@ class Flight:
         self.guide_pairs_s = float(os.environ.get("APPROACH_GUIDE_PAIRS_S") or 0.0)
         # APPROACH_GUIDE_MILES (0): what a mile more to go counts as when it picks a turn (approach.ai.traffic.guide)
         self.guide_miles = float(os.environ.get("APPROACH_GUIDE_MILES") or 0.0)
+        # APPROACH_GUIDE_SPREAD_S (off): for this long ahead the traffic may be at any height aircraft like it had by then
+        self.guide_spread_s = float(os.environ.get("APPROACH_GUIDE_SPREAD_S") or 0.0)
         # APPROACH_GUIDE_YIELDS=1 (off): it leaves alone an aircraft the look-ahead has just told something of its own
         self.guide_yields = os.environ.get("APPROACH_GUIDE_YIELDS", "") == "1"
         self.guided = 0  # how many answers it changed
@@ -1377,7 +1379,8 @@ class Flight:
                     from approach.ai.traffic import Ahead
 
                     seen = getattr(self, "_ahead", None) if self.note_eyes and self.guide != "real" else None
-                    state["ahead"] = seen or Ahead(self.session.world, vs, real=self.guide == "real")
+                    state["ahead"] = seen or Ahead(self.session.world, vs, real=self.guide == "real",
+                                                    spread_s=self.guide_spread_s)
                 clear = self._clear_of_traffic(vs[i], want, told[i], state["ahead"])
                 if clear is not None:
                     for kind in range(3):

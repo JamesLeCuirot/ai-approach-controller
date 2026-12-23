@@ -1310,6 +1310,22 @@ class World:
                 first = dict(zip(at, library(self.airport.icao).next(kind, list(at.values()), hold, draw)))
         return [projected(tr, now, hold, first.get(k, ()), seen) for k, (tr, now) in enumerate(tracks)]
 
+    def height_spread(self) -> dict[str, list]:
+        """How far below and above where it is projected to be each of the other traffic may be (approach.data.ahead,
+        Ahead.spread: every PREDICT_STEP_S from now), and each departure in the air where no departure controller keeps
+        it clear of the arrivals (departure_control: live, or without it)."""
+        from approach.data.ahead import library
+
+        gone = [] if self.departure_control else [d for d in self.departures if d["gone_s"] is not None and d["track"]]
+        out = {}
+        for kind, of, seen in (("departure", [(d["cs"], d["track"], self.t - d["gone_s"]) for d in gone], 0.0),
+                               ("traffic", [(o["cs"], o["track"], self.t) for o in self.others], self.seen_s)):
+            now = ((cs, *known(tr, t, seen)) for cs, tr, t in of)
+            at = {cs: (*past[-1][1:], *v) for cs, past, v in now if past}
+            if at:
+                out.update(zip(at, library(self.airport.icao).spread(kind, list(at.values()))))
+        return out
+
     def forget_ahead(self, seed: int | None = None) -> None:
         """In a look-ahead's copy, without foresight: from here on the departures and the other traffic fly as they
         are projected to, not as they really went (which nobody knew when the copy was made). ahead "drawn": each

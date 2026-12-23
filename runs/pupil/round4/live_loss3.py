@@ -47,4 +47,4 @@ for kind in ("departures","others"):
             past,vel=known(rows,max(t,rows[-1][0]) if rows[-1][0]>=t-30 else t,120.0)
             if not past: print("  at",t,"nothing known"); continue
             nx=library("EGKK").next("traffic" if kind=="others" else "departure",[(*past[-1][1:],*vel)],60.0)[0]
-            print("  at",t,"known as",k,[round(z,1) for z in past[-1][1:]],"climb",round(vel[2]*60),"guess +60,+120",[[round(float(z),1) for z in nx[i]] for i in (5,11) if i<len(nx)],"really",[tuple(round(z,1) for z in at(W[d],t+q)) for q in (60,120) if at(W[d],t+q)])
+            print("  at",t,"known as",k,[round(z,1) for z in past[-1][1:]],"climb",round(vel[2]*60),"guess +60,+120",[[round(float(z),1) for z in nx[i]] for i in (3,7) if i<len(nx)],"really",[tuple(round(z,1) for z in at(W[d],t+q)) for q in (60,120) if at(W[d],t+q)])

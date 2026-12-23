@@ -30,6 +30,7 @@ FOR_STEPS = 20  # five minutes
 NEIGHBOURS = 20
 ENOUGH = 5  # with fewer neighbours than this within FAR, or still flying at a step, the aircraft goes straight on
 FAR = 2.5  # in the units of SCALE
+TENTH = 10  # percent of the neighbours left out at either end of the spread of their heights (spread)
 GAP_S = 60.0  # a saved track is read only between points no further apart than this
 # How alike two aircraft are: 1 is 1.5 NM, 700 ft, 0.35 NM a minute (21 kt) or 700 ft a minute apart. (x, y, alt, and
 # their rates a second.)
@@ -128,6 +129,24 @@ class Ahead:
                 else:
                     q = here + rate * STEP_S * (1.0, 1.0, float((n + 1) * STEP_S <= hold_s))
                 here = out[a, n] = np.array([q[0], q[1], max(0.0, q[2])])
+        return out
+
+
+    def spread(self, kind: str, now: np.ndarray) -> np.ndarray:
+        """How far below and above the middle of its neighbours an aircraft may be in height, at each of the FOR_STEPS
+        steps (rows, steps, 2: ft, the first never above 0, the second never below): their lowest and highest TENTH. 0
+        with fewer than ENOUGH of them. On eight judging days the height of a departure flying level was more than
+        1,000 ft from the middle after a minute 14% of the time, and 1.8% of the time from the band."""
+        now = np.atleast_2d(np.asarray(now, float))
+        dist, idx = self.tree[kind].query(now * SCALE, k=NEIGHBOURS)
+        i = self.start[kind][np.minimum(idx, len(self.start[kind]) - 1)]
+        up = self.at[kind][i[..., None] + np.arange(1, FOR_STEPS + 1), 2] - self.at[kind][i, 2][:, :, None]
+        up[dist > FAR] = np.nan
+        up = np.where(np.maximum.accumulate(np.isnan(up), axis=2), np.nan, up)
+        out = np.zeros((len(now), FOR_STEPS, 2))
+        for a, n in zip(*np.nonzero((~np.isnan(up)).sum(axis=1) >= ENOUGH)):
+            low, mid, high = np.nanpercentile(up[a, :, n], (TENTH, 50, 100 - TENTH))
+            out[a, n] = min(0.0, low - mid), max(0.0, high - mid)
         return out
 
 
