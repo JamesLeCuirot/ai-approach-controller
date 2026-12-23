@@ -84,6 +84,20 @@ either way, 18.56 minutes against 18.51: level or better, within chance. What is
 climb for 13 minutes in all, against 30 for 72 (t -4.1). Under the real arrivals the old rule stops 3 of 162 real departures,
 this one none. The loss left came 60 s after the arrival was handed over.
 
+### The pairs that land too close
+
+The five left with the guide and the departure rule were flown again with everything kept (`keeping.py`, `kept_gaps.py`): 2.79,
+2.81, 2.94, 2.95 and 2.95 NM at landing. They had joined the final properly spaced, and closed up because the one ahead slowed
+to its approach speed first. Two answers were tried:
+
+* `APPROACH_GAP_MARGIN_NM=0.3`: the look-ahead counts a pair as too close with up to 0.3 NM more than the minimum between them. Over four
+  hours the pairs went from 3 to 1, but the look-ahead made nearly twice the changes, every hour was slower (19.4 minutes against 18.4) and
+  there was a loss of separation and a go-around. Stopped.
+* `APPROACH_FINAL_ROOM_NM` (`approach.ai.traffic.final_speed`): how far apart the two will be as the first one lands is reckoned from their
+  speeds, and the second one is slowed early, never below 160 kt, where that is less than the minimum and this much room. The network
+  alone with the guide, 80 hours: pairs inside their spacing 109 to 64 with no room to spare (t -4.0) and 77 with 0.2 NM (t -3.1); every
+  loss 64 to 55 and 45; not landed 7 to 0; 17.87 minutes an arrival to 17.64 and 17.71.
+
 ## Eyes, and lessons
 
 `collect.py` flies the network alone with the guide on training hours and keeps every step; `learn4.py` teaches it the
