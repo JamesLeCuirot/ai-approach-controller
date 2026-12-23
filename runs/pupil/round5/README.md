@@ -35,4 +35,11 @@ at 120 s came half an hour after the flights parted over one turn of another air
 **A fault found in shadow mode.** The loss with other traffic is in all three rows, and it was not the AI's. An arrival judged and handed
 over went back above the region's ceiling, was judged again as it came down, and was then taken for other traffic: it flew
 beside the AI's own copy of it. It happened to three aircraft in the two hours (AUR5BM, EMC9, EZY28AX). Now an arrival stays one
-(`approach/live/traffic.py`). The live hours are being flown again with that put right.
+(`approach/live/traffic.py`). The same four flights with that put right, 74 arrivals, all landed:
+
+| | Losses: arrivals / departures / other traffic | Go-arounds | Minutes per arrival |
+| --- | --- | --- | --- |
+| Off | 0 / 1 / 0 | 0 | 18.92 |
+| 60 s | 0 / 0 / 0 | 0 | 18.72 |
+
+Next: 60 s with the look-ahead on the 36 judging hours, beside the standard on the same hours (`pipe43.sh`).
