@@ -154,3 +154,20 @@ def test_a_copy_can_count_a_gap_a_little_over_the_minimum_as_too_close(monkeypat
     assert noted(2.9) == [["AAA1", "BBB2"]] and noted(3.1) == []
     monkeypatch.setenv("APPROACH_GAP_MARGIN_NM", "0.3")
     assert noted(3.1) == [["AAA1", "BBB2"]] and noted(3.4) == []
+
+
+def test_an_aircraft_on_the_final_is_slowed_early_for_a_slower_one_ahead():
+    from approach.ai.traffic import final_speed, landing_gap
+
+    def on(cs, along, told, cas, actype="A320", loc=True):
+        return SimpleNamespace(cs=cs, along=along, lateral=0.0, loc=loc, cleared="26L", cas_kt=cas, gs_kt=cas - 10.0,
+                               target_spd=told, actype=actype)
+
+    lead, behind = on("AAA1", 7.0, 160.0, 160.0), on("BBB2", 10.7, 180.0, 180.0)
+    assert landing_gap(lead, behind, 180.0) < 3.1 < landing_gap(lead, behind, 160.0)  # 3.7 NM apart, and closing
+    slower = final_speed(behind, [lead, behind], 180.0, 0.1)
+    assert slower in (160.0, 170.0) and landing_gap(lead, behind, slower) >= min(3.1, landing_gap(lead, behind, 160.0))
+    assert final_speed(on("BBB2", 13.0, 180.0, 180.0), [lead], 180.0, 0.1) is None  # room enough
+    assert final_speed(behind, [behind], 180.0, 0.1) is None  # nobody ahead
+    assert final_speed(on("BBB2", 4.0, 180.0, 180.0), [on("AAA1", 1.0, 140.0, 140.0)], 180.0, 0.1) is None  # too late
+    assert final_speed(on("BBB2", 10.0, 160.0, 160.0), [lead], 160.0, 0.1) is None  # no slower than 160 kt

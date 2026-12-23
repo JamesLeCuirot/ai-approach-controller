@@ -833,6 +833,10 @@ class Flight:
         # APPROACH_GUIDE_YIELDS=1 (off): it leaves alone an aircraft the look-ahead has just told something of its own
         self.guide_yields = os.environ.get("APPROACH_GUIDE_YIELDS", "") == "1"
         self.guided = 0  # how many answers it changed
+        # APPROACH_FINAL_ROOM_NM (off): on the final, no faster than lands it its minimum and this behind the one ahead
+        room = os.environ.get("APPROACH_FINAL_ROOM_NM", "")
+        self.final_room_nm = float(room) if room else None  # (approach.ai.traffic.final_speed)
+        self.slowed = 0
         # eyes for the traffic (Pupil.eyes): how many columns the network has, or APPROACH_EYES=1 to note them for lessons
         self.n_eyes = getattr(model, "n_eyes", 0)
         self.note_eyes = bool(self.n_eyes) or os.environ.get("APPROACH_EYES", "") == "1"
@@ -1377,6 +1381,15 @@ class Flight:
                         k["held"][i, kind] |= clear[kind] != want[kind]
                     want = clear
                     self.guided += 1
+            if self.final_room_nm is not None and vs[i].cleared:
+                from approach.ai.traffic import final_speed
+
+                k3 = want[3] or told[i][3]
+                kt = final_speed(vs[i], vs, 150.0 + 10.0 * k3 if k3 else float(vs[i].target_spd or 0.0), self.final_room_nm)
+                if kt is not None:
+                    want[3] = spd_class(kt)  # slowed early for the one ahead, which will slow first
+                    k["held"][i, 3] = True
+                    self.slowed += 1
             if self._waits(vs[i], by_cs, told[i]):
                 want[0], want[1] = 1, told[i][1]  # room for another on a way in: on its heading until that one is on
                 k["held"][i, 0] = k["held"][i, 1] = True
@@ -3729,6 +3742,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if stack_steps else {}),
                      **({"levels_raised": ctl.floored} if ctl.real_floors else {}),
                      **({"guided": ctl.guided} if ctl.guide else {}),
+                     **({"slowed_on_final": ctl.slowed} if ctl.final_room_nm is not None else {}),
                      **({"stalls_taken_in": len(ctl.stalls) + (len(first["ctl"].stalls) if first else 0)}
                         if stall_guard_s else {}),
                      **({"avoiding_actions": len(ctl.avoided) + (len(first["ctl"].avoided) if first else 0)}

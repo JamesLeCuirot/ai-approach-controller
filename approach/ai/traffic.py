@@ -200,3 +200,45 @@ def guide(ahead: Ahead, v, mode: int, hdg_k: int, level_ft: float, hdg_value, fi
         if s > LOOK_S:
             break
     return best and best[1:]
+
+
+APPROACH_FROM_NM, SLOWING_KT_S = 4.5, 1.0  # from here in an aircraft slows to its approach speed, this fast
+
+
+def landing_gap(lead, behind, speed: float) -> float:
+    """How far behind the runway the second of two aircraft on the final will be as the first one lands, the second told
+    ``speed`` now: each at the speed it has been told until APPROACH_FROM_NM, then at its approach speed, in the wind it has."""
+    from approach import wake
+
+    rows = [[v.along, v.cas_kt, v.gs_kt - v.cas_kt, told, float(wake.approach_speed(v.actype))]
+            for v, told in ((lead, float(lead.target_spd or lead.cas_kt)), (behind, speed))]
+    for _ in range(240):
+        for r in rows:
+            aim = min(r[3], r[4]) if r[0] < APPROACH_FROM_NM else r[3]
+            r[1] += max(-5.0 * SLOWING_KT_S, min(5.0 * SLOWING_KT_S, aim - r[1]))
+            r[0] -= max(r[1] + r[2], 60.0) * 5.0 / 3600.0
+        if rows[0][0] <= 0.0:
+            break
+    return rows[1][0]
+
+
+def final_speed(v, views: list, speed: float, room_nm: float) -> float | None:
+    """The speed to tell an aircraft on the final (or cleared, and at it) so that it lands no closer than its minimum and
+    ``room_nm`` behind the one ahead: the fastest that does, never below 160 kt; None where ``speed`` does already, or it
+    is too late to slow it. On the final the aircraft ahead slows down first, and the gap closes by half a mile to a mile
+    and a half: controllers slow the second one down early."""
+    from approach import wake
+
+    if not v.cleared or not v.along > APPROACH_FROM_NM or speed <= 160.0 or not (v.loc or abs(v.lateral) < 1.5):
+        return None
+    ahead = [o for o in views if o.loc and 0.0 < o.along < v.along and o.cs != v.cs]
+    if not ahead:
+        return None
+    lead = max(ahead, key=lambda o: o.along)
+    need = max(wake.RADAR_MINIMUM_NM, wake.spacing_nm(lead.actype, v.actype)) + room_nm
+    if landing_gap(lead, v, speed) >= need:
+        return None
+    for kt in range(int(math.ceil(speed / 10.0)) * 10 - 10, 160, -10):
+        if landing_gap(lead, v, float(kt)) >= need:
+            return float(kt)
+    return 160.0
