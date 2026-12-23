@@ -171,3 +171,25 @@ def test_an_aircraft_on_the_final_is_slowed_early_for_a_slower_one_ahead():
     assert final_speed(behind, [behind], 180.0, 0.1) is None  # nobody ahead
     assert final_speed(on("BBB2", 4.0, 180.0, 180.0), [on("AAA1", 1.0, 140.0, 140.0)], 180.0, 0.1) is None  # too late
     assert final_speed(on("BBB2", 10.0, 160.0, 160.0), [lead], 160.0, 0.1) is None  # no slower than 160 kt
+
+
+def test_the_guide_can_count_the_miles_a_turn_adds():
+    # coming in from the east towards the base leg of 26L, a departure dead ahead: a turn either way clears it
+    world = _world({"DEP1": lambda t: (22.0, 8.0, 6000.0)})
+    v = _view(x=22.0, y=16.0, hdg=180.0, alt=6000.0, to=6000.0)
+    k, free = _guide(world, v, 6000.0)
+    _, counted = _guide(world, v, 6000.0, miles=3.0)
+    ahead, geo = Ahead(world, [v]), P.geometry("26L")
+    after = lambda new: ahead.to_go(*ahead.way(v, P.hdg_value(new[0] or k, geo))[5])  # noqa: E731
+    assert free is not None and counted is not None and after(counted) <= after(free)
+    assert ahead.meets(ahead.way(v, P.hdg_value(counted[0] or k, geo)), *ahead.heights(v, counted[1])) > LOOK_S
+
+
+def test_miles_to_go_by_the_usual_way_round():
+    airport = P.airport()
+    ahead = Ahead(_world({}), [])
+    x, y = airport.centreline_point("26L", 11.0, 0.0)
+    assert abs(ahead.to_go(x, y) - 11.0) < 0.2  # at the start of the final
+    x, y = airport.centreline_point("26L", 5.0, 6.0)
+    assert abs(ahead.to_go(x, y) - 23.0) < 0.4  # 5 NM out on a downwind 6 NM to the side: 6 on, 6 across, 11 in
+    assert ahead.to_go(*airport.centreline_point("26L", 20.0, 6.0)) > ahead.to_go(*airport.centreline_point("26L", 14.0, 6.0))

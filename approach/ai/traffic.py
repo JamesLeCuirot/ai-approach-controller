@@ -88,6 +88,11 @@ class Ahead:
         f = np.minimum(1.0, v.gs_kt * STEP_S / 3600.0 * np.arange(1, self.n + 1) / max(left, 0.1))
         return np.stack([v.x + (fix[0] - v.x) * f, v.y + (fix[1] - v.y) * f], -1)
 
+    def to_go(self, x: float, y: float) -> float:
+        """Miles to the runway by the usual way round from a place: along a downwind, across, and down an 11 NM final."""
+        along, beside = self.world.airport.runway_frame(self.world.runway.name, float(x), float(y))[:2]
+        return 11.0 + (abs(beside) + 11.0 - along if along < 11.0 else math.hypot(along - 11.0, beside))
+
     def meets(self, way: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
         """Seconds until it would lose separation with one of the traffic (LOOK_S and a step: not in the look)."""
         return self._soonest(way, low, high, self.traffic[..., :2], self.traffic[..., 2], self.traffic[..., 2])
@@ -160,14 +165,17 @@ def columns(ahead: Ahead, v, course: float) -> list[float]:
 
 
 def guide(ahead: Ahead, v, mode: int, hdg_k: int, level_ft: float, hdg_value, fix: tuple | None,
-          pairs_s: float = 0.0) -> tuple | None:
+          pairs_s: float = 0.0, miles: float = 0.0) -> tuple | None:
     """What to tell an arrival instead of ``hdg_k`` (class of heading; None for one going to or holding at ``fix``) and
     ``level_ft``, so that it stays clear of the traffic: (class of heading or None, level). None where what is wanted
     stays clear, or nothing does better.
 
     The smallest change first: coming down less far, further down, a turn of 15 to 60 degrees, and a turn and a level
     together. One that would lose separation with another arrival sooner than what is wanted is left out. ``pairs_s``: a
-    loss with another arrival within this many seconds is trouble too, as one with the traffic is."""
+    loss with another arrival within this many seconds is trouble too, as one with the traffic is. ``miles``: what a mile
+    more to go to the runway, a minute from now, counts as in the size of a turn (1: as 1,000 ft). Without it the smallest
+    turn wins whichever way it goes: on 23 December 2026 one held an arrival off its base leg for 90 s, and nine aircraft
+    behind it landed three minutes late or more."""
     way = ahead.way(v, None if fix is not None else hdg_value(hdg_k), fix)
     band = {level_ft: ahead.heights(v, level_ft)}
     never = LOOK_S + STEP_S
@@ -186,6 +194,11 @@ def guide(ahead: Ahead, v, mode: int, hdg_k: int, level_ft: float, hdg_value, fi
     turns = [(0.0, None)]
     if fix is None or (mode in (2, 3) and math.hypot(fix[0] - v.x, fix[1] - v.y) > 8.0):
         turns += [(1.0 + abs(d) / 3.0, d) for d in TURNS]
+    if miles and len(turns) > 1:
+        after = lambda w: ahead.to_go(*w[int(60.0 / STEP_S) - 1])  # noqa: E731
+        now = after(way)
+        turns = turns[:1] + [(b + miles * max(0.0, after(ahead.way(v, hdg_value((hdg_k - 1 + d) % 72 + 1))) - now), d)
+                             for b, d in turns[1:]]
     best = None
     for cost, d, ft in sorted(((a + b, d, ft) for a, ft in levels for b, d in turns), key=lambda c: c[0])[1:]:
         if ft not in band:

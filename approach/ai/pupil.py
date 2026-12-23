@@ -830,6 +830,8 @@ class Flight:
         self.guide = os.environ.get("APPROACH_TRAFFIC_GUIDE", "")  # (see _clear_of_traffic) "known", "real" or off
         # APPROACH_GUIDE_PAIRS_S (off): a loss of separation with another arrival this soon is the guide's business too
         self.guide_pairs_s = float(os.environ.get("APPROACH_GUIDE_PAIRS_S") or 0.0)
+        # APPROACH_GUIDE_MILES (0): what a mile more to go counts as when it picks a turn (approach.ai.traffic.guide)
+        self.guide_miles = float(os.environ.get("APPROACH_GUIDE_MILES") or 0.0)
         # APPROACH_GUIDE_YIELDS=1 (off): it leaves alone an aircraft the look-ahead has just told something of its own
         self.guide_yields = os.environ.get("APPROACH_GUIDE_YIELDS", "") == "1"
         self.guided = 0  # how many answers it changed
@@ -1296,7 +1298,8 @@ class Flight:
         hdg = hdg or hdg_class(v.hdg if fix is None else math.degrees(math.atan2(fix[0] - v.x, fix[1] - v.y)), self.geo)
         level = want[2] or told[2]
         ft = (level + 1) * 1000.0 if level else float(v.target_alt)
-        new = guide(ahead, v, mode, hdg, ft, lambda k: hdg_value(k, self.geo), fix, self.guide_pairs_s)
+        new = guide(ahead, v, mode, hdg, ft, lambda k: hdg_value(k, self.geo), fix, self.guide_pairs_s,
+                    self.guide_miles)
         if new is None:
             return None
         out = list(want)
