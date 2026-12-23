@@ -2617,3 +2617,53 @@ def test_the_real_floors_are_lower_nearer_the_final():
 
     assert floor_at("EGKK", "26L", 25.0, 0.0) > floor_at("EGKK", "26L", 12.0, 0.0) > 0.0
     assert floor_at("EGKK", "26L", 0.0, 30.0) == 0.0 == floor_at("EGKK", "26L", 200.0, 0.0)  # no arrivals there
+
+
+def test_no_foresight_the_guide_and_the_departure_rule_are_standard(monkeypatch, tmp_path):
+    """The user's decision of 23 December 2026: fly goes without foresight, with the traffic guide, the departure rule
+    and trying's margin with traffic, unless told otherwise (--foresight on, --guide off, --departure-levels off,
+    --no-traffic-margin; what the environment sets is kept); the benchmark flies every entrant in the same world."""
+    import os
+    import sys
+
+    import pytest
+
+    from approach.ai import pupil
+    from approach.benchmark import safety_settings
+
+    class Flown(Exception):
+        pass
+
+    given = {}
+
+    def fake_fly(model, sessions, *a, **k):
+        given.update(k)
+        raise Flown
+
+    monkeypatch.setattr(pupil, "fly", fake_fly)
+    monkeypatch.setattr(pupil, "load_model", lambda p: None)
+    names = ("FORESIGHT", "AHEAD", "SEEN_S", "DEP_LEVELS", "TRAFFIC_GUIDE", "GUIDE_PAIRS_S", "GUIDE_YIELDS")
+    new, old = ("0", "learnt", "120", "1", "known", "120", "1"), ("1", "", "", "", "", "", "")
+
+    def flown(extra=(), **env):
+        for n in names:
+            monkeypatch.delenv(f"APPROACH_{n}", raising=False)
+        for n, v in env.items():
+            monkeypatch.setenv(f"APPROACH_{n}", v)
+        monkeypatch.setattr(sys, "argv", ["pupil", "fly", "--model", "kept", "--no-surprise-model", "--sessions", "1",
+                                          "--out", str(tmp_path / "f"), *extra])
+        given.clear()
+        with pytest.raises(Flown):
+            pupil.main()
+        return tuple(os.environ.get(f"APPROACH_{n}", "") for n in names)
+
+    assert flown() == new and given["trying_traffic_margin"] == pupil.TRAFFIC_MARGIN
+    assert flown(["--foresight", "on", "--guide", "off", "--departure-levels", "off", "--no-traffic-margin"]) == old
+    assert given["trying_traffic_margin"] is None
+    assert flown(["--foresight", "on"])[:3] == old[:3] and flown(["--guide", "off"])[4:] == old[4:]
+    assert flown(FORESIGHT="1") == ("1", "", "", *new[3:])  # what is set in the environment is kept
+    assert flown(AHEAD="straight", GUIDE_PAIRS_S="0") == ("0", "straight", "120", "1", "known", "0", "1")
+    assert flown(["--foresight", "off", "--guide", "on"], FORESIGHT="1", TRAFFIC_GUIDE="") == new
+    assert flown(["--traffic-margin"]) == new and given["trying_traffic_margin"] == pupil.TRAFFIC_MARGIN
+    rules = safety_settings()
+    assert [rules[f"APPROACH_{n}"] for n in names[:4]] == list(new[:4]) and "APPROACH_TRAFFIC_GUIDE" not in rules

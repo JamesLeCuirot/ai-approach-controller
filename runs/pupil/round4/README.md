@@ -1,5 +1,8 @@
 # Round 4: the network could not see the aircraft it does not control
 
+**Standard from 23 December 2026 (the user's decision):** no foresight, the guide with pairs of arrivals, the look-ahead's answers left alone,
+the margin with traffic and the departure rule.
+
 Until 22 December 2026 the network's picture had a row for each arrival and, of the departures, only how many were
 waiting to go. A departure in the air, or a Heathrow flight crossing overhead, was invisible to it. Whatever kept its
 arrivals clear of them came from outside it: the safety check, which refuses an instruction, and the look-ahead, which

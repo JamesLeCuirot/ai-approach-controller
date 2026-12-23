@@ -54,14 +54,16 @@ COLUMNS = ["session", "runway", "arrivals", "landed", "separation_losses", "loss
 
 
 def safety_settings() -> dict[str, str]:
-    """The safety check's rules as the standard of 18 December 2026 has them (environment variables read by
-    approach.controllers.safety.SafetyCheck and the world), the same for every entrant and for our AI."""
+    """The safety check's rules and the world's as the standard of 23 December 2026 has them (environment variables read
+    by approach.controllers.safety.SafetyCheck and the world), the same for every entrant and for our AI: without
+    foresight of where departures and other traffic go next, and departures stopped clear of the arrivals."""
     from approach.ai import pupil as P
 
     return {"APPROACH_STACK_ORDER": P.STACK_RULE, "APPROACH_HOLD_AREA_NM": f"{P.HOLD_AREA_NM:g}",
             "APPROACH_NO_DEEPER": "1" if P.NO_CLOSER else "", "APPROACH_CLOSURE_HOLD": f"{P.CLOSURE_HOLD_MIN:g}",
             "APPROACH_HANDOVER_CLEAR": "1" if P.HANDOVER_CLEAR else "",
-            "APPROACH_LEVEL_MARGIN_FT": f"{P.LEVEL_MARGIN_FT:g}", "APPROACH_DEP_BAND": "1" if P.DEP_BAND else ""}
+            "APPROACH_LEVEL_MARGIN_FT": f"{P.LEVEL_MARGIN_FT:g}", "APPROACH_DEP_BAND": "1" if P.DEP_BAND else "",
+            **P.world_settings()}
 
 
 def _all_test_sessions() -> list[dict]:
@@ -250,7 +252,7 @@ def totals(rows: list[dict]) -> dict:
 def table(paths: list[Path], log=print) -> list[tuple[str, dict]]:
     """The runs given, with our AI and the real controllers, on the sessions all of them flew."""
     runs = []
-    for name, p in [("Real controllers", REAL_CSV), ("Our AI (21 December)", OUR_AI_CSV)] + [(Path(p).stem, Path(p))
+    for name, p in [("Real controllers", REAL_CSV), ("Our AI (21 December, with foresight)", OUR_AI_CSV)] + [(Path(p).stem, Path(p))
                                                                                               for p in paths]:
         if Path(p).exists():
             runs.append((name, {int(r["session"]): r for r in csv.DictReader(open(p))}))

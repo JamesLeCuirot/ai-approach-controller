@@ -1731,6 +1731,14 @@ LEVEL_MARGIN_FT = 300.0  # fly --level-margin: standard from 18 December 2026 (t
 DEP_BAND = True  # fly --dep-band: standard from 18 December 2026 (the user's decision)
 TRY_MARGIN_NM = 0.4  # fly --margin: trying's margin, standard from 21 December 2026 (the user's decision)
 CLOSURE_HOLD_MIN = 5.0  # fly --closure-hold: standard from 17 December 2026 (the user's decision)
+# Flying without foresight, with the traffic guide and the departure rule: standard from 23 December 2026 (the user's
+# decision). Until then the safety check and trying's copies read where departures and other traffic really went next.
+# 66 judging hours, 1,327 arrivals (runs/pupil/round4): 3 losses of separation with foresight, 13 without it, 3 so.
+FORESIGHT = False  # fly --foresight: whether they do (World.foresight)
+AHEAD, SEEN_S = "learnt", 120.0  # without: how the traffic's next minutes are guessed, and how early it is known of
+DEPARTURE_LEVELS = True  # fly --departure-levels: a departure is stopped clear of an arrival (World.departure_levels)
+TRAFFIC_GUIDE, GUIDE_PAIRS_S, GUIDE_YIELDS = "known", 120.0, True  # fly --guide (Flight._clear_of_traffic)
+TRAFFIC_MARGIN_ON = True  # fly --traffic-margin (Trying traffic_margin)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
 TRY_HOLD_S = 60  # how long a change that is made is held before the pupil answers freely again
@@ -1821,6 +1829,19 @@ SLOW_CREW_U = 0.05  # way_in: the way in must also come right with the aircraft'
 NEAR_CLOSER_NM = 0.2  # margin_nm: a near miss counts only for a pair this much closer than when the copy began
 LATE_NM = 6.0  # an approach that has not come right: still cleared this close to the runway, and off the final
 LATE_FT = 1000.0  # approach line or this far above the glide path
+
+
+def world_settings(foresight: bool = FORESIGHT, levels: bool = DEPARTURE_LEVELS) -> dict[str, str]:
+    """The environment variables the world reads for what is known of the traffic ahead and for the departure rule."""
+    return {"APPROACH_FORESIGHT": "1" if foresight else "0", "APPROACH_AHEAD": "" if foresight else AHEAD,
+            "APPROACH_SEEN_S": "" if foresight else f"{SEEN_S:g}", "APPROACH_DEP_LEVELS": "1" if levels else ""}
+
+
+def guide_settings(guide: bool = bool(TRAFFIC_GUIDE)) -> dict[str, str]:
+    """The environment variables the Flight reads for the traffic guide."""
+    return {"APPROACH_TRAFFIC_GUIDE": TRAFFIC_GUIDE if guide else "",
+            "APPROACH_GUIDE_PAIRS_S": f"{GUIDE_PAIRS_S:g}" if guide else "",
+            "APPROACH_GUIDE_YIELDS": "1" if guide and GUIDE_YIELDS else ""}
 
 
 def _near(views: list, start: dict, margin_nm: float) -> set:
@@ -4830,10 +4851,26 @@ def main() -> None:
                         "(Flight.step_stacks; the rows count the steps)")
     a.add_argument("--draws", type=int, default=TRY_DRAWS, metavar="N",
                    help="with --trying: the sets of crews each change is tried with (TRY_DRAWS, 2 as standard)")
-    a.add_argument("--traffic-margin", action="store_true",
+    a.add_argument("--foresight", choices=("on", "off"), default=None,
+                   help="whether the safety check and trying's copies read where departures and other traffic really "
+                        "went next (APPROACH_FORESIGHT; off, standard from 23 December 2026, the user's decision: they "
+                        "are known as on radar and their next minutes are guessed from other days, APPROACH_AHEAD and "
+                        "APPROACH_SEEN_S; on: as every flight before). Not given: the environment variables where they "
+                        "are set, else the standard")
+    a.add_argument("--departure-levels", choices=("on", "off"), default=None,
+                   help="with --departure-control: a departure is stopped 1,000 ft clear of an arrival, not wherever it "
+                        "is (APPROACH_DEP_LEVELS; on, standard from 23 December 2026, the user's decision; off: as "
+                        "before). Not given: the environment variable where it is set, else the standard")
+    a.add_argument("--guide", choices=("on", "off"), default=None,
+                   help="the traffic guide (APPROACH_TRAFFIC_GUIDE, APPROACH_GUIDE_PAIRS_S, APPROACH_GUIDE_YIELDS; "
+                        "approach.ai.traffic): the smallest change of level or heading that keeps an arrival clear of "
+                        "departures, other traffic and other arrivals (on, standard from 23 December 2026, the user's "
+                        "decision; off: as before). Not given: the environment variables where they are set, else the "
+                        "standard")
+    a.add_argument("--traffic-margin", action=argparse.BooleanOptionalAction, default=TRAFFIC_MARGIN_ON,
                    help="with --trying and --departures or --others: an arrival within half a mile and 300 ft of a "
                         "loss of separation with a departure or the other traffic counts as one in a copy (Trying "
-                        "traffic_margin, off)")
+                        "traffic_margin; on, standard from 23 December 2026; --no-traffic-margin: off, as before)")
     a.add_argument("--way-in", action="store_true",
                    help="with --trying: a look for a way straight in. Where a look shows no trouble, an arrival on "
                         "its way to a stack from the approach side is tried straight towards the final approach, "
@@ -4968,6 +5005,18 @@ def main() -> None:
         else:
             band = DEP_BAND
         os.environ["APPROACH_DEP_BAND"] = "1" if band else ""
+        # foresight, the departure rule and the traffic guide, the same way (the world and the Flight read them)
+        for given, of in ((args.foresight, lambda on: {k: v for k, v in world_settings(foresight=on).items()
+                                                       if k != "APPROACH_DEP_LEVELS"}),
+                          (args.departure_levels, lambda on: {"APPROACH_DEP_LEVELS": "1" if on else ""}),
+                          (args.guide, guide_settings)):
+            if given is not None:
+                os.environ.update(of(given == "on"))
+        if os.environ.get("APPROACH_FORESIGHT", "0") == "0":  # (with foresight asked for, nothing is guessed)
+            for k in ("APPROACH_FORESIGHT", "APPROACH_AHEAD", "APPROACH_SEEN_S"):
+                os.environ.setdefault(k, world_settings()[k])
+        for k, v in {"APPROACH_DEP_LEVELS": world_settings()["APPROACH_DEP_LEVELS"], **guide_settings()}.items():
+            os.environ.setdefault(k, v)
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")
         if args.test and args.share:

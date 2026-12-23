@@ -110,12 +110,12 @@ PLANNER = {**FIRST_TEACHER, "inbound_speed": "own", "straight_reach": "wide"}
 # stays in the repository with its results. ``--pupil kept`` (here) and ``--model kept`` (approach.ai.pupil) fly
 # the network kept.
 KEPT_NETWORK = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_32_hard_hours.pt"
-# Today's standard (21 December 2026; the user asked for shadow mode to be brought up to it), as fly flies the test
-# hours (runs/pupil/fly_test120_47.sh): the network of the standard, pupil_64_trial (taught in the trial world), with
+# Today's standard (23 December 2026), as fly flies: the network of the standard, pupil_64_trial (taught in the trial world), with
 # the network for landing rates and closures as its pair (approach.ai.pupil.kept_arrangement); trying before it speaks
 # with TRY_DRAWS sets of crews, trying's margin (TRY_MARGIN_NM), the turns away from traffic and the emergency look;
 # the stall guard; the safety check's rules of the standard (approach.benchmark.safety_settings); and crews pressed
-# down as fast as their distance asks (PRESSED "needed"). ``--pupil standard`` (the default) flies it.
+# down as fast as their distance asks (PRESSED "needed"); no foresight, the traffic guide and trying's margin with
+# traffic (approach.ai.pupil.guide_settings, TRAFFIC_MARGIN_ON). ``--pupil standard`` (the default) flies it.
 STANDARD_NETWORK = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_64_trial.pt"
 
 
@@ -128,13 +128,15 @@ def network(pupil) -> Path | None:
 
 
 def standard_rules() -> dict:
-    """The safety check's rules of the standard, set in the environment where they are not set already (as fly sets
-    them: approach.ai.pupil.main); returns what is in force."""
+    """The rules of the standard (the safety check's, the world's and the traffic guide's), set in the environment where
+    they are not set already (as fly sets them: approach.ai.pupil.main); returns what is in force."""
+    from approach.ai.pupil import guide_settings
     from approach.benchmark import safety_settings
 
-    for k, v in safety_settings().items():
+    rules = {**safety_settings(), **guide_settings()}
+    for k, v in rules.items():
         os.environ.setdefault(k, v)
-    return {k: os.environ.get(k, "") for k in safety_settings()}
+    return {k: os.environ.get(k, "") for k in rules}
 
 
 def teacher_of(pupil) -> dict:
@@ -264,7 +266,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
         shorter: bool = False, sift: bool = False, catch_ft: float = 0.0,
         level_margin_ft: float | None = None, way_slowed: bool = False, stack_seen: bool | None = None,
         final_levels: bool = True, no_climbs: bool = False, margin_nm: float = 0.0, traffic_turns: bool = False,
-        draws: int | None = None, stall_guard_min: float = 0.0, traffic: bool = False) -> dict:
+        traffic_margin: bool = False, draws: int | None = None, stall_guard_min: float = 0.0, traffic: bool = False) -> dict:
     """``planner``: the planner's settings: if not given, PLANNER for the planner with its look-ahead, and
     its own teacher under a trained network (teacher_of: the settings kept beside the network's file).
     ``pupil``: a trained network (approach.ai.pupil) to give every instruction itself, in place of the planner
@@ -278,8 +280,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
     shorter final, and its sifting of the changes tried; ``catch_ft`` (0: off): an aircraft catching another up
     from above counts as a loss of separation in Trying's copies; ``level_margin_ft`` (off unless given, or set in
     the environment variable APPROACH_LEVEL_MARGIN_FT): the safety check's margin with its stack rules
-    (approach.controllers.safety.SafetyCheck). ``margin_nm``, ``traffic_turns`` and ``draws``: trying's margin, its
-    turns away from traffic and its sets of crews (approach.ai.pupil.Trying; draws None: TRY_DRAWS);
+    (approach.controllers.safety.SafetyCheck). ``margin_nm``, ``traffic_turns``, ``traffic_margin`` and
+    ``draws``: trying's margin, its turns away from traffic, its margin with traffic and its sets of crews (approach.ai.pupil.Trying; draws None: TRY_DRAWS);
     ``traffic``: the feed's Gatwick departures and other traffic fly in the simulator too (approach.live.traffic);
     ``stall_guard_min``: the stall guard (approach.ai.pupil.Flight.stall_s; 0: off). The command line gives them
     today's standard (STANDARD)."""
@@ -333,6 +335,7 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
                                         way_slowed=way_slowed, final_levels=final_levels,
                                         urgent_weight=pupil_module.EMERGENCY_LOOK_WEIGHT, margin_nm=margin_nm,
                                         traffic_turns=traffic_turns,
+                                        traffic_margin=pupil_module.TRAFFIC_MARGIN if traffic_margin else None,
                                         draws=pupil_module.TRY_DRAWS if draws is None else draws)
     keep = np.zeros(env.action_space.shape, dtype=np.int64)
     log(f"{title}; runway {runway}; winds {wind.source}; planner {json.dumps(planner)}"
@@ -396,7 +399,8 @@ def run(feed: Path, out: Path, minutes: float, copy_workers: int = 2, seed: int 
                "winds": wind.source, "handed_over": sum(r["handed_over"] for r in judged), "judged": len(judged),
                "counts": env.counts, "scores": sim_log.scores, "live_traffic": around is not None,
                "most_behind_clock_s": round(behind_max), "planner": planner,
-               "trying_margin_nm": margin_nm, "traffic_turns": traffic_turns, "stall_guard_min": stall_guard_min,
+               "trying_margin_nm": margin_nm, "traffic_turns": traffic_turns, "traffic_margin": traffic_margin,
+              "stall_guard_min": stall_guard_min,
                "safety_rules": {k: v for k, v in os.environ.items() if k.startswith("APPROACH_")},
                "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING, "pressed": PRESSED}}
     if la is not None:
@@ -459,8 +463,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
           quicker: bool = False, way_in: bool = False, shorter: bool = False, sift: bool = False,
           catch_ft: float = 0.0, level_margin_ft: float | None = None, way_slowed: bool = False,
           stack_seen: bool | None = None, final_levels: bool = True, no_climbs: bool = False,
-          margin_nm: float = 0.0, traffic_turns: bool = False, draws: int | None = None,
-          stall_guard_min: float = 0.0, feed: Path | None = None) -> dict:
+          margin_nm: float = 0.0, traffic_turns: bool = False, traffic_margin: bool = False,
+          draws: int | None = None, stall_guard_min: float = 0.0, feed: Path | None = None) -> dict:
     """A shadow-mode hour flown again, offline and as fast as the computer goes, from the arrivals it handed over
     (``out``/run.json and judged.json, or the session it flew where it kept no judged file: handovers): each appears
     when it was handed over live, so nothing is known of an aircraft
@@ -501,6 +505,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
                                         way_slowed=way_slowed, final_levels=final_levels,
                                         urgent_weight=pupil_module.EMERGENCY_LOOK_WEIGHT, margin_nm=margin_nm,
                                         traffic_turns=traffic_turns,
+                                        traffic_margin=pupil_module.TRAFFIC_MARGIN if traffic_margin else None,
                                         draws=pupil_module.TRY_DRAWS if draws is None else draws)
     around = None
     if feed is not None:
@@ -531,7 +536,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
               "flown_by": "planner" if pupil is None else Path(pupil).stem + ("_trying" if tries is not None else ""),
               "crews": seed, "simulated_crews": {"descents": DESCENTS, "slowing": SLOWING,
                                                  **({"pressed": PRESSED} if PRESSED != "drawn" else {})},
-              "trying_margin_nm": margin_nm, "traffic_turns": traffic_turns, "stall_guard_min": stall_guard_min,
+              "trying_margin_nm": margin_nm, "traffic_turns": traffic_turns, "traffic_margin": traffic_margin,
+              "stall_guard_min": stall_guard_min,
               "safety_rules": {k: v for k, v in os.environ.items() if k.startswith("APPROACH_")},
               "runway": info["runway"], "handed_over": len(judged), "landed": len(landed),
               "separation_losses": env.counts["separation_losses"], "go_arounds": env.counts["go_arounds"],
@@ -682,10 +688,13 @@ def main() -> None:
     ap.add_argument("--traffic", action=argparse.BooleanOptionalAction, default=True,
                     help="the feed's Gatwick departures and other traffic fly in the simulator too, each known up to "
                          "now and projected from there (approach.live.traffic); refly needs --feed for them")
+    ap.add_argument("--traffic-margin", action=argparse.BooleanOptionalAction, default=None,
+                    help="with --trying: an arrival within half a mile and 300 ft of a loss of separation with other "
+                         "traffic counts as one in a copy (default: the standard's, approach.ai.pupil.TRAFFIC_MARGIN_ON)")
     ap.add_argument("--rules", default="standard", choices=("standard", "none"),
-                    help="the safety check's rules: the standard's (approach.benchmark.safety_settings; any set in "
-                         "the environment are kept), or none beyond those set in the environment (as the hours "
-                         "before 21 December were flown)")
+                    help="the rules of the standard (the safety check's, the world's and the traffic guide's: "
+                         "standard_rules; any set in the environment are kept), or none beyond those set in the "
+                         "environment (as the hours before 21 December were flown)")
     ap.add_argument("--idle", action=argparse.BooleanOptionalAction, default=True,
                     help="with --trying: look for a runway standing idle with aircraft holding, and take one off "
                          "its stack")
@@ -743,13 +752,16 @@ def main() -> None:
     ap.add_argument("--save", default=None, help="refly: keep the session here, for a replay")
     args = ap.parse_args()
     DESCENTS, SLOWING, PRESSED = args.descents, args.slowing, args.pressed
-    from approach.ai.pupil import STALL_GUARD_MIN, TRY_MARGIN_NM
+    from approach.ai.pupil import STALL_GUARD_MIN, TRAFFIC_MARGIN_ON, TRY_MARGIN_NM
 
+    if args.traffic_margin is None:
+        args.traffic_margin = TRAFFIC_MARGIN_ON
     if args.rules == "standard":
         standard_rules()
     margin = TRY_MARGIN_NM if args.margin is None else args.margin
     guard = STALL_GUARD_MIN if args.stall_guard is None else args.stall_guard
-    standard = {"margin_nm": margin, "traffic_turns": args.traffic_turns, "draws": args.draws,
+    standard = {"margin_nm": margin, "traffic_turns": args.traffic_turns, "traffic_margin": args.traffic_margin,
+                "draws": args.draws,
                 "stall_guard_min": guard}
     if args.what == "refly":
         refly(Path(args.out), args.seed, json.loads(args.planner) if args.planner else None,

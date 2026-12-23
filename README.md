@@ -210,8 +210,8 @@ beside the real controllers and our AI, on the hours all of them flew:
 | Controller | Sessions | Landed | Losses of separation (arrivals / departures / other traffic) | Close calls | Go-arounds | Pairs inside the spacing | Minutes per arrival | Departure wait (min) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Real controllers | 120 | 1776 of 1785 | 4 / 5 / 0 | 7 | 14 |  | 17.74 |  |
-| Our AI (21 December) | 120 | 1785 of 1785 | 1 / 0 / 0 | 9 | 3 | 3 | 17.11 | 1.27 |
-| Rules controller (`--entrant rules`) | 120 | 1636 of 1785 | 258 / 56 / 34 | 300 | 100 | 65 | 23.69 | 1.21 |
+| Our AI (21 December, with foresight) | 120 | 1785 of 1785 | 1 / 0 / 0 | 9 | 3 | 3 | 17.11 | 1.27 |
+| Rules controller (`--entrant rules`, with foresight) | 120 | 1636 of 1785 | 258 / 56 / 34 | 300 | 100 | 65 | 23.69 | 1.21 |
 
 The rules controller is the hand-written controller this project started from: a fixed pattern of vectors and speeds,
 with none of the AI's planning. It is there as a floor, and as the worked example of an entrant.
@@ -221,13 +221,18 @@ count of closeness. It knows nothing of how two aircraft were kept apart (visual
 not say a rule was broken. Pairs landing inside the spacing and departures' waits are not counted from the real tracks,
 so those columns are blank for the real controllers.
 
-**A flaw in these figures, found on 21 December.** On the test hours the safety check, and our AI's look-ahead with it,
-could read where the departures and the other traffic *really* went in the minutes ahead. No controller knows that, and
-a live feed does not say. It helps every entrant that goes through the safety check, and our AI twice over, so the
-losses with departures and with other traffic in the table are better than they should be (its own arrivals' futures
-were always predicted, and the real controllers' figures are not affected). The simulator can now be flown without it
-(`APPROACH_FORESIGHT=0`: that traffic is known up to now and projected straight ahead); what the figures are then is
-being measured.
+**A flaw in these figures, found on 21 December.** When the two rows marked "with foresight" were flown, the safety
+check, and our AI's look-ahead with it, could read where the departures and the other traffic *really* went in the
+minutes ahead. No controller knows that, and a live feed does not say. It helped every entrant that goes through the
+safety check, and our AI twice over, so their losses with departures and with other traffic are better than they should
+be. (Their own arrivals' futures were always predicted, and the real controllers' figures are not affected.)
+
+From 23 December the benchmark, our AI and shadow mode fly without it: that traffic is known as a radar shows it, and its
+next minutes are guessed from what aircraft like it did on other days. Our AI now has a guide that keeps its arrivals
+clear of that traffic, and the simulated departure controller stops a departure clear of an arrival, where it used to stop
+it wherever it was. On 66 other hours (1,327 arrivals), our AI had 3 losses of separation with foresight, 13 without it, and
+3 without it as it flies now (`runs/pupil/round4`). **The two rows have not been flown again on the test hours**, so a run
+made from now on is not on the same terms as them.
 
 A close call is a pair of arrivals under 1,000 ft apart that came within 10% of their minimum (3.3 NM, or 2.75 NM
 when both are established on the final within 10 NM), away from the runway; each pair counts once an hour. It is the
@@ -248,7 +253,7 @@ go-arounds and refused instructions. It controls every arrival from its handover
 traffic are not its to control.
 
 Everything it says goes through the same safety check as our AI's instructions (`approach/controllers/safety.py`,
-with the rules of the standard of 18 December 2026), which refuses an instruction that would lead to a loss of
+with the rules of the standard of 23 December 2026), which refuses an instruction that would lead to a loss of
 separation in the next two minutes. The world, the safety check and the scoring are fixed: an entrant can change
 only what it says. To put your controller in the table, open a pull request with it and its `runs/benchmark/<name>.csv`.
 
