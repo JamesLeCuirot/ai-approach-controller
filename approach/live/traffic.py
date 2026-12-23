@@ -83,7 +83,9 @@ class LiveTraffic:
             self._took_off(a, t)
         elif a["kind"] == "not known" and (r > 40.0 or z > OTHER_CEILING_FT):
             a["kind"] = None  # it has left: the next time it enters it is judged as any other
-        if judged and a["kind"] not in ("departure", "at the airport", "not known"):
+        # An arrival stays one for as long as it is about: judged again as it crosses the region's edge a second time (it
+        # climbs back over the ceiling, say), it would fly as other traffic beside the copy the AI already has of it.
+        if judged and a["kind"] not in ("departure", "at the airport", "not known", "arrival"):
             a["kind"] = "arrival" if float(self.spotter.chance([judged[1]])[0]) >= ARRIVAL_P else "other"
             a["track"] = [] if a["kind"] == "arrival" else a["track"]
             a.pop("kept", None)

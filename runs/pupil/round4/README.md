@@ -196,8 +196,9 @@ The scripts are kept as they were run, with the paths of the machine they ran on
 - **The loss with a departure:** the arrival crossed 1,800 ft above it. It had been level at 5,300 ft and then climbed at up to
   3,900 ft a minute, faster than guessed, and they were 730 ft apart as they came 2.8 NM apart, moving away. Live, no
   departure controller holds a departure for our copy: the real one was kept clear of the real arrival.
-- **The loss with other traffic** was with a real Gatwick arrival the spotter had missed, which flew as other traffic until it
-  was on the final.
+- **The loss with other traffic** was a fault in shadow mode. The arrival had been handed over, went back over the region's
+  ceiling, was judged again on the way down and taken for other traffic: the AI's copy of another arrival met the aircraft
+  itself, which has a copy of its own. Three aircraft in the two hours were judged so. Fixed on 23 December (round 5).
 - **A hole found on the way: traffic nobody is shown.** Other traffic is kept only within 10 NM of the RMAs
   (`NEAR_RMA_NM`), on the grounds that arrivals can't leave them. They are handed over at 40 NM, outside. In these hours
   they spent 5 to 14% of their time out there. In three of the eight flights (one with the old standard, two with the new) an

@@ -281,6 +281,28 @@ def test_the_feed_is_sorted_into_arrivals_departures_and_other_traffic(airport):
     assert live.seen["oth"]["kind"] == "arrival" and live.now(1140.0)[1] == []
 
 
+def test_an_arrival_judged_a_second_time_is_not_flown_as_other_traffic_too(airport):
+    """The AI has a copy of an arrival from its handover. On 6 December 2026 three went back over the region's ceiling, were
+    judged again on the way down and taken for other traffic: the AI kept their copies clear of the aircraft themselves."""
+    from approach.live.traffic import LiveTraffic
+
+    class Said:  # (an arrival the first time, not the second)
+        n = 0
+
+        def chance(self, states):
+            self.n += 1
+            return [1.0 if self.n == 1 else 0.0]
+
+    ref, live, judged = airport.reference, LiveTraffic(airport, 1000.0, Said()), []
+    add = live.entries.add
+    live.entries.add = lambda *a: judged.append(add(*a)) or judged[-1]
+    for k in range(40):
+        alt = 16000 if k == 0 or 10 <= k < 15 else 14000 - 20 * k
+        live.add("arr", [1000 + 5 * k, ref.lat + 0.3 - k / 500, ref.lon + 0.3, alt, 300.0, 180.0, -500.0, "EZY5", 0, None])
+    assert sum(j is not None for j in judged) == 2  # (it did come in twice)
+    assert live.seen["arr"]["kind"] == "arrival" and live.now(1195.0) == ([], [])
+
+
 def test_a_live_hours_traffic_reaches_the_world_and_the_safety_check(airport):
     from approach.live.shadow import ShadowEnv
     from approach.live.traffic import LiveTraffic
