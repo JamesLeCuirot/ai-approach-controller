@@ -101,6 +101,26 @@ to its approach speed first. Two answers were tried:
   against 1, 6 close calls against 1, 18.41 minutes against 18.31. The look-ahead manages the speeds on the final already. Stopped there
   (`with_the_look_ahead_slowed_early_on_the_final.json`); it stays off, and is of use only to the network flying alone.
 
+### On the five surprises
+
+What is proposed as the standard (no foresight, the margin, the guide leaving the look-ahead's answers alone, the departure rule) beside the
+standard of 21 December, which has foresight, on six judging-day hours of each surprise that had never been flown (`pipe26.sh`,
+`sur_score.py`, `surprises.json`), 30 hours, 565 arrivals, all landed:
+
+| | Standard of 21 December, with foresight | Proposed, without |
+| --- | --- | --- |
+| Losses of separation | 1 | 2 |
+| Close calls | 3 | 6 |
+| Go-arounds | 5 | 9 |
+| Pairs inside the spacing | 7 | 4 |
+| Departures held on their climb | 25 | 9 |
+| Minutes per arrival | 18.78 | 19.21 (t +2.3) |
+
+Minutes by surprise: closed runway 20.75 / 21.55, landing rate 18.77 / 19.53, emergency 17.77 / 18.38, storms 17.17 / 16.98, change of runway
+19.47 / 19.58. Safety is level as far as 30 hours can tell; the time is not. No aircraft went into a storm cell. The first start of these flights had left
+the closures, rates and emergencies out (`gate.py` flies its own sessions, and they are drawn into the command line's): stopped
+within minutes and none of it kept. The same hours without foresight and without the guide (`pipe27.sh`) will say which of the two the time is.
+
 ## Eyes, and lessons
 
 `collect.py` flies the network alone with the guide on training hours and keeps every step; `learn4.py` teaches it the
