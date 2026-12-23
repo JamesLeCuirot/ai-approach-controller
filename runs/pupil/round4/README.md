@@ -138,6 +138,15 @@ Losing foresight costs ten losses of separation over the 66 hours, and what is p
 the departure rule were settled on the 36, which so flatter them; the 30 were fresh.) What it costs is in the surprises: 0.3 minutes an arrival against no
 guide (t +1.6), most of it in emergencies (17.50 to 18.38), and go-arounds in closures.
 
+Two of these hours were flown again with everything kept, with and without the guide (`pipe28.sh`, `kept_two.py`). The closed runway (301, 27.3 minutes
+an arrival against 24.7): two aircraft taken the long way round by what the network and the look-ahead chose later, and the queue behind them. The emergency
+(312, 21.3 against 18.4): one arrival the guide held off its base leg for 90 s, one the look-ahead kept high, both before the emergency was declared, and nine
+behind them three minutes late or more.
+
+So the guide was made to count the miles a turn adds (`APPROACH_GUIDE_MILES`, `pipe29.sh`). The network alone, 80 hours, counted once and twice: every loss 64
+to 74 and 96 (t +2.5), go-arounds 38 to 55 (t +2.4) and 64 (t +2.9), 17.87 minutes an arrival to 17.93 and 17.90. Worse, and no quicker: the turn that
+adds no miles is the turn towards the others on their way in. It stays off.
+
 ## Eyes, and lessons
 
 `collect.py` flies the network alone with the guide on training hours and keeps every step; `learn4.py` teaches it the
