@@ -13,6 +13,7 @@ if os.environ.get("J_FLOORS"): os.environ["APPROACH_REAL_FLOORS"] = os.environ["
 for x in os.environ.get("J_SET", "").split(): os.environ[x.split("=")[0]] = x.split("=")[1]
 from approach.ai import pupil as P
 if os.environ.get("J_TRACE"): import tracing
+if os.environ.get("J_KEEP"): import keeping
 name, net, lo, hi = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); kind = sys.argv[5] if len(sys.argv) > 5 else "plain"; extra = sys.argv[6:]
 ss = dev_sessions(600, 1 if kind == "plain" else 2); out = f"{R}/gated/{name}/{kind}"; os.makedirs(out, exist_ok=True); real = P.fly
 pair = "/home/user/aac-order/runs/pupil/pupil_54_surprises_no_weather.pt"

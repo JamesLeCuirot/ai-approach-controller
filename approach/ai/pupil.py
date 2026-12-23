@@ -1941,7 +1941,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     copy (held_minutes), and each pair of an arrival and a departure stopped for it over HOLD_TROUBLE_S (holds).
     ``traffic_margin``: a pair of an arrival and a departure or the other traffic within it of a loss of separation
     counts as one (_near_traffic)."""
-    from approach.ai.lookahead import _instrument, quick_copy, redraw_pilots
+    from approach.ai.lookahead import _instrument, gap_margin_nm, quick_copy, redraw_pilots
     from approach.scoring import RMA_TOLERANCE_NM
 
     quick_copy(env, seed=seed)
@@ -2027,7 +2027,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
         final = sorted((v for v in world.views() if v.loc and v.along > 0.0), key=lambda v: v.along)
         for lead, behind in zip(final, final[1:]):
             least = max(wake.RADAR_MINIMUM_NM, wake.spacing_nm(lead.actype, behind.actype))  # (a landing rate's too)
-            if behind.along - lead.along < least:
+            if behind.along - lead.along < least + gap_margin_nm():
                 log["gaps"].append([lead.cs, behind.cs])
     log["losses"] += [list(pair) for pair in sorted(near) if list(pair) not in log["losses"]]
     for v in world.views():

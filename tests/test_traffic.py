@@ -122,3 +122,35 @@ def test_the_guide_can_leave_the_look_aheads_answers_alone():
                         off_stack={}, on_way={"CCC3": 300.0}, way_plan={}, closing={"DDD4": [7, 130.0, 1.0]})
     after = {cs: P.Flight._looked_after(f, cs) for cs in ("AAA1", "BBB2", "CCC3", "DDD4", "EEE5")}
     assert after == {"AAA1": True, "BBB2": False, "CCC3": True, "DDD4": True, "EEE5": False}
+
+
+def test_a_copy_can_count_a_gap_a_little_over_the_minimum_as_too_close(monkeypatch):
+    from approach.ai import lookahead
+
+    class Env:
+        in_conflict, dep_conflict, other_conflict = set(), set(), set()
+
+        def __init__(self, gap):
+            self.gaps, self.next = [], (gap, 3.5)  # the target: 3 NM and its buffer
+
+        def _conflicts(self):
+            return 0.0
+
+        def _advance(self, seconds):
+            return 0.0, []
+
+        def _gap_at_landing(self, cs, views):
+            self.gaps.append(self.next)
+            return 0.0
+
+    views = {cs: SimpleNamespace(cs=cs, loc=True, along=a) for cs, a in (("AAA1", 0.0), ("BBB2", 3.1))}
+
+    def noted(gap):
+        env, log = Env(gap), {"losses": [], "go_arounds": [], "gaps": []}
+        lookahead._instrument(env, log)
+        env._gap_at_landing("AAA1", views)
+        return log["gaps"]
+
+    assert noted(2.9) == [["AAA1", "BBB2"]] and noted(3.1) == []
+    monkeypatch.setenv("APPROACH_GAP_MARGIN_NM", "0.3")
+    assert noted(3.1) == [["AAA1", "BBB2"]] and noted(3.4) == []

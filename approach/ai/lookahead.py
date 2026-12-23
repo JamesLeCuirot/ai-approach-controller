@@ -357,6 +357,14 @@ def redraw_pilots(world, seed: int) -> None:
             world.bs.traf.ap.vsdef[i] = p.descent_fpm * FPM_TO_MS
 
 
+def gap_margin_nm() -> float:
+    """APPROACH_GAP_MARGIN_NM (0): a copy counts a pair on the final as too close with this much more than the minimum between
+    them. The crews of a copy are not the real ones, and a pair that lands 3.0 NM apart in a copy may land 2.8 apart: in the
+    hours a pair landed inside its spacing with the guide, 23 December 2026, the gaps were 2.81 and 2.95 NM, the one ahead
+    having slowed more than the one behind."""
+    return float(os.environ.get("APPROACH_GAP_MARGIN_NM") or 0.0)
+
+
 def _instrument(env: VectorEnv, log: dict) -> None:
     """Record each new loss of separation (the pair), go-around and gap inside the minimum, in this copy."""
     conflicts, advance = type(env)._conflicts.__get__(env), type(env)._advance.__get__(env)
@@ -380,7 +388,7 @@ def _instrument(env: VectorEnv, log: dict) -> None:
     def _gap(cs, views):
         n = len(env.gaps)
         r = gap_at_landing(cs, views)
-        if len(env.gaps) > n and env.gaps[-1][0] < env.gaps[-1][1] - 0.5:
+        if len(env.gaps) > n and env.gaps[-1][0] < env.gaps[-1][1] - 0.5 + gap_margin_nm():
             follower = min((v for v in views.values() if v.cs != cs and v.loc and v.along > 0), key=lambda v: v.along)
             log["gaps"].append([cs, follower.cs])
         return r
