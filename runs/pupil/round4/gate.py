@@ -24,6 +24,9 @@ P.fly = catch; sys.argv = argv
 try: P.main(); raise SystemExit("fly was not called")
 except Caught as e: a, kw = e.args
 P.fly = real; kw["log"] = lambda *_: None; print({k: v for k, v in kw.items() if k not in ("planner", "log") and v}, {k: v for k, v in os.environ.items() if k.startswith("APPROACH_")}, flush=True)
+if any(q in extra for q in ("--closures", "--rates", "--emergencies")):  # (they are put into the sessions, which here are not the command line's own: until 23 December 04:00 they were lost)
+    share = lambda q: float(extra[extra.index(q) + 1]) if q in extra else 0.0
+    ss = P.with_surprises(ss[:hi], 9000, share("--emergencies"), share("--rates"), share("--closures")); print({q: v for q, v in ss[lo].items() if q not in ("id", "offset_s", "pilot_seed")}, flush=True)
 if lo == hi: sys.exit()
 for k in range(lo, hi):
     f = f"{out}/{k}.json"
