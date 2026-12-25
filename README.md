@@ -231,7 +231,10 @@ From 23 December the benchmark, our AI and shadow mode fly without it: that traf
 next minutes are guessed from what aircraft like it did on other days. Our AI now has a guide that keeps its arrivals
 clear of that traffic, and the simulated departure controller stops a departure clear of an arrival, where it used to stop
 it wherever it was. On 66 other hours (1,327 arrivals), our AI had 3 losses of separation with foresight, 13 without it, and
-3 without it as it flies now (`runs/pupil/round4`). **The two rows have not been flown again on the test hours**, so a run
+3 without it as it flies now (`runs/pupil/round4`). Those last two were flattered. The traffic was saved only near Gatwick
+then, and was taken to be seen two minutes before its saved track began, on a line back from where it came in. That
+told the AI in advance where, how high and how fast climbing it would be. The wider traffic below puts that right, and
+losses with Heathrow's climbing departures have shown up that the AI had been avoiding with its help (`runs/pupil/round6`). **The two rows have not been flown again on the test hours**, so a run
 made from now on is not on the same terms as them.
 
 **Traffic nobody was shown, until 25 December.** The other traffic was kept only within 10 NM of Gatwick's radar

@@ -1,5 +1,9 @@
 # Round 4: the network could not see the aircraft it does not control
 
+**Read with this in mind (found on 25 December, `../round6`):** every figure here without foresight still had some of it. Other traffic was
+saved only within 10 NM of the RMAs and taken to be seen 120 s before its saved track begins (`APPROACH_SEEN_S`), on a line back from its
+true place of entry. All the versions compared had it alike.
+
 **Standard from 23 December 2026 (the user's decision):** no foresight, the guide with pairs of arrivals, the look-ahead's answers left alone,
 the margin with traffic and the departure rule.
 
