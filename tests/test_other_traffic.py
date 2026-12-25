@@ -16,7 +16,10 @@ def test_a_recorded_day_keeps_airliners_wherever_an_arrival_may_meet_them(monkey
         return {"hex": hexid, "type": "a320", **kw,
                 "points": [[t0 + 10 * k, ref.lat + dlat + k / 2000, ref.lon + dlon, alt, 300.0, 0.0, 0.0, cs] for k in range(n)]}
 
-    day = {"source": "test", "aircraft": [
+    gate = ac("gate", "", 0.4, 0, n=200)  # an hour on the ground with its registration for a call sign, then it flies
+    for k, p in enumerate(gate["points"]):
+        p[3], p[7] = ("ground", "OELZF" if k < 100 else "AUA4M") if k < 150 else (100.0 * (k - 149), "")
+    day = {"source": "test", "aircraft": [gate,
         ac("near", "BAW1", 0.2, 9000), ac("far", "BAW2", 0.6, 12000), ac("top", "BAW3", 0.6, 16500),  # 36 NM out
         ac("off", "BAW4", 0.8, 12000), ac("over", "BAW5", 0.2, 18000),  # past 45 NM, and above 17,000 ft
         ac("pvt", "GABCD", 0.6, 3000), ac("pv2", "GEFGH", 0.05, 3000),  # private: only near the RMAs
@@ -30,6 +33,8 @@ def test_a_recorded_day_keeps_airliners_wherever_an_arrival_may_meet_them(monkey
     other.build_day(date(2026, 1, 1), airport)
     with gzip.open(tmp_path / "2026-01-01.json.gz", "rt") as f:
         kept = json.load(f)
-    assert sorted(a["hex"] for a in kept["aircraft"]) == ["far", "near", "pv2", "top"]
+    assert sorted(a["hex"] for a in kept["aircraft"]) == ["far", "gate", "near", "pv2", "top"]
+    gate = next(a for a in kept["aircraft"] if a["hex"] == "gate")
+    assert gate["callsign"] == "AUA4M" and 130 <= t0 + 1520 - gate["track"][0][0] <= 165  # (300 ft at 1,520 s)
     assert all(a["kind"] == "other" and a["track"][1][0] - a["track"][0][0] >= other.OTHER_STEP_S for a in kept["aircraft"])
     assert kept["airliners"] == {"radius_nm": 45.0, "ceiling_ft": 17000}

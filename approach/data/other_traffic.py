@@ -43,6 +43,7 @@ STEP_S = 8.0  # Gatwick departures: they climb out through the arrivals, so they
 OTHER_STEP_S = 15.0  # everything else: position and altitude only
 TRAFFIC_RADIUS_NM, TRAFFIC_CEILING_FT = 45.0, 17000  # airliners that are not Gatwick's: wherever an arrival may meet one
 NEAR_RMA_NM = 10.0  # and private aircraft only near the RMAs
+ON_GROUND_FT, ON_GROUND_S = 300.0, 150.0  # an airliner on the ground (below this) is kept only so long before it flies or after
 LEFT_S = 3600.0  # a departure is not saved a second time as other traffic for this long after it leaves the area
 DEPARTURE_RADIUS_NM = 3.0
 
@@ -91,9 +92,25 @@ def build_day(day: date, airport) -> dict:
                 thin.append(p)
         return thin
 
-    def add(about: dict, v: list, airliners: bool) -> None:
-        callsign, thin = next((p[7] for p in v if p[7]), ""), thinned(v, OTHER_STEP_S)
-        if len(thin) >= 3 and bool(AIRLINE_CS.match((callsign or "").strip())) == airliners:
+    def flying(pts: list) -> list:
+        """The points in the air, and those on the ground within ON_GROUND_S of one."""
+        up = [(_alt(p[3]) or 0) >= ON_GROUND_FT for p in pts]
+        near_one = [False] * len(pts)
+        for way in (range(len(pts)), range(len(pts) - 1, -1, -1)):  # the last one before each point, then the next one after
+            last = None
+            for k in way:
+                last = pts[k][0] if up[k] else last
+                near_one[k] |= last is not None and abs(pts[k][0] - last) <= ON_GROUND_S
+        return [p for p, n in zip(pts, near_one) if n]
+
+    def flight_of(pts: list) -> str:
+        """The airline's call sign it uses most; at the gate it can still have the registration for one."""
+        names = [p[7] for p in pts if p[7] and AIRLINE_CS.match(p[7].strip())]
+        return max(sorted(set(names)), key=names.count) if names else ""
+
+    def add(about: dict, v: list, callsign: str) -> None:
+        thin = thinned(v, OTHER_STEP_S)
+        if len(thin) >= 3:
             out.append({**about, "callsign": callsign, "kind": "other",
                         "track": [[round(p[0]), round(p[1], 4), round(p[2], 4), p[3]] for p in thin]})
 
@@ -116,9 +133,14 @@ def build_day(day: date, airport) -> dict:
                                 "track": [[round(p[0]), round(p[1], 4), round(p[2], 4), p[3], p[4], p[5]] for p in thin],
                                 **dep})
                 continue
-            add(about, [p for p in v if contains_xy(near, *airport.grid.to_xy(p[1], p[2]))], airliners=False)
-        for v in visits_of([p for p in pts if not any(lo <= p[0] <= hi for lo, hi in gone)]):
-            add(about, v, airliners=True)
+            v = [p for p in v if contains_xy(near, *airport.grid.to_xy(p[1], p[2]))]
+            callsign = next((p[7] for p in v if p[7]), "")
+            if not AIRLINE_CS.match((callsign or "").strip()):
+                add(about, v, callsign)
+        for whole in visits_of([p for p in pts if not any(lo <= p[0] <= hi for lo, hi in gone)]):
+            for v in visits_of(flying(whole)):
+                if callsign := flight_of(v) or flight_of(whole):  # (some say who they are only before they fly)
+                    add(about, v, callsign)
     result = {"day": day.isoformat(), "airport": airport.icao, "source": area.get("source"), "licence": "ODbL 1.0",
               "radius_nm": OTHER_RADIUS_NM, "ceiling_ft": OTHER_CEILING_FT,
               "airliners": {"radius_nm": TRAFFIC_RADIUS_NM, "ceiling_ft": TRAFFIC_CEILING_FT},
