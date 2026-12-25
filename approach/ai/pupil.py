@@ -836,7 +836,16 @@ class Flight:
         self.guide_spread_s = float(os.environ.get("APPROACH_GUIDE_SPREAD_S") or 0.0)
         # APPROACH_GUIDE_YIELDS=1 (off): it leaves alone an aircraft the look-ahead has just told something of its own
         self.guide_yields = os.environ.get("APPROACH_GUIDE_YIELDS", "") == "1"
+        # APPROACH_GUIDE_STEPS_IN_S (off): but not where a loss of separation with the traffic is foreseen this soon: the
+        # look-ahead flew its copies with the likeliest guess of the traffic, and what it said stands for up to five minutes
+        self.guide_steps_in_s = float(os.environ.get("APPROACH_GUIDE_STEPS_IN_S") or 0.0)
+        # APPROACH_GUIDE_STICKS_S (off): what it has said stands so long, unless that leads into something itself
+        self.guide_sticks_s = float(os.environ.get("APPROACH_GUIDE_STICKS_S") or 0.0)
+        self.guide_said: dict[str, tuple] = {}  # cs -> (what the aircraft is doing, heading and level it said, until when)
+        # APPROACH_GUIDE_ROOM_NM (off): so much more room from the traffic, a minute ahead and further (traffic.Ahead)
+        self.guide_room_nm = float(os.environ.get("APPROACH_GUIDE_ROOM_NM") or 0.0)
         self.guided = 0  # how many answers it changed
+        self.stepped_in = 0  # and how many of the look-ahead's among them
         # APPROACH_FINAL_ROOM_NM (off): on the final, no faster than lands it its minimum and this behind the one ahead
         room = os.environ.get("APPROACH_FINAL_ROOM_NM", "")
         self.final_room_nm = float(room) if room else None  # (approach.ai.traffic.final_speed)
@@ -1165,7 +1174,7 @@ class Flight:
             height = max(v.alt_ft + min(v.vs_fpm, 0.0) * secs / 60.0, min(v.target_alt, v.alt_ft))
             if (height - self.session.world.runway.glide_path_altitude_ft(along)
                     > WAY_GATE_FT_PER_NM * max(along - WAY_GATE_FROM_NM, 0.0)):
-                for held in (self.closing, self.way_plan, self.hurry, self.forced, self.on_way, self.off_stack):
+                for held in (self.closing, self.way_plan, self.hurry, self.forced, self.on_way, self.off_stack, self.guide_said):
                     held.pop(v.cs, None)
                 self.gave_up = getattr(self, "gave_up", []) + [v.cs]
                 return 0
@@ -1284,13 +1293,9 @@ class Flight:
                 or any(t < d.get(cs, -1e9) for d in (self.off_stack, self.on_way, self.way_plan))
                 or t < (self.closing.get(cs) or [0, -1e9])[1])
 
-    def _clear_of_traffic(self, v, want: list[int], told: list[int], ahead) -> list[int] | None:
-        """traffic guide (APPROACH_TRAFFIC_GUIDE, off): what the pupil wants of the aircraft, changed as little as keeps it
-        clear of the departures in the air and the other traffic over the next three and a half minutes
-        (approach.ai.traffic.guide); None where it is clear as it is. "known": of where they are likely to go; "real": of where
-        they really went, to teach from. Not one cleared for the approach, going around or in an emergency."""
-        from approach.ai.traffic import guide
-
+    def _if_told(self, v, want: list[int], told: list[int]) -> tuple | None:
+        """What the aircraft would be doing, told what is wanted of it: (what, the fix it goes to or None, class of heading,
+        level); None for one the guide leaves alone."""
         mode = want[0] or told[0]
         if v.phase != "vectoring" or v.cleared or v.loc or getattr(v, "emergency", False) or mode == 6:
             return None
@@ -1299,7 +1304,50 @@ class Flight:
         hdg = want[1] or told[1] if mode == 1 else 0
         hdg = hdg or hdg_class(v.hdg if fix is None else math.degrees(math.atan2(fix[0] - v.x, fix[1] - v.y)), self.geo)
         level = want[2] or told[2]
-        ft = (level + 1) * 1000.0 if level else float(v.target_alt)
+        return mode, fix, hdg, (level + 1) * 1000.0 if level else float(v.target_alt)
+
+    def _traffic_in(self, v, want: list[int], told: list[int], ahead) -> float:
+        """Seconds until it would lose separation with the traffic, told what is wanted of it (inf: not foreseen)."""
+        from approach.ai.traffic import LOOK_S
+
+        doing = self._if_told(v, want, told)
+        if doing is None:
+            return math.inf
+        _, fix, hdg, ft = doing
+        soon = ahead.meets(ahead.way(v, None if fix is not None else hdg_value(hdg, self.geo), fix), *ahead.heights(v, ft))
+        return soon if soon <= LOOK_S else math.inf
+
+    def _guide(self, v, want: list[int], told: list[int], ahead) -> list[int] | None:
+        """The guide's answer for the aircraft (None: what is wanted stands), with what it has said lately standing where
+        it sticks to that (guide_sticks_s), and its say over the look-ahead's answers (guide_yields, guide_steps_in_s)."""
+        t, held_off = self.session.world.t, self.guide_yields and self._looked_after(v.cs)
+        if held_off:
+            self.guide_said.pop(v.cs, None)
+            if not self.guide_steps_in_s or self._traffic_in(v, want, told, ahead()) > self.guide_steps_in_s:
+                return None
+        said, until = self.guide_said.get(v.cs, (None, -1e9))
+        standing = [*said, *want[3:]] if said is not None and t < until and self._if_told(v, want, told) is not None else None
+        new = self._clear_of_traffic(v, standing or want, told, ahead())
+        if new is None:
+            return standing
+        if self.guide_sticks_s:
+            self.guide_said[v.cs] = (new[:3], t + self.guide_sticks_s)
+        if held_off:  # (its speed is not the guide's business)
+            self.forced[v.cs] = {k: a for k, a in self.forced.get(v.cs, {}).items() if k == 3}
+            self.stepped_in += 1
+        return new
+
+    def _clear_of_traffic(self, v, want: list[int], told: list[int], ahead) -> list[int] | None:
+        """traffic guide (APPROACH_TRAFFIC_GUIDE, off): what the pupil wants of the aircraft, changed as little as keeps it
+        clear of the departures in the air and the other traffic over the next three and a half minutes
+        (approach.ai.traffic.guide); None where it is clear as it is. "known": of where they are likely to go; "real": of where
+        they really went, to teach from. Not one cleared for the approach, going around or in an emergency."""
+        from approach.ai.traffic import guide
+
+        doing = self._if_told(v, want, told)
+        if doing is None:
+            return None
+        mode, fix, hdg, ft = doing
         new = guide(ahead, v, mode, hdg, ft, lambda k: hdg_value(k, self.geo), fix, self.guide_pairs_s,
                     self.guide_miles)
         if new is None:
@@ -1374,15 +1422,18 @@ class Flight:
                     want[2] = level  # no lower than real arrivals fly there
                     k["held"][i, 2] = True
                     self.floored += 1
-            if self.guide and not (self.guide_yields and self._looked_after(vs[i].cs)):
-                if "ahead" not in state:
-                    from approach.ai.traffic import Ahead
+            if self.guide:
+                def ahead_now():
+                    if "ahead" not in state:
+                        from approach.ai.traffic import Ahead
 
-                    seen = getattr(self, "_ahead", None) if self.note_eyes and self.guide != "real" else None
-                    state["ahead"] = seen or Ahead(self.session.world, vs, real=self.guide == "real",
-                                                    spread_s=self.guide_spread_s)
-                clear = self._clear_of_traffic(vs[i], want, told[i], state["ahead"])
-                if clear is not None:
+                        seen = getattr(self, "_ahead", None) if self.note_eyes and self.guide != "real" else None
+                        state["ahead"] = seen or Ahead(self.session.world, vs, real=self.guide == "real",
+                                                        spread_s=self.guide_spread_s, room_nm=self.guide_room_nm)
+                    return state["ahead"]
+
+                clear = self._guide(vs[i], want, told[i], ahead_now)
+                if clear is not None and clear != want:
                     for kind in range(3):
                         k["held"][i, kind] |= clear[kind] != want[kind]
                     want = clear
@@ -3771,6 +3822,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if stack_steps else {}),
                      **({"levels_raised": ctl.floored} if ctl.real_floors else {}),
                      **({"guided": ctl.guided} if ctl.guide else {}),
+                     **({"stepped_in": ctl.stepped_in} if ctl.guide_steps_in_s else {}),
                      **({"slowed_on_final": ctl.slowed} if ctl.final_room_nm is not None else {}),
                      **({"stalls_taken_in": len(ctl.stalls) + (len(first["ctl"].stalls) if first else 0)}
                         if stall_guard_s else {}),

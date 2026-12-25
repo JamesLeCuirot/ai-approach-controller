@@ -29,9 +29,11 @@ class Ahead:
     """Where the traffic will be over the next LOOK_S, and the arrivals as they have been told, at one moment.
     ``real``: where the traffic really went (to teach from, and to see what knowing it would be worth); otherwise as it is
     known now (World.foreseen). ``spread_s`` (0): for this many seconds it is not taken to be at the height it is likeliest
-    to have but anywhere between the heights aircraft like it had by then (World.height_spread)."""
+    to have but anywhere between the heights aircraft like it had by then (World.height_spread). ``room_nm`` (0): how much
+    more than NEED_NM it is kept away from it, a minute ahead and further (less before): a guess of where it will be is
+    a few tenths of a mile out by then, often more."""
 
-    def __init__(self, world, views: list, real: bool = False, spread_s: float = 0.0):
+    def __init__(self, world, views: list, real: bool = False, spread_s: float = 0.0, room_nm: float = 0.0):
         self.world, self.icao, self.views = world, world.airport.icao, views
         self.n = int(LOOK_S / STEP_S)
         at: dict[str, np.ndarray] = {}
@@ -46,6 +48,7 @@ class Ahead:
             world.foresight = was
         self.traffic = np.array(list(at.values())) if at else np.zeros((0, self.n, 3))
         self.names = list(at)
+        self.need_nm = NEED_NM + (0.0 if real else room_nm) * np.minimum(1.0, STEP_S * np.arange(1, self.n + 1) / 60.0)
         self.low, self.high = self.traffic[..., 2], self.traffic[..., 2]
         if spread_s and at and not real:
             steps = STEP_S * np.arange(1, self.n + 1)
@@ -105,7 +108,7 @@ class Ahead:
 
     def meets(self, way: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
         """Seconds until it would lose separation with one of the traffic (LOOK_S and a step: not in the look)."""
-        return self._soonest(way, low, high, self.traffic[..., :2], self.low, self.high)
+        return self._soonest(way, low, high, self.traffic[..., :2], self.low, self.high, self.need_nm)
 
     def meets_arrival(self, v, way: np.ndarray, low: np.ndarray, high: np.ndarray) -> float:
         """The same with another arrival, each as it has been told."""

@@ -232,3 +232,63 @@ def test_how_far_the_heights_of_aircraft_like_it_spread():
     assert set(World.height_spread(world)) == {"DEP1"}
     world.departure_control = True
     assert World.height_spread(world) == {}
+
+
+def _flight(world, **kw):
+    """A Flight with only what the guide needs of it."""
+    f = P.Flight.__new__(P.Flight)
+    for k, v in {**dict(session=SimpleNamespace(world=world), geo=P.geometry("26L"), forced={}, off_stack={}, on_way={}, way_plan={},
+                        closing={}, guide_pairs_s=0.0, guide_miles=0.0, guide_yields=True, guide_steps_in_s=0.0, guide_sticks_s=0.0,
+                        guide_said={}, stepped_in=0), **kw}.items():
+        setattr(f, k, v)
+    return f
+
+
+def test_the_guide_can_step_in_over_the_look_ahead_where_traffic_is_close():
+    """APPROACH_GUIDE_STEPS_IN_S (off). In a judging hour of 25 December 2026 the look-ahead told an arrival to climb out of
+    the way of a departure that climbed faster than guessed; the guide saw it 40 s ahead and had to leave it alone."""
+    world = _world({"DEP1": lambda t: (30.0, 8.0, 8000.0)})  # level across its way, two minutes on
+    v = _view(alt=8000.0, to=8000.0, phase="vectoring")
+    told = [1, P.hdg_class(360.0, P.geometry("26L")), P.alt_class(8000.0), 0]
+    held = {"AAA1": {2: (told[2], 90.0), 3: (5, 90.0)}}
+    ahead = lambda: Ahead(world, [v])  # noqa: E731
+    assert _flight(world, forced={k: dict(a) for k, a in held.items()})._guide(v, list(told), told, ahead) is None
+    soon = _flight(world)._traffic_in(v, told, told, ahead())
+    assert 60.0 < soon < 120.0
+    f = _flight(world, forced={k: dict(a) for k, a in held.items()}, guide_steps_in_s=soon - 10.0)
+    assert f._guide(v, list(told), told, ahead) is None and f.forced == held  # not so soon yet
+    f.guide_steps_in_s = soon
+    new = f._guide(v, list(told), told, ahead)
+    assert new is not None and new[:3] != told[:3] and f.stepped_in == 1
+    assert f.forced == {"AAA1": {3: (5, 90.0)}}  # what the look-ahead said of its speed stands
+
+
+def test_the_guide_can_stick_to_what_it_has_said():
+    """APPROACH_GUIDE_STICKS_S (off): with every new guess it could choose another level, and none was flown."""
+    traffic = {"DEP1": lambda t: (30.0, 8.0, 8000.0)}
+    world, geo = _world(traffic), P.geometry("26L")
+    v = _view(alt=11000.0, to=11000.0, phase="vectoring")
+    told = [1, P.hdg_class(360.0, geo), P.alt_class(11000.0), 0]
+    want = [1, told[1], P.alt_class(4000.0), 0]
+    f = _flight(world, guide_sticks_s=60.0)
+    first = f._guide(v, list(want), told, lambda: Ahead(world, [v]))
+    assert first is not None and f.guide_said["AAA1"] == (first[:3], 60.0)
+    traffic.clear()  # guessed elsewhere now: it would let it go, but holds to it
+    world.t = 10.0
+    assert f._guide(v, [*want[:3], 7], told, lambda: Ahead(world, [v])) == [*first[:3], 7]
+    assert _flight(world)._guide(v, list(want), told, lambda: Ahead(world, [v])) is None  # (without the option)
+    world.t = 61.0
+    assert f._guide(v, list(want), told, lambda: Ahead(world, [v])) is None
+
+
+def test_the_guide_can_keep_more_room_from_traffic_further_ahead():
+    """APPROACH_GUIDE_ROOM_NM (off): guessed to pass 3.6 NM away a minute and a half on, 2.9 is within the guess's error."""
+    world = _world({"DEP1": lambda t: (33.6, 6.0, 8000.0)})
+    v = _view(alt=8000.0, to=8000.0)
+    way = Ahead(world, [v]).way(v, 360.0)
+    level = Ahead(world, [v]).heights(v, 8000.0)
+    assert Ahead(world, [v]).meets(way, *level) > LOOK_S
+    assert Ahead(world, [v], room_nm=1.0).meets(way, *level) < 120.0
+    assert Ahead(world, [v], room_nm=0.2).meets(way, *level) > LOOK_S
+    close = _world({"DEP1": lambda t: (33.6, 0.5, 8000.0) if t < 15 else (90.0, 90.0, 0.0)})  # ten seconds on: known, not guessed
+    assert Ahead(close, [v], room_nm=1.0).meets(way, *level) > LOOK_S
