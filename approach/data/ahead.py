@@ -12,6 +12,10 @@ On the 16 judging days, against going straight on (approach.sim.world.projected)
 error of the other traffic falls from 1.7 to 0.7 NM after two minutes and from 13 to 2.7
 after five; of the departures from 1.7 to 0.9 and from 8.5 to 3.2.
 
+Built again on 25 December 2026 from the same 40 days, with airliners to 45 NM: on four days not in it,
+the median error of the other traffic is 0.6 NM after two minutes and 1.9 after five (1.5 and 9.2 with the
+library from before, which had only what was near the RMAs).
+
     python -m approach.data.ahead 2024-01-07 2024-01-08 ...     (build the library from these days)
 """
 
