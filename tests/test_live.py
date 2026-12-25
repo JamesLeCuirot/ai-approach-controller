@@ -281,6 +281,27 @@ def test_the_feed_is_sorted_into_arrivals_departures_and_other_traffic(airport):
     assert live.seen["oth"]["kind"] == "arrival" and live.now(1140.0)[1] == []
 
 
+def test_other_traffic_is_known_as_far_out_as_an_arrival_is_handed_over(airport):
+    """Until 25 December 2026 it was shown only within 10 NM of the RMAs: an arrival handed over 40 NM out met Heathrow's
+    departures there, and nobody was shown them."""
+    from approach.live.traffic import LiveTraffic
+
+    class Said:
+        def chance(self, states):
+            return [0.0 for _ in states]
+
+    ref, live = airport.reference, LiveTraffic(airport, 1000.0, Said())
+    out = [None, None]
+    for k in range(60):
+        lat = ref.lat + 0.1 + k / 100  # climbing away north: 6 NM out, then 41
+        live.add("dep", [1000 + 5 * k, lat, ref.lon - 0.3, 16000 if k == 0 else 9000 + 100 * k, 300.0, 0.0, 1200.0, "BAW7", 0, None])
+        if k in (40, 57):
+            out[k == 57] = [o["cs"] for o in live.now(1000.0 + 5 * k)[1]]
+    assert out == [["BAW7"], ["BAW7"]] and 40.0 < live.seen["dep"]["r"] < 45.0
+    live.add("dep", [1300.0, ref.lat + 0.8, ref.lon - 0.3, 15000, 300.0, 0.0, 1200.0, "BAW7", 0, None])
+    assert live.now(1300.0)[1] == []  # past 45 NM
+
+
 def test_an_arrival_judged_a_second_time_is_not_flown_as_other_traffic_too(airport):
     """The AI has a copy of an arrival from its handover. On 6 December 2026 three went back over the region's ceiling, were
     judged again on the way down and taken for other traffic: the AI kept their copies clear of the aircraft themselves."""

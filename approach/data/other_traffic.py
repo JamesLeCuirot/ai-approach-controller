@@ -6,8 +6,11 @@ OTHER_CEILING_FT, one every 8 seconds. Gatwick departures are marked with their 
 time and runway. The result is a small file per day in data/real/<airport>/other/
 (committed, ODbL like the arrivals), so the full 3.5 GB days are not needed again.
 Departures keep a point every 8 s with ground speed and track. The rest keep a point every
-15 s with position and altitude only, and only within 10 NM of either runway's RMA: our
-arrivals can't leave the RMA, so traffic further away (most of Heathrow's) can't meet them.
+15 s with position and altitude only. Airliners are kept within TRAFFIC_RADIUS_NM and up to
+TRAFFIC_CEILING_FT, a little past where arrivals are handed over (40 NM, 15,000 ft); private
+aircraft, which the simulator does not replay, only within 10 NM of either runway's RMA.
+Until 25 December 2026 airliners were too: arrivals are outside that for their first minutes,
+and met traffic there that nobody was shown and nothing counted.
 
 It also answers the spacing question: for each pair of landings, how many departures
 went between them, and how far apart the two arrivals were.
@@ -38,7 +41,9 @@ OTHER_RADIUS_NM = 40.0
 OTHER_CEILING_FT = 15000
 STEP_S = 8.0  # Gatwick departures: they climb out through the arrivals, so they keep more detail
 OTHER_STEP_S = 15.0  # everything else: position and altitude only
-NEAR_RMA_NM = 10.0  # everything else is kept only near the RMAs, where our arrivals can be
+TRAFFIC_RADIUS_NM, TRAFFIC_CEILING_FT = 45.0, 17000  # airliners that are not Gatwick's: wherever an arrival may meet one
+NEAR_RMA_NM = 10.0  # and private aircraft only near the RMAs
+LEFT_S = 3600.0  # a departure is not saved a second time as other traffic for this long after it leaves the area
 DEPARTURE_RADIUS_NM = 3.0
 
 
@@ -70,47 +75,53 @@ def build_day(day: date, airport) -> dict:
 
     near = unary_union([airport.rma(r).polygon for r in airport.runways if airport.rma(r) is not None]).buffer(NEAR_RMA_NM)
 
-    out = []
-    for ac in area["aircraft"]:
-        wins = arrival_windows.get(ac["hex"], [])
-        pts = sorted((p for p in ac["points"] if p[1] is not None
-                      and not any(lo <= p[0] <= hi for lo, hi in wins)), key=lambda p: p[0])
-        pts = [p for p in pts if dist(p[1], p[2]) <= OTHER_RADIUS_NM and (_alt(p[3]) or 0) <= OTHER_CEILING_FT]
-        if len(pts) < 3:
-            continue
-        # Split into visits, then keep one point every STEP_S seconds.
+    def visits_of(pts: list) -> list[list]:
         visits, cur = [], []
         for p in pts:
             if cur and p[0] - cur[-1][0] > 900:
                 visits.append(cur)
                 cur = []
             cur.append(p)
-        visits.append(cur)
-        for v in visits:
+        return [*visits, cur] if cur else visits
+
+    def thinned(v: list, step: float) -> list:
+        thin = []
+        for p in v:
+            if not thin or p[0] - thin[-1][0] >= step:
+                thin.append(p)
+        return thin
+
+    def add(about: dict, v: list, airliners: bool) -> None:
+        callsign, thin = next((p[7] for p in v if p[7]), ""), thinned(v, OTHER_STEP_S)
+        if len(thin) >= 3 and bool(AIRLINE_CS.match((callsign or "").strip())) == airliners:
+            out.append({**about, "callsign": callsign, "kind": "other",
+                        "track": [[round(p[0]), round(p[1], 4), round(p[2], 4), p[3]] for p in thin]})
+
+    out = []
+    for ac in area["aircraft"]:
+        wins = arrival_windows.get(ac["hex"], [])
+        pts = sorted((p for p in ac["points"] if p[1] is not None and dist(p[1], p[2]) <= TRAFFIC_RADIUS_NM
+                      and (_alt(p[3]) or 0) <= TRAFFIC_CEILING_FT
+                      and not any(lo <= p[0] <= hi for lo, hi in wins)), key=lambda p: p[0])
+        about = {"hex": ac["hex"], "type": (ac.get("type") or "").upper()}
+        close = [p for p in pts if dist(p[1], p[2]) <= OTHER_RADIUS_NM and (_alt(p[3]) or 0) <= OTHER_CEILING_FT]
+        gone = []  # (from, to) times that belong to a departure
+        for v in visits_of(close) if len(close) >= 3 else []:
             dep = _departure(v, airport, dist, elev)
-            if not dep:
-                xy = [airport.grid.to_xy(p[1], p[2]) for p in v]
-                v = [p for p, (x, y) in zip(v, xy) if contains_xy(near, x, y)]
-                if len(v) < 3:
-                    continue
-            step = STEP_S if dep else OTHER_STEP_S
-            thin = []
-            for p in v:
-                if not thin or p[0] - thin[-1][0] >= step:
-                    thin.append(p)
             if dep:
-                track = [[round(p[0]), round(p[1], 4), round(p[2], 4), p[3], p[4], p[5]] for p in thin]
-            else:
-                track = [[round(p[0]), round(p[1], 4), round(p[2], 4), p[3]] for p in thin]
-            entry = {"hex": ac["hex"], "type": (ac.get("type") or "").upper(),
-                     "callsign": next((p[7] for p in v if p[7]), ""), "kind": "other", "track": track}
-            if dep:
-                entry["kind"] = "gatwick_departure"
-                entry.update(dep)
-            if len(thin) >= 3:
-                out.append(entry)
+                thin = thinned(v, STEP_S)
+                gone.append((v[0][0], v[-1][0] + LEFT_S))
+                if len(thin) >= 3:
+                    out.append({**about, "callsign": next((p[7] for p in v if p[7]), ""), "kind": "gatwick_departure",
+                                "track": [[round(p[0]), round(p[1], 4), round(p[2], 4), p[3], p[4], p[5]] for p in thin],
+                                **dep})
+                continue
+            add(about, [p for p in v if contains_xy(near, *airport.grid.to_xy(p[1], p[2]))], airliners=False)
+        for v in visits_of([p for p in pts if not any(lo <= p[0] <= hi for lo, hi in gone)]):
+            add(about, v, airliners=True)
     result = {"day": day.isoformat(), "airport": airport.icao, "source": area.get("source"), "licence": "ODbL 1.0",
               "radius_nm": OTHER_RADIUS_NM, "ceiling_ft": OTHER_CEILING_FT,
+              "airliners": {"radius_nm": TRAFFIC_RADIUS_NM, "ceiling_ft": TRAFFIC_CEILING_FT},
               "fields": {"gatwick_departure": ["t", "lat", "lon", "alt", "gs", "track"], "other": ["t", "lat", "lon", "alt"]},
               "aircraft": out}
     path = other_path(airport.icao, day)
@@ -216,8 +227,8 @@ def others_for(day: str, airport, start: float, end: float) -> list[dict]:
     """Stage 3: the other traffic near Gatwick between ``start`` and ``end`` (seconds since 1970) with an airline's
     call sign (AIRLINE_CS): Heathrow's departures and arrivals, other airports' traffic and overflights, as the
     simulated world replays them (World.others): each {"cs", "track": [(seconds from ``start``, x, y, alt_ft)]},
-    from a minute before ``start`` to a minute after ``end``. The saved points are 15 s apart, and only near the
-    RMAs (OTHER_STEP_S, NEAR_RMA_NM)."""
+    from a minute before ``start`` to a minute after ``end``. The saved points are 15 s apart (OTHER_STEP_S), within
+    TRAFFIC_RADIUS_NM and up to TRAFFIC_CEILING_FT."""
     out = []
     for o in _day_others(airport.icao, day):
         cs = (o.get("callsign") or "").strip()

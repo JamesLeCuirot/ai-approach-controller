@@ -9,8 +9,9 @@ point and sorts each aircraft as it is seen:
 * a Gatwick departure: seen on the ground there and then airborne, or first seen climbing away low. It is replayed from
   its take-off along its real climb-out for DEPARTURE_TRACK_S. It is not held for a gap between the AI's landings:
   it goes when it really went;
-* the other traffic: everything else with an airline's call sign, where it really is, near the radar manoeuvring areas
-  and below 15,000 ft (as approach.data.other_traffic keeps it for the recorded days);
+* the other traffic: everything else with an airline's call sign, where it really is, within 45 NM and up to 17,000 ft
+  (as approach.data.other_traffic keeps it for the recorded days). It is known once it has come within 40 NM and
+  below 15,000 ft, where the spotter judges it;
 * not known: already inside the region when the recording began. A Gatwick arrival part-way in cannot be told from
   other traffic there, so it is left out until it leaves the region.
 
@@ -24,7 +25,7 @@ from __future__ import annotations
 import math
 
 from approach.data.other_traffic import (AIRLINE_CS, DEPARTURE_RADIUS_NM, DEPARTURE_TRACK_S, FINAL_GHOST_FT,
-                                         FINAL_GHOST_NM, NEAR_RMA_NM, OTHER_CEILING_FT)
+                                         FINAL_GHOST_NM, OTHER_CEILING_FT, TRAFFIC_CEILING_FT, TRAFFIC_RADIUS_NM)
 from approach.live.spotter import ARRIVAL_P, Entries, Spotter
 from approach.sim.world import PREDICT_HOLD_S, PREDICT_LOST_S, projected
 
@@ -37,13 +38,9 @@ KEEP_S = 120.0  # how much of the other traffic's track is kept: its speed is ta
 
 class LiveTraffic:
     def __init__(self, airport, t0: float, spotter: Spotter | None = None):
-        from shapely.ops import unary_union
-
         self.airport, self.t0 = airport, t0
         self.entries, self.spotter = Entries(airport), spotter or Spotter()
         self.elev = max(r.elevation_ft for r in airport.runways.values())
-        self.near = unary_union([airport.rma(r).polygon for r in airport.runways
-                                 if airport.rma(r) is not None]).buffer(NEAR_RMA_NM)
         self.first_t: float | None = None
         self.seen: dict[str, dict] = {}  # hex -> {"kind", "cs", "track" [(t, x, y, alt)], "t", "takeoff_t"}
         self.whole: dict[str, list[dict]] = {"departures": [], "others": []}  # everything replayed, kept for compare
@@ -72,7 +69,7 @@ class LiveTraffic:
         x, y = self.airport.grid.to_xy(p[1], p[2])
         z = 0.0 if ground else float(alt)
         rx, ry = self.entries.xy(p[1], p[2])
-        r = math.hypot(rx, ry)
+        r = a["r"] = math.hypot(rx, ry)
         if ground and r <= DEPARTURE_RADIUS_NM:
             a.update(kind="at the airport", track=[], takeoff_t=None)
             return
@@ -113,8 +110,6 @@ class LiveTraffic:
         """(the departures, the other traffic) at ``t`` (seconds since 1970), as the simulated world has them
         (World.departures, World.others), in the session's seconds from t0: what has been seen of each so far, and from
         there on projected."""
-        from shapely import contains_xy
-
         departures, others = [], []
         for hexid, a in self.seen.items():
             if a["kind"] not in ("departure", "other") or not a["track"]:
@@ -131,7 +126,7 @@ class LiveTraffic:
                 gone = round(off - self.t0, 1)
                 departures.append({"cs": a["cs"] or hexid, "ready_s": gone, "gone_s": gone,
                                    "track": [p for p in track if p[0] <= DEPARTURE_TRACK_S]})
-            elif AIRLINE_CS.match(a["cs"]) and last[3] <= OTHER_CEILING_FT and contains_xy(self.near, last[1], last[2]):
+            elif AIRLINE_CS.match(a["cs"]) and last[3] <= TRAFFIC_CEILING_FT and a["r"] <= TRAFFIC_RADIUS_NM:
                 track = projected([(p[0] - self.t0, *p[1:]) for p in a["track"]], max(t, last[0]) - self.t0,
                                   PREDICT_HOLD_S["traffic"])
                 others.append({"cs": a["cs"], "track": track})
