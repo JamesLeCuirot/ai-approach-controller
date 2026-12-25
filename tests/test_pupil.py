@@ -1627,7 +1627,7 @@ def test_a_way_in_is_given_up_six_miles_from_the_line_where_the_aircraft_will_be
         flight = object.__new__(P.Flight)
         flight.session, flight.geo = SimpleNamespace(world=SimpleNamespace(t=100.0, runway=runway)), geo
         flight.hurry, flight.forced, flight.off_stack, flight.on_way = {cs: 500.0}, {cs: {1: (20, 300.0)}}, {cs: 500.0}, {cs: 500.0}
-        flight.closing, flight.way_plan = {}, {cs: 500.0}
+        flight.closing, flight.way_plan, flight.guide_said = {}, {cs: 500.0}, {cs: ([1, 20, 7], 500.0)}
         flight.force(cs, 10, 11, 400.0)
         assert flight.closing == {cs: [11, 400.0, 0.0, True]}
         return flight
@@ -1646,7 +1646,8 @@ def test_a_way_in_is_given_up_six_miles_from_the_line_where_the_aircraft_will_be
     flight = flight_with()
     # 3,500 ft above the path now is 1,500 above it at the line, where 1,000 is allowed 16 NM out: given up
     assert not flight._closing(at(6.0, path + 3500.0))
-    assert not (flight.closing or flight.way_plan or flight.hurry or flight.forced or flight.on_way or flight.off_stack)
+    assert not (flight.closing or flight.way_plan or flight.hurry or flight.forced or flight.on_way or flight.off_stack
+                or flight.guide_said)
     assert flight.gave_up == ["AAA1"] and not flight._closing(at(2.9, path))
     flight = flight_with()
     # level at a height it has been cleared no lower than: it will be no lower at the line
