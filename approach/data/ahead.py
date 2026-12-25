@@ -85,6 +85,25 @@ def build(days: list[str], airport) -> Path:
     return path
 
 
+def _middle(x: np.ndarray) -> np.ndarray:
+    """np.nanmedian(x, axis=1), much quicker for many short rows with gaps; nan where a row is all nan."""
+    x = np.sort(x, axis=1)  # (nan last)
+    n = (~np.isnan(x)).sum(axis=1, keepdims=True)
+    a, b = (np.take_along_axis(x, np.maximum(k, 0), 1)[:, 0] for k in ((n - 1) // 2, n // 2))
+    return np.where(n[:, 0] % 2 == 1, a, np.mean([a, b], axis=0))
+
+
+def _percentile(x: np.ndarray, q: float) -> np.ndarray:
+    """np.nanpercentile(x, q, axis=1), the same way."""
+    x = np.sort(x, axis=1)
+    n = (~np.isnan(x)).sum(axis=1, keepdims=True)
+    at = np.maximum(n - 1, 0) * (q / 100.0)
+    k = np.floor(at).astype(int)
+    a, b = (np.take_along_axis(x, i, 1)[:, 0] for i in (k, np.minimum(k + 1, np.maximum(n - 1, 0))))
+    t = (at - k)[:, 0]
+    return np.where(t >= 0.5, b - (b - a) * (1.0 - t), a + (b - a) * t)
+
+
 class Ahead:
     """The library, ready to be asked."""
 
@@ -120,19 +139,17 @@ class Ahead:
             near = (dist <= FAR).sum(axis=1)  # (they come nearest first)
             one = [np.random.default_rng((draw, a)).integers(n) if n >= ENOUGH else 0 for a, n in enumerate(near)]
             moved = np.where((near >= ENOUGH)[:, None, None, None], moved[np.arange(len(now)), one][:, None], np.nan)
-        enough = ENOUGH if draw is None else 1
+        known = (~np.isnan(moved[..., 0])).sum(axis=1) >= (ENOUGH if draw is None else 1)
+        middle = _middle(moved)
         out = np.empty((len(now), FOR_STEPS, 3))
-        for a in range(len(now)):
-            here, rate = now[a, :3], now[a, 3:]
-            for n in range(FOR_STEPS):
-                m = moved[a, :, n]
-                m = m[~np.isnan(m[:, 0])]
-                if len(m) >= enough:
-                    q = now[a, :3] + np.median(m, axis=0)
-                    rate = np.array([*(q - here)[:2] / STEP_S, rate[2]])
-                else:
-                    q = here + rate * STEP_S * (1.0, 1.0, float((n + 1) * STEP_S <= hold_s))
-                here = out[a, n] = np.array([q[0], q[1], max(0.0, q[2])])
+        here, rate = now[:, :3].copy(), now[:, 3:].copy()
+        for n in range(FOR_STEPS):  # (all the aircraft at once: a quarter of a flight's time went here one by one)
+            k = known[:, n]
+            q = here + rate * STEP_S * (1.0, 1.0, float((n + 1) * STEP_S <= hold_s))
+            q[k] = now[k, :3] + middle[k, n]
+            rate[k, :2] = (q[k] - here[k])[:, :2] / STEP_S
+            q[:, 2] = np.maximum(0.0, q[:, 2])
+            here = out[:, n] = q
         return out
 
 
@@ -147,10 +164,9 @@ class Ahead:
         up = self.at[kind][i[..., None] + np.arange(1, FOR_STEPS + 1), 2] - self.at[kind][i, 2][:, :, None]
         up[dist > FAR] = np.nan
         up = np.where(np.maximum.accumulate(np.isnan(up), axis=2), np.nan, up)
-        out = np.zeros((len(now), FOR_STEPS, 2))
-        for a, n in zip(*np.nonzero((~np.isnan(up)).sum(axis=1) >= ENOUGH)):
-            low, mid, high = np.nanpercentile(up[a, :, n], (TENTH, 50, 100 - TENTH))
-            out[a, n] = min(0.0, low - mid), max(0.0, high - mid)
+        low, mid, high = (_percentile(up, q) for q in (TENTH, 50, 100 - TENTH))
+        out = np.stack([np.minimum(0.0, low - mid), np.maximum(0.0, high - mid)], -1).astype(float)
+        out[(~np.isnan(up)).sum(axis=1) < ENOUGH] = 0.0
         return out
 
 
