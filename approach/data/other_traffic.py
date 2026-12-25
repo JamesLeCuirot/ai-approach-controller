@@ -44,6 +44,7 @@ OTHER_STEP_S = 15.0  # everything else: position and altitude only
 TRAFFIC_RADIUS_NM, TRAFFIC_CEILING_FT = 45.0, 17000  # airliners that are not Gatwick's: wherever an arrival may meet one
 NEAR_RMA_NM = 10.0  # and private aircraft only near the RMAs
 ON_GROUND_FT, ON_GROUND_S = 300.0, 150.0  # an airliner on the ground (below this) is kept only so long before it flies or after
+JUMP_KT, JUMP_NM, JUMPS = 800.0, 0.5, 3  # a point that could only be reached faster than this is wrong; so many: the flight is
 LEFT_S = 3600.0  # a departure is not saved a second time as other traffic for this long after it leaves the area
 DEPARTURE_RADIUS_NM = 3.0
 
@@ -103,6 +104,19 @@ def build_day(day: date, airport) -> dict:
                 near_one[k] |= last is not None and abs(pts[k][0] - last) <= ON_GROUND_S
         return [p for p, n in zip(pts, near_one) if n]
 
+    def believable(pts: list) -> list:
+        """The points it could have flown to from the one before; none of a flight with JUMPS others. An airliner whose
+        satellite navigation is jammed or spoofed says it is somewhere else: on 24 November 2024 one landing at
+        Heathrow said it was 13 NM from Gatwick, and passed a real arrival a mile away."""
+        good, bad = [], 0
+        for p in pts:
+            if good and math.hypot((p[1] - good[-1][1]) * 60.0, (p[2] - good[-1][2]) * 60.0 * coslat) > (
+                    JUMP_KT * max(p[0] - good[-1][0], 1.0) / 3600.0 + JUMP_NM):
+                bad += 1
+            else:
+                good.append(p)
+        return good if bad < JUMPS else []
+
     def flight_of(pts: list) -> str:
         """The airline's call sign it uses most; at the gate it can still have the registration for one."""
         names = [p[7] for p in pts if p[7] and AIRLINE_CS.match(p[7].strip())]
@@ -140,7 +154,7 @@ def build_day(day: date, airport) -> dict:
         for whole in visits_of([p for p in pts if not any(lo <= p[0] <= hi for lo, hi in gone)]):
             for v in visits_of(flying(whole)):
                 if callsign := flight_of(v) or flight_of(whole):  # (some say who they are only before they fly)
-                    add(about, v, callsign)
+                    add(about, believable(thinned(v, OTHER_STEP_S)), callsign)
     result = {"day": day.isoformat(), "airport": airport.icao, "source": area.get("source"), "licence": "ODbL 1.0",
               "radius_nm": OTHER_RADIUS_NM, "ceiling_ft": OTHER_CEILING_FT,
               "airliners": {"radius_nm": TRAFFIC_RADIUS_NM, "ceiling_ft": TRAFFIC_CEILING_FT},

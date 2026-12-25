@@ -234,11 +234,11 @@ it wherever it was. On 66 other hours (1,327 arrivals), our AI had 3 losses of s
 3 without it as it flies now (`runs/pupil/round4`). **The two rows have not been flown again on the test hours**, so a run
 made from now on is not on the same terms as them.
 
-**What the figures leave out.** The other traffic is kept only within 10 NM of Gatwick's radar manoeuvring areas, and an
-arrival is handed over 40 NM out, so for its first minutes it can be outside that. There, nobody is shown the other
-traffic and a loss of separation with it isn't counted, for an entrant, our AI or the real controllers. On two recorded
-live hours, arrivals spent 5 to 14% of their time there. The real controllers had no such loss in them. In eight flights of
-those hours our AI had one in three, each time between the same two aircraft.
+**Traffic nobody was shown, until 25 December.** The other traffic was kept only within 10 NM of Gatwick's radar
+manoeuvring areas, and an arrival is handed over 40 NM out, so for its first minutes nobody was shown the other traffic
+and a loss of separation with it wasn't counted. Airliners are now kept to 45 NM and 17,000 ft, in the recorded days and in
+shadow mode. Counted again with them, the real controllers' row is the same. The two rows marked "with foresight" were
+flown before that.
 
 A close call is a pair of arrivals under 1,000 ft apart that came within 10% of their minimum (3.3 NM, or 2.75 NM
 when both are established on the final within 10 NM), away from the runway; each pair counts once an hour. It is the

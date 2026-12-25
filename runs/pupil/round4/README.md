@@ -203,5 +203,6 @@ The scripts are kept as they were run, with the paths of the machine they ran on
   (`NEAR_RMA_NM`), on the grounds that arrivals can't leave them. They are handed over at 40 NM, outside. In these hours
   they spent 5 to 14% of their time out there. In three of the eight flights (one with the old standard, two with the new) an
   arrival met BAW7TG, climbing out of Heathrow, 27 NM out (1.7 to 2.4 NM, less than 900 ft): the AI was never shown it and the score did not
-  count it. The real controllers had none. The recorded hours are the same, for every entrant and for the real controllers' rows.
+  count it. The real controllers had none. The recorded hours are the same, for every entrant and for the real controllers' rows. (Put right on
+  25 December: airliners are kept to 45 NM and 17,000 ft.)
 
