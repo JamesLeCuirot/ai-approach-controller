@@ -832,7 +832,7 @@ class Flight:
         self.guide_pairs_s = float(os.environ.get("APPROACH_GUIDE_PAIRS_S") or 0.0)
         # APPROACH_GUIDE_MILES (0): what a mile more to go counts as when it picks a turn (approach.ai.traffic.guide)
         self.guide_miles = float(os.environ.get("APPROACH_GUIDE_MILES") or 0.0)
-        # APPROACH_GUIDE_SPREAD_S (off): for this long ahead the traffic may be at any height aircraft like it had by then
+        # APPROACH_GUIDE_SPREAD_S (GUIDE_SPREAD_S): for this long ahead the traffic may be at any height aircraft like it had by then
         self.guide_spread_s = float(os.environ.get("APPROACH_GUIDE_SPREAD_S") or 0.0)
         # APPROACH_GUIDE_YIELDS=1 (off): it leaves alone an aircraft the look-ahead has just told something of its own
         self.guide_yields = os.environ.get("APPROACH_GUIDE_YIELDS", "") == "1"
@@ -1741,6 +1741,7 @@ FORESIGHT = False  # fly --foresight: whether they do (World.foresight)
 AHEAD, SEEN_S = "learnt", 120.0  # without: how the traffic's next minutes are guessed, and how early it is known of
 DEPARTURE_LEVELS = True  # fly --departure-levels: a departure is stopped clear of an arrival (World.departure_levels)
 TRAFFIC_GUIDE, GUIDE_PAIRS_S, GUIDE_YIELDS = "known", 120.0, True  # fly --guide (Flight._clear_of_traffic)
+GUIDE_SPREAD_S = 60.0  # and the spread of heights it allows for: standard from 25 December 2026 (the user's decision)
 TRAFFIC_MARGIN_ON = True  # fly --traffic-margin (Trying traffic_margin)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
@@ -1844,7 +1845,8 @@ def guide_settings(guide: bool = bool(TRAFFIC_GUIDE)) -> dict[str, str]:
     """The environment variables the Flight reads for the traffic guide."""
     return {"APPROACH_TRAFFIC_GUIDE": TRAFFIC_GUIDE if guide else "",
             "APPROACH_GUIDE_PAIRS_S": f"{GUIDE_PAIRS_S:g}" if guide else "",
-            "APPROACH_GUIDE_YIELDS": "1" if guide and GUIDE_YIELDS else ""}
+            "APPROACH_GUIDE_YIELDS": "1" if guide and GUIDE_YIELDS else "",
+            "APPROACH_GUIDE_SPREAD_S": f"{GUIDE_SPREAD_S:g}" if guide else ""}
 
 
 def _near(views: list, start: dict, margin_nm: float) -> set:
@@ -4865,7 +4867,7 @@ def main() -> None:
                         "is (APPROACH_DEP_LEVELS; on, standard from 23 December 2026, the user's decision; off: as "
                         "before). Not given: the environment variable where it is set, else the standard")
     a.add_argument("--guide", choices=("on", "off"), default=None,
-                   help="the traffic guide (APPROACH_TRAFFIC_GUIDE, APPROACH_GUIDE_PAIRS_S, APPROACH_GUIDE_YIELDS; "
+                   help="the traffic guide (APPROACH_TRAFFIC_GUIDE, APPROACH_GUIDE_PAIRS_S, _YIELDS and _SPREAD_S; "
                         "approach.ai.traffic): the smallest change of level or heading that keeps an arrival clear of "
                         "departures, other traffic and other arrivals (on, standard from 23 December 2026, the user's "
                         "decision; off: as before). Not given: the environment variables where they are set, else the "

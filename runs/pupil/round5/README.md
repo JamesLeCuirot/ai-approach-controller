@@ -10,7 +10,7 @@ that library (`climb_guess.py`), the height of a departure flying level was out 
 | 1½ minutes | 30% | 4.0% |
 | 2 minutes | 41% | 5.9% |
 
-**The option** (`APPROACH_GUIDE_SPREAD_S`, off): for this many seconds ahead, the traffic guide takes other aircraft to be anywhere in
+**The option** (`APPROACH_GUIDE_SPREAD_S`, 60 as standard from 25 December, off before): for this many seconds ahead, the traffic guide takes other aircraft to be anywhere in
 that band. In the simulated hours it is for the other traffic only, as the simulated departure controller holds departures clear.
 
 **No harm on the simulated hours.** Network alone, 80 judging hours, 1,540 arrivals (`cmp.py`); no difference is beyond chance:
@@ -54,4 +54,5 @@ beside the AI's own copy of it. It happened to three aircraft in the two hours (
 | Minutes per arrival | 18.69 | 18.76 |
 
 The gain is for shadow mode, where no departure controller holds a departure clear of the AI's copies. It was built after seeing the loss it
-cures, so those two live hours cannot show that it holds in general. Proposed as part of the standard at 60 s; the user decides.
+cures, so those two live hours cannot show that it holds in general. **Part of the standard at 60 s from 25 December 2026 (the user's
+decision).**
