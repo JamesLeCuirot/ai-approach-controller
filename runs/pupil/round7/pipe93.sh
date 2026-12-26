@@ -1,0 +1,7 @@
+#!/bin/bash
+# Quick hours, more of them, to choose what flies with the look-ahead: on the 48 new hours, more room and the height rule (9,000 ft) together; then every version on 80 other hours (sessions 24-103), which none of
+# these was chosen on. r3/near_<version> and r3/near80_<version>. Compare: python3 r6/quick.py; python3 r6/quick.py 80. Restart: rm r3/near*_*/*.busy; cd r6; setsid nohup bash pipe93.sh > pipe93.out 2>&1 &
+SC=/tmp/claude-0/s/673045013810/scratchpad; cd $SC/r3; export PYTHONWARNINGS=ignore OMP_NUM_THREADS=1 W_ROOT=/home/user/aac-close-fly; B="APPROACH_DEP_LEVELS=1 APPROACH_TRAFFIC_GUIDE=known APPROACH_GUIDE_PAIRS_S=120 APPROACH_GUIDE_YIELDS=1 APPROACH_GUIDE_SPREAD_S=60"
+one() { mkdir -p $1; for n in 1 2 3 4; do W_OUT=$1 W_ENV="$B $2" /home/user/aac-order/.venv/bin/python where6.py ${3:-0 0} > $1/log$n.txt 2>&1 & done; wait; echo "quick, $1: $(ls $1/[0-9]*.json | wc -l) hours" >> $SC/r6/pipe.log; }
+(export W_HOURS=$SC/r6/newhours.json; one near_room1h9 "APPROACH_GUIDE_ROOM_NM=1 APPROACH_REAL_FLOORS=9000"; one near_room2h9 "APPROACH_GUIDE_ROOM_NM=2 APPROACH_REAL_FLOORS=9000")
+one near80_std "" "24 104"; one near80_room1 "APPROACH_GUIDE_ROOM_NM=1" "24 104"; one near80_room2 "APPROACH_GUIDE_ROOM_NM=2" "24 104"; one near80_room1h9 "APPROACH_GUIDE_ROOM_NM=1 APPROACH_REAL_FLOORS=9000" "24 104"; one near80_high9 "APPROACH_REAL_FLOORS=9000" "24 104"; one near80_room2h9 "APPROACH_GUIDE_ROOM_NM=2 APPROACH_REAL_FLOORS=9000" "24 104"; echo "quick versions done" >> $SC/r6/pipe.log

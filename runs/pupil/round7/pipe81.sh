@@ -1,0 +1,16 @@
+#!/bin/bash
+# As pipe80, whose "new_high" was stopped after 17 hours (one hour jammed): floors of 9,000 ft or more only ("new_high9"), where every loss under a floor was. The hours the change was made from go last.
+# 48 ordinary hours that share no real traffic with any flown so far (newhours.py), with the look-ahead: the standard ("new_std") beside it with arrivals kept no lower than real ones fly where that is
+# 6,500 ft or more ("new_high", APPROACH_REAL_FLOORS=6500), turn about, four at a time, with close calls with other traffic counted. From aac-close-fly (db1c3ee). First: waits for the check flights, then the
+# whole suite in four parts. Skips what is there; rm gated/new_*/*/*.busy before a restart. Log r6/pipe.log.
+SC=/tmp/claude-0/s/673045013810/scratchpad; PY=/home/user/aac-order/.venv/bin/python; NET=/home/user/aac-order/runs/pupil/pupil_64_trial.pt
+if [ ! -f $SC/r6/suite80.done ]; then cd /home/user/aac-close-fly; n=0
+  for part in "tests/test_pupil.py" "tests/test_other_traffic.py $(tr '\n' ' ' < $SC/part0.txt)" "$(tr '\n' ' ' < $SC/part1.txt)" "$(tr '\n' ' ' < $SC/part2.txt)"; do $PY -m pytest -q $part > $SC/r6/suite80_$n.txt 2>&1 & n=$((n + 1)); done; wait
+  echo "$(date -u '+%F %T') suite on db1c3ee, four parts: $(tail -qn 1 $SC/r6/suite80_?.txt | tr '\n' ';') $(grep -hE '^(FAILED|ERROR)' $SC/r6/suite80_?.txt | head -3 | cut -c1-150)" | tee -a $SC/suites.log >> $SC/r6/pipe.log; touch $SC/r6/suite80.done; fi
+cd $SC/r3; export PYTHONWARNINGS=ignore ROOT=/home/user/aac-close-fly J_TRACE=1 J_SEEN=120 J_AHEAD=learnt J_LEVELS=1 J_SET="APPROACH_TRAFFIC_GUIDE=known APPROACH_GUIDE_PAIRS_S=120 APPROACH_GUIDE_YIELDS=1 APPROACH_GUIDE_SPREAD_S=60"
+one() { # <arm> <session>
+  n=new_$1; mkdir -p gated/$n/plain; { [ -f gated/$n/plain/$2.json ] || [ -f gated/$n/plain/$2.json.busy ]; } && return
+  if [ $1 = high9 ]; then export J_FLOORS=9000; else unset J_FLOORS; fi
+  (OMP_NUM_THREADS=1 $PY gate.py $n $NET $2 $(($2 + 1)) plain --traffic-margin > logs/gate_${n}_$2.log 2>&1; c=$(ls gated/new_*/*/*.json | wc -l); [ $((c % 16)) = 0 ] && echo "new hours: $c flights, all versions" >> ../r6/pipe.log) & }
+for h in $(python3 $SC/r6/order81.py); do for a in high9 std; do while [ $(ls gated/new_*/*/*.busy 2>/dev/null | wc -l) -ge 4 ]; do sleep 3; done; one $a $h; sleep 10; done; done
+while [ $(ls gated/new_*/*/*.busy 2>/dev/null | wc -l) -gt 0 ]; do sleep 3; done; echo "new hours done: $(ls gated/new_*/*/*.json | wc -l) flights, all versions" >> ../r6/pipe.log

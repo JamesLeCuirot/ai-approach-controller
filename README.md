@@ -251,6 +251,12 @@ the same height, where the real controllers leave more room. Its look-ahead now 
 separation (`runs/pupil/join_margin`), and it has 9. It still runs more pairs a little further out, between 3.3 and
 4.5 NM, than the real controllers do.
 
+**How close our AI passes to departures and other traffic (found on 26 December).** The table counts losses of separation
+with that traffic, and close calls only between arrivals. Counted the same way against departures and other traffic, on 35
+hours of our own judging set (624 arrivals), our AI came within 4 NM and 900 ft of one 55 times and the real controllers 17
+times. Most of theirs are a landing and a take-off low over the airport. Ours are mostly at 4,000 ft or more, where the
+real controllers hardly ever let it happen. A way of keeping more room is being tested (`runs/pupil/round7`).
+
 **Writing a controller.** An entrant is a class derived from `approach.controllers.base.Controller` whose constructor
 takes the airport and the runway in use (`approach/controllers/rules.py` is a worked example, the rules controller in
 the table). Every 5 seconds the session calls its `decide(t, views)` with the time and what the radar shows: an
