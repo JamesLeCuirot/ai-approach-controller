@@ -95,3 +95,11 @@ BAW7MY, is the same meeting in both sets. On the 41 hours that share nothing the
 go-arounds, 6 pairs too close, 18.85 minutes an arrival. The losses left are with traffic the network cannot see.
 
 `hours.json` has every hour's scores.
+
+**Eleven losses are too few to work from**, so close calls with departures and other traffic are now counted too (`close_traffic` and its wider bands, the same
+as between arrivals: within 3.3, 3.6, 4 and 4.5 NM at less than 900 ft; nothing about the flying changes). The real controllers on the 229 recorded hours, 4,529
+arrivals (`real_close.py`): 15 losses with departures and 3 with other traffic, and 45, 78, 135 and 242 close calls. That is 4 losses in 1,000 arrivals, against
+about 6 for the standard on its 90 hours, which chance could give. The standard's own close calls are not known yet: those hours were flown before the count.
+
+**Where the eleven were** (`below.py`). None was below the lowest real arrivals fly at that place when it happened. Three (SHT7N, EZY92ZR and EZY97LY, all on
+08R) had been 1,000 to 5,000 ft below it in the minutes before, under the Heathrow departures' climb.

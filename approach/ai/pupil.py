@@ -3880,6 +3880,10 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
                         if departures else {}),
                      # the other traffic (stage 3): losses of separation between an arrival and one of them
                      **({"losses_with_others": info["counts"].get("losses_with_others", 0)} if others else {}),
+                     # (and the close calls with them, in the bands of those between arrivals)
+                     **({scoring.close_traffic_key(b): info["counts"].get(scoring.close_traffic_key(b), 0)
+                          for b in scoring.TRAFFIC_BANDS}
+                        if departures or others else {}),
                      # close calls between arrivals (approach.scoring.close_pairs; every loss of separation is one)
                      "close_calls": row.get("close_calls", ""),
                      **{k: row[k] for k in row if k.startswith("close_calls_")},

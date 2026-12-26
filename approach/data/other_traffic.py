@@ -319,7 +319,10 @@ def losses_with(arr: dict, deps: dict, others: dict, airport, start: float, step
     real_losses_with_traffic says."""
     elev = airport.runways[next(iter(airport.runways))].elevation_ft
     last = max((tr[-1][0] for tr in arr.values() if tr), default=start)
+    from approach.scoring import TRAFFIC_BANDS, close_traffic_key
+
     counts = {"losses_with_departures": 0, "losses_with_others": 0}
+    nearest: dict[tuple, float] = {}  # (each pair's least distance while less than 900 ft apart: the close calls)
     pairs, close = [], set()
     t = start
     while t <= last:
@@ -331,14 +334,19 @@ def losses_with(arr: dict, deps: dict, others: dict, airport, start: float, step
                 if q is None or q[2] < elev + 1500.0:
                     continue
                 for cs, p in here.items():
-                    if abs(p[2] - q[2]) < 900 and math.hypot(p[0] - q[0], p[1] - q[1]) < 2.9:
-                        now.add((kind, cs, ocs))
+                    if abs(p[2] - q[2]) < 900:
+                        d = math.hypot(p[0] - q[0], p[1] - q[1])
+                        if d < 3.0 * TRAFFIC_BANDS[-1]:
+                            nearest[(kind, cs, ocs)] = min(d, nearest.get((kind, cs, ocs), d))
+                        if d < 2.9:
+                            now.add((kind, cs, ocs))
         for k in now - close:
             counts["losses_with_" + k[0]] += 1
             pairs.append({"t": round(t - start), "arrival": k[1], "with": k[2], "kind": k[0]})
         close = now
         t += step_s
-    return {**counts, "pairs": pairs}
+    return {**counts, **{close_traffic_key(b): sum(1 for d in nearest.values() if d < 3.0 * b) for b in TRAFFIC_BANDS},
+            "pairs": pairs}
 
 
 def releases(icao: str = "EGKK") -> list[dict]:

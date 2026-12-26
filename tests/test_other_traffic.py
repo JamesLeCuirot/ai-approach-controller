@@ -44,3 +44,22 @@ def test_a_recorded_day_keeps_airliners_wherever_an_arrival_may_meet_them(monkey
     assert gate["callsign"] == "AUA4M" and 130 <= t0 + 1520 - gate["track"][0][0] <= 165  # (300 ft at 1,520 s)
     assert all(a["kind"] == "other" and a["track"][1][0] - a["track"][0][0] >= other.OTHER_STEP_S for a in kept["aircraft"])
     assert kept["airliners"] == {"radius_nm": 45.0, "ceiling_ft": 17000}
+
+
+def test_close_calls_with_other_traffic_are_counted_in_bands():
+    """An arrival passed by one aircraft at 3.5 NM and by another at 4.2, a third of a thousand feet up; one 1,000 ft up
+    is no close call. The simulator counts a pair once a band, however long it stays there."""
+    from approach.ai.env import SpeedEnv
+    from approach.airports import egkk
+    from approach.data.other_traffic import losses_with
+
+    still = lambda x, alt: [(float(t), x, 0.0, alt) for t in range(0, 100, 10)]  # noqa: E731
+    r = losses_with({"A": still(0.0, 6000.0)}, {"D": still(3.5, 6300.0)}, {"O": still(4.2, 6300.0), "P": still(1.0, 7000.0)},
+                    egkk.load(), 0.0)
+    assert (r["losses_with_departures"], r["losses_with_others"]) == (0, 0)
+    assert [r[k] for k in ("close_traffic", "close_traffic_120", "close_traffic_133", "close_traffic_150")] == [0, 1, 1, 2]
+    env = SpeedEnv.__new__(SpeedEnv)
+    env.counts, env.nearest_traffic = {}, {}
+    for nm in (5.0, 4.2, 4.3, 3.5, 3.2, 3.1, 4.0):
+        env._close_to_traffic("traffic", "A", "O", nm)
+    assert env.counts == {"close_traffic": 1, "close_traffic_120": 1, "close_traffic_133": 1, "close_traffic_150": 1}

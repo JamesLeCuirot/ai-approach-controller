@@ -46,6 +46,7 @@ from approach.controllers.rules import INTERCEPT_LEG_NM, RulesController
 from approach.data.arrivals import REAL_DIR, load_day
 from approach.geo import distance_xy
 from approach.instructions import Instruction
+from approach.scoring import TRAFFIC_BANDS, close_traffic_key
 from approach.session import SessionLog
 from approach.sim import storms as storm_cells
 from approach.sim.live import LiveSession
@@ -481,6 +482,7 @@ class SpeedEnv(gym.Env if gym else object):
         getattr(self.controller, "rules", self.controller).departures_list = (self.session.world.departures
                                                                               if self.departures_on else None)
         self.dep_conflict: set[tuple[str, str]] = set()
+        self.nearest_traffic: dict[tuple[str, str, str], float] = {}  # (see _close_to_traffic)
         # others (stage 3, off): the other real traffic near Gatwick with an airline's call sign, replayed where it
         # really was (World.others); "others_list" gives it ready-made (a session carried on after a change of runway)
         self.others_on = bool(options.get("others") or options.get("others_list") is not None)
@@ -791,6 +793,20 @@ class SpeedEnv(gym.Env if gym else object):
             return -self.reward_w["gap_too_close_per_nm"] * -err
         return -self.reward_w["gap_too_far_per_nm"] * min(err, 4.0)
 
+    def _close_to_traffic(self, kind: str, arrival: str, other: str, nm: float) -> None:
+        """Close calls with departures and the other traffic, counted beside the losses of separation with them (they
+        are far more frequent, so they tell two ways of flying apart sooner): each pair once in each of the bands close
+        calls between arrivals are counted in (approach.scoring), of 3 NM, at less than 900 ft."""
+        if nm >= 3.0 * TRAFFIC_BANDS[-1]:
+            return
+        near = self.nearest_traffic
+        before = near.get((kind, arrival, other), math.inf)
+        if nm < before:
+            near[(kind, arrival, other)] = nm
+            for b in TRAFFIC_BANDS:
+                if nm < 3.0 * b <= before:
+                    self.counts[close_traffic_key(b)] = self.counts.get(close_traffic_key(b), 0) + 1
+
     def _conflicts(self) -> float:
         """New losses of separation (3 NM and 1,000 ft, 2.5 NM on the same final within 10 NM) and wake infringements."""
         views = self.session.views
@@ -812,8 +828,11 @@ class SpeedEnv(gym.Env if gym else object):
                 if alt < elev + DEP_TOWER_FT:
                     continue  # (still the tower's, by the runway's rules)
                 for a in views:
-                    if abs(a.alt_ft - alt) < 900 and distance_xy(a.x, a.y, x, y) < 3.0 - 0.1:
-                        dnow.add((a.cs, cs))
+                    if abs(a.alt_ft - alt) < 900:
+                        d = distance_xy(a.x, a.y, x, y)
+                        self._close_to_traffic("departure", a.cs, cs, d)
+                        if d < 3.0 - 0.1:
+                            dnow.add((a.cs, cs))
             fresh = dnow - self.dep_conflict
             self.dep_conflict = dnow
             if fresh:
@@ -825,8 +844,11 @@ class SpeedEnv(gym.Env if gym else object):
                 if alt < elev + DEP_TOWER_FT:
                     continue
                 for a in views:
-                    if abs(a.alt_ft - alt) < 900 and distance_xy(a.x, a.y, x, y) < 3.0 - 0.1:
-                        onow.add((a.cs, cs))
+                    if abs(a.alt_ft - alt) < 900:
+                        d = distance_xy(a.x, a.y, x, y)
+                        self._close_to_traffic("traffic", a.cs, cs, d)
+                        if d < 3.0 - 0.1:
+                            onow.add((a.cs, cs))
             fresh = onow - self.other_conflict
             self.other_conflict = onow
             if fresh:

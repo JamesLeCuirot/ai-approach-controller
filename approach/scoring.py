@@ -49,6 +49,14 @@ RMA_TOLERANCE_NM = 1.0  # outside the RMA by more than this counts as leaving it
 CLOSE_CALL_RATIO = 1.1
 # The wider bands, counted beside it (score's close_calls_<band>, the band in hundredths of the minimum).
 CLOSE_CALL_BANDS = (1.2, 4.0 / 3.0, 1.5)
+# Close calls between an arrival and a departure or the other traffic (stage 3), in the same bands of 3 NM.
+TRAFFIC_BANDS = (CLOSE_CALL_RATIO, *CLOSE_CALL_BANDS)
+
+
+def close_traffic_key(band: float) -> str:
+    """The name a band's close calls with other traffic are counted under: close_traffic, close_traffic_120 ..."""
+    return "close_traffic" if band == CLOSE_CALL_RATIO else f"close_traffic_{round(100 * band)}"
+
 
 
 def _near_runway(a: dict, airport: Airport, runway: str) -> bool:

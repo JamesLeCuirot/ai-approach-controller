@@ -345,6 +345,7 @@ def test_a_live_hours_traffic_reaches_the_world_and_the_safety_check(airport):
         Known().into(env, 0.0)
         env.step(np.zeros(env.action_space.shape, dtype=np.int64))
     assert env.counts["losses_with_others"] == 1 and env.others_on and env.departures_on
+    assert env.counts["close_traffic"] == env.counts["close_traffic_150"] == 1  # (once, though it stays there)
     assert env.session.world.traffic_positions(60.0)[0][0] == "BAW1"
 
 
@@ -362,4 +363,5 @@ def test_a_real_arrival_the_spotter_missed_is_not_counted_against_itself(airport
     live.whole = {"departures": [], "others": [{"cs": "EZY1", "hex": "a1", "track": seen}]}
     assert real_losses(live, arrivals, airport)["losses_with_others"] == 0
     live.whole["others"].append({"cs": "BAW1", "hex": "b2", "track": seen})
-    assert real_losses(live, arrivals, airport)["losses_with_others"] == 1
+    r = real_losses(live, arrivals, airport)
+    assert r["losses_with_others"] == 1 and r["close_traffic"] == 1

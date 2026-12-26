@@ -60,6 +60,7 @@ from approach.ai import env as env_module
 from approach.ai.lookahead import LookAhead, LookAheadEnv
 from approach.airports import egkk
 from approach.scenarios import Arrival, Scenario
+from approach.scoring import TRAFFIC_BANDS, close_traffic_key
 from approach.session import SessionLog, map_for_replay
 from approach.sim.live import LiveSession
 from approach.sim.world import STANDARD_WORLD
@@ -203,6 +204,7 @@ class ShadowEnv(LookAheadEnv):
                                          pressed=self.pressed, stack_seen=self.stack_seen)
         self.in_conflict, self.wake_flagged, self.gaps = set(), set(), []
         self.dep_conflict, self.other_conflict = set(), set()  # (with live traffic: approach.live.traffic)
+        self.nearest_traffic = {}
         self.counts = {"landed": 0, "go_arounds": 0, "separation_losses": 0, "losses_at_stack": 0,
                        "losses_out_of_reach": 0, "wake_infringements": 0, "instructions": 0, "blocked": 0,
                        "decisions": 0, "base_turns": 0, "turns_held": 0}
@@ -543,6 +545,7 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
               "separation_losses": env.counts["separation_losses"], "go_arounds": env.counts["go_arounds"],
               **({"live_traffic": True, "losses_with_departures": env.counts.get("losses_with_departures", 0),
                   "losses_with_others": env.counts.get("losses_with_others", 0),
+                  **{close_traffic_key(b): env.counts.get(close_traffic_key(b), 0) for b in TRAFFIC_BANDS},
                   "departures_flown": len(around.whole["departures"]), "others_flown": len(around.whole["others"])}
                  if around is not None else {}),
               "wake_infringements": env.counts["wake_infringements"],
