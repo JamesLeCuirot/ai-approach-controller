@@ -1,0 +1,8 @@
+#!/bin/bash
+# After pipe95, from aac-lapse-fly: more room with the guide stepping in, and a held heading lapsing at the clearance ("new_twol", APPROACH_HELD_LAPSES=1), on the 48 new hours with the look-ahead, beside new_two and
+# new_std (flown). First the hours with an approach broken off (427 433 435 447 499 507 510). Restart: rm r3/gated/new_twol/plain/*.busy; cd r6; setsid nohup bash pipe96.sh > pipe96.out 2>&1 &
+SC=/tmp/claude-0/s/673045013810/scratchpad; cd $SC/r3; while pgrep -f "^bash pipe95.sh" > /dev/null; do sleep 5; done
+export PYTHONWARNINGS=ignore OMP_NUM_THREADS=1 ROOT=/home/user/aac-lapse-fly J_TRACE=1 J_SEEN=120 J_AHEAD=learnt J_LEVELS=1 J_SET="APPROACH_TRAFFIC_GUIDE=known APPROACH_GUIDE_PAIRS_S=120 APPROACH_GUIDE_YIELDS=1 APPROACH_GUIDE_SPREAD_S=60 APPROACH_GUIDE_ROOM_NM=1 APPROACH_GUIDE_STEPS_IN_S=120 APPROACH_HELD_LAPSES=1"; mkdir -p gated/new_twol/plain
+one() { { [ -f gated/new_twol/plain/$1.json ] || [ -f gated/new_twol/plain/$1.json.busy ]; } && return; (/home/user/aac-order/.venv/bin/python gate.py new_twol /home/user/aac-order/runs/pupil/pupil_64_trial.pt $1 $(($1 + 1)) plain --traffic-margin > logs/gate_new_twol_$1.log 2>&1; c=$(ls gated/new_twol/plain/*.json | wc -l); [ $((c % 8)) = 0 ] && echo "held headings lapse: $c of 48 hours" >> ../r6/pipe.log) & }
+for h in 427 433 435 447 499 507 510 $(python3 -c "import json; print(*json.load(open('$SC/r6/newhours.json')))"); do while [ $(ls gated/new_twol/plain/*.busy 2>/dev/null | wc -l) -ge 4 ]; do sleep 3; done; one $h; sleep 10; done
+while [ $(ls gated/new_twol/plain/*.busy 2>/dev/null | wc -l) -gt 0 ]; do sleep 3; done; echo "held headings lapse, done: $(ls gated/new_twol/plain/*.json | wc -l) of 48 hours" >> ../r6/pipe.log

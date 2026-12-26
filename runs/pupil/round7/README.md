@@ -57,6 +57,39 @@ The 80 hours were not used to choose it. Two miles brings arrivals closer to one
 It leaves the losses. Before the standard's 18 so far, the guess of where the other aircraft would be fell roughly three ways: a pass only just clear, which more
 room should catch; a height 800 ft or more out; and a loss foreseen while an answer of the look-ahead's stood, which the guide leaves alone unless it may step in.
 
-**With the look-ahead**, on the 48 new hours: more room alone, and with the guide stepping in, beside the standard (`pipe94.sh`). Being flown.
+## With the look-ahead: it holds up
+
+The 48 new hours, 878 arrivals, all landed in every version (`pipe94.sh`, `high.py`; every hour's scores in `hours.json`):
+
+| | Standard | 1 NM more room | The same, the guide stepping in | Real controllers |
+| --- | --- | --- | --- | --- |
+| Within 3.3 NM of traffic | 15 | 5 | 7 | 13 |
+| Within 4 NM | 74 | 30 (t -5.1) | 30 (t -5.1) | 31 |
+| Within 4.5 NM | 136 | 117 | 115 | 56 |
+| Losses with traffic | 7 | 4 | 5 | 6 |
+| Losses between arrivals | 1 | 1 | 1 | |
+| Close calls between arrivals | 5 | 4 | 2 | |
+| Go-arounds | 2 | 7 (t 1.7) | 3 | |
+| Pairs landing too close | 3 | 2 | 2 | |
+| Minutes per arrival | 17.70 | 17.71 | 17.60 | |
+
+"Stepping in" is `APPROACH_GUIDE_STEPS_IN_S=120`: the guide overrides the look-ahead's answer where a loss with traffic is foreseen within two minutes. It has the same
+gain with fewer go-arounds than more room alone (t -2.1). It is the version flown on 54 hours in round 6, before these close calls were counted. Over the 102 hours, 1,912
+arrivals, against the standard: losses with traffic 6 and 11, between arrivals 3 and 1, close calls between arrivals 10 and 8, go-arounds 16 and 13, pairs too close 10 and 7,
+18.27 and 18.31 minutes. Only the close calls with traffic are beyond chance.
+
+What it does not do is move ours to where the real controllers' are. Theirs are mostly a landing and a take-off low over the airport.
+
+## Why there were seven go-arounds
+
+Six of the hours were flown again with everything kept (`pipe95.sh`, `goaround.py`, `broken.py`), and seven approaches that failed traced:
+
+* two were the guide's: an arrival held at 7,000 and then 8,000 ft just before its turn onto the final, and one turned 15 degrees late;
+* two were the look-ahead's: it held a heading for a minute, and the arrival, cleared for the approach meanwhile, flew straight across the final;
+* one was turned the wrong way by the network as it was cleared, and flew away from the final for five minutes;
+* one turned on 2,600 ft too high with nobody having changed anything, and one was an ordinary go-around behind another.
+
+The second kind has nothing to do with the room, and the standard has it too. `APPROACH_HELD_LAPSES` (off) drops the held heading once the approach is cleared. It is being flown on the
+same hours (`pipe96.sh`).
 
 The scripts are kept as they were run, with the paths of the machine they ran on.
