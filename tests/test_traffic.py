@@ -292,3 +292,26 @@ def test_the_guide_can_keep_more_room_from_traffic_further_ahead():
     assert Ahead(world, [v], room_nm=0.2).meets(way, *level) > LOOK_S
     close = _world({"DEP1": lambda t: (33.6, 0.5, 8000.0) if t < 15 else (90.0, 90.0, 0.0)})  # ten seconds on: known, not guessed
     assert Ahead(close, [v], room_nm=1.0).meets(way, *level) > LOOK_S
+
+
+def test_a_heading_held_by_the_look_ahead_can_lapse_when_the_approach_is_cleared():
+    """held_lapses: a heading Trying holds stands while the pupil has the aircraft on a heading, and is dropped once it clears
+    it for the approach; not one held together with what the aircraft is to be doing (a turn away from traffic)."""
+    from types import SimpleNamespace
+
+    from approach.ai import pupil as P
+
+    f = P.Flight.__new__(P.Flight)
+    f.session, f.forced = SimpleNamespace(world=SimpleNamespace(t=100.0)), {"A": {1: (60, 150.0), 3: (4, 150.0)}}
+    f.held_lapses = False
+    want = [6, 10, 0, 7]
+    assert f._answers_held("A", want, [1, 60, 2, 7]) == [1, 3] and want == [6, 60, 0, 4]  # (as it always was)
+    f.held_lapses = True
+    want = [1, 10, 0, 7]
+    assert f._answers_held("A", want, [1, 60, 2, 7]) == [1, 3] and want == [1, 60, 0, 4]
+    want = [6, 10, 0, 7]
+    assert f._answers_held("A", want, [1, 60, 2, 7]) == [3] and want == [6, 10, 0, 4]
+    assert f.forced["A"] == {3: (4, 150.0)}  # (and not taken up again)
+    f.forced = {"A": {0: (1, 150.0), 1: (60, 150.0)}}
+    want = [6, 10, 0, 7]
+    assert f._answers_held("A", want, [1, 60, 2, 7]) == [0, 1] and want == [1, 60, 0, 7]

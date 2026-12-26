@@ -844,6 +844,7 @@ class Flight:
         self.guide_said: dict[str, tuple] = {}  # cs -> (what the aircraft is doing, heading and level it said, until when)
         # APPROACH_GUIDE_ROOM_NM (off): so much more room from the traffic, a minute ahead and further (traffic.Ahead)
         self.guide_room_nm = float(os.environ.get("APPROACH_GUIDE_ROOM_NM") or 0.0)
+        self.held_lapses = bool(os.environ.get("APPROACH_HELD_LAPSES"))  # (see _answers_held)
         self.guided = 0  # how many answers it changed
         self.stepped_in = 0  # and how many of the look-ahead's among them
         # APPROACH_FINAL_ROOM_NM (off): on the final, no faster than lands it its minimum and this behind the one ahead
@@ -1138,6 +1139,21 @@ class Flight:
             return
         self.forced.setdefault(cs, {})[kind] = (answer, until)
 
+    def _answers_held(self, cs: str, want: list[int], told: list[int]) -> list[int]:
+        """Puts the answers Trying holds for the aircraft now (force) in place of the pupil's, and says which kinds. With
+        held_lapses (APPROACH_HELD_LAPSES, off) a heading is held no longer once the pupil clears the aircraft for the
+        approach, or has: held on it, some flew straight across the final approach (26 December 2026)."""
+        t, kinds, own = self.session.world.t, [], want[1]
+        for kind, (answer, until) in self.forced.get(cs, {}).items():
+            if t < until:
+                want[kind] = answer
+                kinds.append(kind)
+        if self.held_lapses and 1 in kinds and 0 not in kinds and (want[0] or told[0]) == 6:
+            del self.forced[cs][1]
+            want[1] = own
+            kinds.remove(1)
+        return kinds
+
     def _hurry(self, v, want: list[int], told: list[int]) -> bool:
         """Whether the aircraft is to be told to expedite its descent now because Trying holds it so (force, kind
         5): only while it has 1,000 ft or more to go down to the level it has or is being given."""
@@ -1404,10 +1420,8 @@ class Flight:
                     state["logits"], state["exp"], _ = self.model(x, m)
                 state["fresh"] = True
             want = self._pick(state["logits"], i, told[i])
-            for kind, (answer, until) in self.forced.get(vs[i].cs, {}).items():
-                if self.session.world.t < until:
-                    want[kind] = answer
-                    k["held"][i, kind] = True
+            for kind in self._answers_held(vs[i].cs, want, told[i]):
+                k["held"][i, kind] = True
             if self.session.world.t < self.off_stack.get(vs[i].cs, -1e9) and want[0] not in (1, 6):
                 want[0] = 1  # kept off its stack (Trying's look for an idle runway)
                 k["held"][i, 0] = True
