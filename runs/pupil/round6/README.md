@@ -50,4 +50,48 @@ never held off, has 2 losses with other traffic in 80 hours; with the look-ahead
 
 **Three options for the guide, off:** `APPROACH_GUIDE_STEPS_IN_S` (it overrides the look-ahead where a loss with traffic is foreseen this soon),
 `APPROACH_GUIDE_STICKS_S` (its answer stands so long, unless that leads into something) and `APPROACH_GUIDE_ROOM_NM` (more room from traffic a minute ahead
-and further). All three together are flying the 36 hours (`pipe70.sh`).
+and further). Measured below. They stay off.
+
+## The three options measured: they do not hold up
+
+**On the 36 judging hours** (762 arrivals, all landed) all three together look perfect. The options were made from the losses of these very hours, so this
+says little.
+
+| 36 judging hours | Standard | All three (`pipe70.sh`) |
+| --- | --- | --- |
+| Losses: arrivals / departures / other traffic | 0 / 2 / 5 | 0 / 0 / 0 |
+| Close calls | 11 | 3 |
+| Go-arounds | 6 | 3 |
+| Pairs landing too close | 2 | 2 |
+| Minutes per arrival | 18.88 | 18.86 |
+
+Stepping in alone was stopped after 18 of the 36 hours (`pipe71.sh`): 1 / 2 / 1 against the standard's 0 / 2 / 5 on the same hours, and 6 close calls against 4.
+
+**On fresh hours, all three cost a minute.** Stopped after 15 hours, 293 arrivals (`pipe72.sh`): losses 1 / 0 / 2 against 0 / 1 / 1, and 0.97 minutes more an
+arrival (t 3.7, slower in 12 of the 15). The likeliest cause is the sticking, because the time goes with it: the guide holds an arrival to a detour after
+the traffic has passed.
+
+**On fresh hours, two of them (steps in and room, without the sticking) are level** (`pipe73.sh`, `split.py`). 54 hours, 1,034 arrivals, all landed: 24 ordinary
+and 6 each with a closed runway, a landing rate, an emergency, storms and a runway change.
+
+| 54 fresh hours | Standard | Two of the options | t |
+| --- | --- | --- | --- |
+| Losses with departures and other traffic | 4 | 1 | -1.8 |
+| Losses between arrivals | 0 | 2 | 1.4 |
+| Losses of every kind | 4 | 3 | -0.4 |
+| Close calls | 3 | 8 | 1.5 |
+| Go-arounds | 11 | 13 | 0.4 |
+| Pairs landing too close | 4 | 8 | 1.3 |
+| Minutes per arrival | 18.83 | 18.83 | -0.3 |
+
+Nothing here is beyond chance. If the first two rows are real, the options swap one kind of loss for the other. They stay off.
+
+**The fresh hours were not all fresh** (`overlap.py`). The sessions differ in their start and their crews, but they are drawn from the same 229 recorded hours on 16
+days, and 13 of the 54 share some of their real traffic with the judging hours (8 of them half an hour or more). One loss of the standard, SHT7N with
+BAW7MY, is the same meeting in both sets. On the 41 hours that share nothing the picture is the same: 0 / 2 / 1 against 1 / 0 / 0, close calls 3 and 4, 18.78 and
+18.69 minutes. New hours for judging have to be checked for this from now on.
+
+**The standard over both sets**, 90 hours and 1,796 arrivals, all landed: no loss between arrivals, 4 with departures and 7 with other traffic, 14 close calls, 17
+go-arounds, 6 pairs too close, 18.85 minutes an arrival. The losses left are with traffic the network cannot see.
+
+`hours.json` has every hour's scores.
