@@ -143,7 +143,7 @@ def test_a_copy_can_count_a_gap_a_little_over_the_minimum_as_too_close(monkeypat
             self.gaps.append(self.next)
             return 0.0
 
-    views = {cs: SimpleNamespace(cs=cs, loc=True, along=a) for cs, a in (("AAA1", 0.0), ("BBB2", 3.1))}
+    views = {cs: SimpleNamespace(cs=cs, loc=True, along=a, actype="A320") for cs, a in (("AAA1", 0.0), ("BBB2", 3.1))}
 
     def noted(gap):
         env, log = Env(gap), {"losses": [], "go_arounds": [], "gaps": []}

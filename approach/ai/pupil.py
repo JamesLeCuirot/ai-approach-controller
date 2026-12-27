@@ -2151,7 +2151,8 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             least = max(wake.RADAR_MINIMUM_NM, wake.spacing_nm(lead.actype, behind.actype))  # (a landing rate's too)
             if behind.along - lead.along < least + gap_margin_nm():
                 log["gaps"].append([lead.cs, behind.cs])
-                log["short"] = log.get("short", 0.0) + counted_short(least - (behind.along - lead.along))
+                log["short"] = log.get("short", 0.0) + counted_short(least - (behind.along - lead.along), lead.actype,
+                                                                   behind.actype)
     log["losses"] += [list(pair) for pair in sorted(near) if list(pair) not in log["losses"]]
     for v in world.views():
         if getattr(v, "emergency", False):  # what it still has to fly: straight to a final, and down it

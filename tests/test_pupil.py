@@ -2709,3 +2709,7 @@ def test_a_pairs_shortfall_can_be_counted_up_to_a_limit(monkeypatch):
     assert counted_short(3.0) == 3.0  # (nothing is counted: nothing to limit)
     monkeypatch.setenv("APPROACH_GAP_COST", "3")
     assert round(3.0 * counted_short(3.0), 6) == 2.0 and counted_short(0.1) == 0.1 and counted_short(-0.2) == 0.0
+    monkeypatch.delenv("APPROACH_GAP_COST_MAX")
+    monkeypatch.setenv("APPROACH_GAP_COST_HEAVIER", "1")  # only behind an aircraft whose wake asks for more
+    assert counted_short(3.0, "A388", "AT76") == 3.0 == counted_short(3.0, "A388", "A21N")
+    assert counted_short(3.0, "A320", "A319") == 0.0 and counted_short(1.0, "B789", "A320") == 1.0
