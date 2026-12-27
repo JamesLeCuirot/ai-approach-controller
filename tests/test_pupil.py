@@ -2670,3 +2670,10 @@ def test_no_foresight_the_guide_and_the_departure_rule_are_standard(monkeypatch,
     assert flown(["--traffic-margin"]) == new and given["trying_traffic_margin"] == pupil.TRAFFIC_MARGIN
     rules = safety_settings()
     assert [rules[f"APPROACH_{n}"] for n in names[:4]] == list(new[:4]) and "APPROACH_TRAFFIC_GUIDE" not in rules
+
+
+def test_how_far_inside_its_spacing_a_pair_landed():
+    """Gaps aimed for are the minimum and half a mile: 2.97 NM of 3 is hardly short, 4.01 of the 7 behind an A380 very much so."""
+    assert pupil.gaps_short([]) == {"worst_gap_short_nm": 0.0, "gaps_short_by_1nm": 0}
+    assert pupil.gaps_short([(3.6, 3.5), (3.2, 3.5)]) == {"worst_gap_short_nm": 0.0, "gaps_short_by_1nm": 0}
+    assert pupil.gaps_short([(2.97, 3.5), (4.01, 7.5)]) == {"worst_gap_short_nm": 2.99, "gaps_short_by_1nm": 1}

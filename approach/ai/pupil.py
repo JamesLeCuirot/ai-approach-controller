@@ -3550,6 +3550,16 @@ def turned_round(d: dict, airport, old: str, new: str) -> dict:
     return {**d, "track": [(p[0], 2.0 * mx - p[1], 2.0 * my - p[2], *p[3:]) for p in d.get("track") or []]}
 
 
+def gaps_short(gaps: list) -> dict:
+    """How far inside its spacing the closest pair landed (0 where none did), and how many landed a mile or more inside it. ``gaps``:
+    each landing's gap to the one behind and the gap aimed for, which is its minimum and TARGET_BUFFER_NM. A pair a few
+    hundredths short and one 3 NM short behind an A380 both count once in gaps_inside_minimum."""
+    from approach.ai.env import TARGET_BUFFER_NM
+
+    short = [t - TARGET_BUFFER_NM - g for g, t in gaps]
+    return {"worst_gap_short_nm": round(max([0.0, *short]), 2), "gaps_short_by_1nm": sum(1 for d in short if d >= 1.0)}
+
+
 def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner: dict | None = None,
         noise: float = 0.0, log=print, drill: float = 0.0, steady: float = 1.0,
         caution: float = 0.0, explore: float = 0.0, trying: int = 0,
@@ -3827,6 +3837,7 @@ def fly(model, sessions: list[dict], share: float = 0.0, seed: int = 0, planner:
         rows.append({"session": s["id"], "runway": turned["runway"] if turned else ctl.geo["runway"],
                      **{k: row[k] for k in ("arrivals", "landed", "separation_losses", "go_arounds",
                                             "gaps_inside_minimum", "minutes_per_arrival_all")},
+                     **gaps_short(info.get("gaps") or []),
                      "approaches_broken_off": broken.total(),
                      **({"held_upstream": flow.get("held_upstream", 0), "still_held_at_end": flow.get("still_held_at_end", 0),
                          "upstream_minutes": flow.get("upstream_minutes", 0.0)}
