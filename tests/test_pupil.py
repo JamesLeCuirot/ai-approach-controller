@@ -2679,3 +2679,16 @@ def test_how_far_inside_its_spacing_a_pair_landed():
     assert pupil.gaps_short([]) == {"worst_gap_short_nm": 0.0, "gaps_short_by_1nm": 0}
     assert pupil.gaps_short([(3.6, 3.5), (3.2, 3.5)]) == {"worst_gap_short_nm": 0.0, "gaps_short_by_1nm": 0}
     assert pupil.gaps_short([(2.97, 3.5), (4.01, 7.5)]) == {"worst_gap_short_nm": 2.99, "gaps_short_by_1nm": 1}
+
+
+def test_a_pair_far_inside_its_spacing_can_count_for_more_in_a_copy(monkeypatch):
+    """gap_cost, off: a pair landing too close counts the same however close; with it, each mile inside counts too."""
+    from approach.ai import pupil
+
+    tries = pupil.Trying.__new__(pupil.Trying)
+    tries.time_weight, tries.to_go = 0.1, False
+    copy = {"losses": [], "go_arounds": [], "gaps": [["A", "B"]], "aircraft_minutes": 10.0}
+    monkeypatch.delenv("APPROACH_GAP_COST", raising=False)
+    assert tries.score({**copy, "short": 0.05}) == tries.score({**copy, "short": 3.0}) == tries.score(copy) == -4.0
+    monkeypatch.setenv("APPROACH_GAP_COST", "3")
+    assert tries.score({**copy, "short": 3.0}) == -13.0 and tries.score(copy) == -4.0

@@ -125,7 +125,24 @@ more room with the guide stepping in:
 One loss in 30 hours either way, no loss between arrivals, and no aircraft into a storm cell.
 
 **Pairs landing too close** go the wrong way. Over all 132 hours this version has flown beside the standard (`total.py`, 2,471 arrivals): pairs 17 against 8 (t 1.9), go-arounds 22 against 16 (1.1), losses
-with traffic 7 against 12 (-1.4), losses between arrivals 3 against 1 (1.4), close calls between arrivals 16 against 17, 18.35 minutes against 18.42. The six surprise hours with such a pair are being flown
-again with everything kept, to see whether the guide had a hand in it (`pipe99.sh`).
+with traffic 7 against 12 (-1.4), losses between arrivals 3 against 1 (1.4), close calls between arrivals 16 against 17, 18.35 minutes against 18.42. The six surprise hours with such a pair
+were flown again with everything kept (`pipe99.sh`, `toolate.py`):
+
+| Hour | Pair | Joined the final | Landed | Needs | Had the guide a hand in it? |
+| --- | --- | --- | --- | --- | --- |
+| 568, wider spacing asked for | VLG7SR behind an A321 | 4.2 NM | 3.33 | about 4 | No |
+| 430 | EZY62BK behind an A320 | 3.8 | 2.97 | 3 | Yes, both turned 15 to 30 degrees at the turn on |
+| 440 | EFW61U, an A321, behind an A380 | 4.6 | **4.01** | **7** | No |
+| 583 | EZY982X behind an A321 | 3.3 | 2.89 | 3 | Yes |
+| 447 | VLG6305 behind an ATR 72 | 4.0 | 2.47 | 3 | No |
+| 447 | EZY14AV behind an A321neo | 4.1 | 2.92 | 3 | No |
+| 570, as with the standard | TOM90E behind a 787 | 5.6 | 4.99 | 5 | Some way back |
+
+Where the guide had a hand in it the pair was a tenth of a mile short or less. The common cause is the one ahead slowing to its approach speed first. The rise is mostly chance, with perhaps a small part the guide's.
+
+The third is another matter. The aircraft were turned on 4.6 NM apart where 7 is needed behind an A380, and nothing the look-ahead tried mended it. Of 38 pairs with a heavier aircraft ahead in the hours kept
+(`wakes.py`, without two that had gone around), it is the only one badly short. Flights now record how far inside its spacing the worst pair was (`worst_gap_short_nm`, `gaps_short_by_1nm`), and
+`APPROACH_GAP_COST` (off) makes the look-ahead count a pair for more the further inside it is: until now a pair a hundredth of a mile short cost as much as this one. Being flown on the 48 new hours and the
+30 surprise ones (`pipe100.sh`).
 
 The scripts are kept as they were run, with the paths of the machine they ran on.

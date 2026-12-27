@@ -365,6 +365,13 @@ def gap_margin_nm() -> float:
     return float(os.environ.get("APPROACH_GAP_MARGIN_NM") or 0.0)
 
 
+def gap_cost() -> float:
+    """APPROACH_GAP_COST (0): how much more a pair landing too close counts in a copy for each mile it is inside its minimum,
+    in the units of Trying.score, where any such pair counts 3. A pair a few hundredths short cost as much as an A321 landing
+    4 NM behind an A380 that needs 7 (a storm hour flown on 27 December 2026)."""
+    return float(os.environ.get("APPROACH_GAP_COST") or 0.0)
+
+
 def _instrument(env: VectorEnv, log: dict) -> None:
     """Record each new loss of separation (the pair), go-around and gap inside the minimum, in this copy."""
     conflicts, advance = type(env)._conflicts.__get__(env), type(env)._advance.__get__(env)
@@ -391,6 +398,7 @@ def _instrument(env: VectorEnv, log: dict) -> None:
         if len(env.gaps) > n and env.gaps[-1][0] < env.gaps[-1][1] - 0.5 + gap_margin_nm():
             follower = min((v for v in views.values() if v.cs != cs and v.loc and v.along > 0), key=lambda v: v.along)
             log["gaps"].append([cs, follower.cs])
+            log["short"] = log.get("short", 0.0) + max(0.0, env.gaps[-1][1] - 0.5 - env.gaps[-1][0])
         return r
 
     env._conflicts, env._advance, env._gap_at_landing = _conflicts, _advance, _gap

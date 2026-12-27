@@ -2136,6 +2136,7 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
             least = max(wake.RADAR_MINIMUM_NM, wake.spacing_nm(lead.actype, behind.actype))  # (a landing rate's too)
             if behind.along - lead.along < least + gap_margin_nm():
                 log["gaps"].append([lead.cs, behind.cs])
+                log["short"] = log.get("short", 0.0) + max(0.0, least - (behind.along - lead.along))
     log["losses"] += [list(pair) for pair in sorted(near) if list(pair) not in log["losses"]]
     for v in world.views():
         if getattr(v, "emergency", False):  # what it still has to fly: straight to a final, and down it
@@ -2507,8 +2508,10 @@ class Trying:
                 "to_go": round(copy.get("minutes_to_go", 0.0), 2), "score": round(self.score(copy), 3)}
 
     def score(self, copy: dict) -> float:
+        from approach.ai.lookahead import gap_cost
+
         return -(5.0 * len(copy["losses"]) + 3.0 * (len(copy["go_arounds"]) + len(copy.get("late", ())))
-                 + 3.0 * len(copy["gaps"]) + 3.0 * len(copy.get("left_area", ()))
+                 + 3.0 * len(copy["gaps"]) + gap_cost() * copy.get("short", 0.0) + 3.0 * len(copy.get("left_area", ()))
                  + CELL_WEIGHT * len(copy.get("cells", ()))
                  + (getattr(self, "urgent_weight", 0.0) or (URGENT_WEIGHT if getattr(self, "priority", False) else 0.0))
                  * copy.get("urgent_minutes", 0.0)
