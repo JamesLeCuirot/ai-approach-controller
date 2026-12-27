@@ -186,13 +186,14 @@ left it.
 
 Which part costs the time (`pipe104.sh`, `parts.py`), over both hours:
 
-| 148 arrivals each | Standard of 25 December | The extra room and stepping in | The same, the shortfall counted (27 December) |
-| --- | --- | --- | --- |
-| Within 4 NM of other traffic | 18 | 10 | 9 |
-| Losses of separation | 0 | 1 | 2 |
-| Go-arounds | 2 | 4 | 8 |
-| Minutes per arrival | 18.64 | 18.55 | 19.58 |
+| 148 arrivals each | Standard of 25 December | The extra room and stepping in | The same, the shortfall counted up to a limit | Counted without one (27 December) |
+| --- | --- | --- | --- | --- |
+| Within 4 NM of other traffic | 18 | 10 | 10 | 9 |
+| Losses of separation | 0 | 1 | 1 | 2 |
+| Go-arounds | 2 | 4 | 3 | 8 |
+| Minutes per arrival | 18.64 | 18.55 | 18.77 | 19.58 |
 
 The first hour is the same with and without the shortfall counted, go-arounds and loss included. The second is not: 18.67 minutes without, 20.41 with, and slower with every set of crews. Without a limit, a pair foreseen
-four miles short costs 15 in the look-ahead's score where a loss of separation costs 5. `APPROACH_GAP_COST_MAX=2` (off) limits a pair to what a loss costs. Being flown on the storm hour with the A380, on the live hours and
-on the 78 hours (`pipe105.sh`).
+four miles short costs 15 in the look-ahead's score where a loss of separation costs 5. `APPROACH_GAP_COST_MAX=2` (off) limits a pair to what a loss costs. With it the second hour takes
+19.03 minutes. The storm hour with the A380 has no pair too close (one, 3 NM short, without the count), with a go-around and 20.3 minutes against 18.9 without the count and 18.7 without the limit. Being flown on the 78
+hours (`pipe105.sh`).
