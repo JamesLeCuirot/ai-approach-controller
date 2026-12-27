@@ -2696,3 +2696,16 @@ def test_a_pair_far_inside_its_spacing_can_count_for_more_in_a_copy(monkeypatch)
     assert tries.score({**copy, "short": 0.05}) == tries.score({**copy, "short": 3.0}) == tries.score(copy) == -4.0
     monkeypatch.setenv("APPROACH_GAP_COST", "3")
     assert tries.score({**copy, "short": 3.0}) == -13.0 and tries.score(copy) == -4.0
+
+
+def test_a_pairs_shortfall_can_be_counted_up_to_a_limit(monkeypatch):
+    """counted_short: each pair's miles inside its spacing, all of them, or no more than come to APPROACH_GAP_COST_MAX."""
+    from approach.ai.lookahead import counted_short
+
+    for k in ("APPROACH_GAP_COST", "APPROACH_GAP_COST_MAX"):
+        monkeypatch.delenv(k, raising=False)
+    assert counted_short(3.0) == 3.0 and counted_short(-0.2) == 0.0
+    monkeypatch.setenv("APPROACH_GAP_COST_MAX", "2")
+    assert counted_short(3.0) == 3.0  # (nothing is counted: nothing to limit)
+    monkeypatch.setenv("APPROACH_GAP_COST", "3")
+    assert round(3.0 * counted_short(3.0), 6) == 2.0 and counted_short(0.1) == 0.1 and counted_short(-0.2) == 0.0

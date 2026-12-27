@@ -372,6 +372,15 @@ def gap_cost() -> float:
     return float(os.environ.get("APPROACH_GAP_COST") or 0.0)
 
 
+def counted_short(short_nm: float) -> float:
+    """The miles a pair is inside its minimum that gap_cost counts: all of them, or with APPROACH_GAP_COST_MAX (off) no more
+    than come to this much in Trying.score. 2: a pair costs at most 5, what a loss of separation costs. Without a limit one
+    foreseen four miles short costs 15, and in a live hour flown again on 27 December 2026 the look-ahead moved aircraft a
+    long way for such pairs: 1.3 minutes more an arrival than without the count."""
+    most, cost = float(os.environ.get("APPROACH_GAP_COST_MAX") or 0.0), gap_cost()
+    return min(max(0.0, short_nm), most / cost) if most and cost else max(0.0, short_nm)
+
+
 def _instrument(env: VectorEnv, log: dict) -> None:
     """Record each new loss of separation (the pair), go-around and gap inside the minimum, in this copy."""
     conflicts, advance = type(env)._conflicts.__get__(env), type(env)._advance.__get__(env)
@@ -398,7 +407,7 @@ def _instrument(env: VectorEnv, log: dict) -> None:
         if len(env.gaps) > n and env.gaps[-1][0] < env.gaps[-1][1] - 0.5 + gap_margin_nm():
             follower = min((v for v in views.values() if v.cs != cs and v.loc and v.along > 0), key=lambda v: v.along)
             log["gaps"].append([cs, follower.cs])
-            log["short"] = log.get("short", 0.0) + max(0.0, env.gaps[-1][1] - 0.5 - env.gaps[-1][0])
+            log["short"] = log.get("short", 0.0) + counted_short(env.gaps[-1][1] - 0.5 - env.gaps[-1][0])
         return r
 
     env._conflicts, env._advance, env._gap_at_landing = _conflicts, _advance, _gap
