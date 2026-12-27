@@ -93,4 +93,21 @@ The second kind has nothing to do with the room, and the standard has it too. `A
 beside the version recommended (`pipe96.sh`), it changed 16 of them and helped none of the counts: go-arounds 4 and 3, losses with traffic 3 and 5, passes within 4 NM 32 and 30, 17.63 and
 17.60 minutes, all within chance. The fault is real and too rare to matter here. It stays off.
 
+## Three more tries at the losses left, on quick hours (`pipe97.sh`)
+
+All on top of 1 NM more room, over the 48 and the 80 hours together (the standard first; the arrival at 3,000 ft or more):
+
+| Network alone, 128 hours | Standard | 1 NM | 1 NM, heights allowed for over 120 s | over 210 s | 1.5 NM |
+| --- | --- | --- | --- | --- | --- |
+| Within 3.3 NM of traffic | 35 | 21 | 13 | 23 | 22 |
+| Within 4 NM | 181 | 70 | 68 | 87 | 61 |
+| Within 4.5 NM | 295 | 196 | 189 | 204 | 148 |
+| Losses with traffic | 11 | 9 | 10 | 12 | 7 |
+| Losses between arrivals | 110 | 99 | 89 | 94 | 83 |
+| Close calls between arrivals | 161 | 165 | 164 | 156 | 155 |
+
+None is clearly better than 1 NM. Allowing for the traffic's spread of heights further ahead does not reach the losses where its height was guessed wrong.
+
+**The surprises** are being flown in the wider world, 30 hours, the standard beside 1 NM more room with the guide stepping in (`pipe98.sh`, `sur98.py`).
+
 The scripts are kept as they were run, with the paths of the machine they ran on.
