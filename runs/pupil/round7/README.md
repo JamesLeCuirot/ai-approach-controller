@@ -142,7 +142,24 @@ Where the guide had a hand in it the pair was a tenth of a mile short or less. T
 
 The third is another matter. The aircraft were turned on 4.6 NM apart where 7 is needed behind an A380, and nothing the look-ahead tried mended it. Of 38 pairs with a heavier aircraft ahead in the hours kept
 (`wakes.py`, without two that had gone around), it is the only one badly short. Flights now record how far inside its spacing the worst pair was (`worst_gap_short_nm`, `gaps_short_by_1nm`), and
-`APPROACH_GAP_COST` (off) makes the look-ahead count a pair for more the further inside it is: until now a pair a hundredth of a mile short cost as much as this one. Being flown on the 48 new hours and the
-30 surprise ones (`pipe100.sh`).
+`APPROACH_GAP_COST` (off) makes the look-ahead count a pair for more the further inside it is: until now a pair a hundredth of a mile short cost as much as this one.
+
+## The version proposed
+
+`APPROACH_GUIDE_ROOM_NM=1`, `APPROACH_GUIDE_STEPS_IN_S=120` and `APPROACH_GAP_COST=3`, on the 48 new hours and the 30 surprise ones, 1,437 arrivals, all landed (`pipe100.sh`, `cost.py`):
+
+| 78 hours | Standard | More room, stepping in | The same, the shortfall counted | t, last against the standard |
+| --- | --- | --- | --- | --- |
+| Within 3.3 NM of traffic | 20 | 11 | 9 | -2.3 |
+| Within 4 NM | 126 | 55 | 52 | -7.0 |
+| Within 4.5 NM | 225 | 198 | 190 | -2.4 |
+| Losses with traffic | 8 | 6 | 6 | -0.6 |
+| Losses between arrivals | 1 | 1 | 1 | 0 |
+| Close calls between arrivals | 14 | 8 | 6 | -2.0 |
+| Pairs landing too close | 4 | 9 | 5 | 0.4 |
+| Go-arounds | 5 | 9 | 7 | 0.6 |
+| Minutes per arrival | 18.13 | 18.01 | 18.06 | |
+
+With the shortfall counted no pair was more than 0.16 NM short. The hour with the A380 has none. The gain is all on the surprise hours (pairs 7 to 3); on the ordinary ones nothing changes.
 
 The scripts are kept as they were run, with the paths of the machine they ran on.
