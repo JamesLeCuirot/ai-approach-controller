@@ -632,3 +632,17 @@ def test_close_calls_are_counted_at_each_band(airport):
     assert scoring.close_pairs(frames, airport, "26L") == set()  # (3.3 NM)
     assert scoring.close_pairs(frames, airport, "26L", 4.0 / 3.0) == {("A", "B")}
     assert scoring.close_pairs(frames, airport, "26L", 1.5) == {("A", "B"), ("C", "D")}
+
+
+def test_wake_categories_can_follow_the_official_list(monkeypatch):
+    """APPROACH_WAKE_OFFICIAL, off: a type the provisional RECAT-EU list lacks counts as an A320. On, as EASA assigns it: on
+    27 December 2026 a PC-24 landed 3.3 NM behind an A330-800 in a live hour flown again, and nothing counted it."""
+    from approach import wake
+
+    monkeypatch.delenv("APPROACH_WAKE_OFFICIAL", raising=False)
+    assert wake.separation_nm("A338", "PC24", "RECAT-EU") == 3.0 == wake.separation_nm("B77L", "A320", "RECAT-EU")
+    monkeypatch.setenv("APPROACH_WAKE_OFFICIAL", "1")
+    assert wake.separation_nm("A338", "PC24", "RECAT-EU") == 7.0 and wake.separation_nm("B77L", "A320", "RECAT-EU") == 4.0
+    assert wake.category("B752", "RECAT-EU") == "U" and wake.category("BCS3", "RECAT-EU") == "M"
+    assert wake.separation_nm("A338", "PC24", "UK") == 7.0 and wake.separation_nm("A338", "A320", "UK") == 5.0  # as it was
+    assert set(wake.TYPE_CATEGORY["RECAT-EU"]) <= set(wake.RECAT_EU_OFFICIAL)

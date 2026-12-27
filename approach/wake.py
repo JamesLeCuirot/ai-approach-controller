@@ -20,6 +20,7 @@ Gatwick controller.
 
 from __future__ import annotations
 
+import os
 from contextlib import contextmanager
 from datetime import date
 
@@ -88,12 +89,24 @@ TYPE_CATEGORY = {
         "L": "C172",
     }),
 }
+# RECAT-EU as EASA assigns every type in the recordings (Datasheet TE.GEN.00400-006, "Assignment of aircraft types to RECAT-EU
+# wake turbulence categories", issue 2021-12, read on 27 December 2026). With APPROACH_WAKE_OFFICIAL=1 (off: official). The
+# provisional list above leaves 334 of 21,646 arrivals on RECAT-EU days to the default, an A320's category, 54 of them
+# wide-bodies (A330neo, 777-200LR), and has the 757 there too: a PC-24 needed 3 NM behind an A330-800, where it needs 7.
+RECAT_EU_OFFICIAL = _types({
+    "J": "A388",
+    "H": "A332 A333 A338 A339 A343 A359 A35K B744 B748 B772 B773 B77L B77W B788 B789 B78X",
+    "U": "A310 B752 B753 B763 B764",
+    "M": "A318 A319 A320 A321 A20N A21N B736 B737 B738 B739 B38M B39M BCS1 BCS3 E290 E295",
+    "S": "AT75 AT76 B733 B734 C750 CL35 CRJ2 CRJ9 DH8D E145 E170 E190 E195 E35L F2TH F900 GA6C GL5T GL7T GLEX GLF5 GLF6",
+    "L": "C172 C208 C42 C560 C56X C650 C680 C68A DA62 E55P EFOX H25C LJ45 LJ60 PC12 PC24 PRM1",
+})
 APPROACH_SPEED_KT = {"J": 150, "H": 150, "U": 145, "M": 140, "S": 125, "L": 90}
 # Business jets light enough for the UK Light category approach far faster than its 90 kt (a light piston or
 # turboprop's): about 110 to 130 kt. At 90 kt the simulated pilot of a Citation Latitude (C68A) was still at 138 kt
 # at 1,000 ft against the 115 kt allowed, and went around four times in one training session (19 Nov 2026). 17 of
 # the 26,258 real Gatwick arrivals are these types.
-LIGHT_JET_TYPES = frozenset("C560 C56X C650 C68A C750 E55P H25C LJ45 LJ60 PC24 PRM1".split())
+LIGHT_JET_TYPES = frozenset("C560 C56X C650 C680 C68A C750 E55P H25C LJ45 LJ60 PC24 PRM1".split())
 LIGHT_JET_APPROACH_KT = 120
 
 
@@ -125,8 +138,15 @@ def scheme(name: str):
         use_scheme(old)
 
 
+def official() -> bool:
+    """APPROACH_WAKE_OFFICIAL=1 (off): RECAT-EU by EASA's list of types (RECAT_EU_OFFICIAL), and the look-ahead's copies spaced
+    by the scheme of their day (approach.ai.pupil._try_copy), not by the UK's whatever the day."""
+    return os.environ.get("APPROACH_WAKE_OFFICIAL", "") == "1"
+
+
 def category(actype: str, scheme: str | None = None) -> str:
-    return TYPE_CATEGORY[scheme or SCHEME].get(actype.upper(), "M")
+    s = scheme or SCHEME
+    return (RECAT_EU_OFFICIAL if s == "RECAT-EU" and official() else TYPE_CATEGORY[s]).get(actype.upper(), "M")
 
 
 def separation_nm(leader_type: str, follower_type: str, scheme: str | None = None) -> float:

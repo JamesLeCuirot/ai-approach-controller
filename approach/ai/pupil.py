@@ -2148,11 +2148,12 @@ def _try_copy(env, flight: "Flight", seed: int, change: tuple | None, horizon_s:
     if close:
         final = sorted((v for v in world.views() if v.loc and v.along > 0.0), key=lambda v: v.along)
         for lead, behind in zip(final, final[1:]):
-            least = max(wake.RADAR_MINIMUM_NM, wake.spacing_nm(lead.actype, behind.actype))  # (a landing rate's too)
+            by = env.scheme if wake.official() and getattr(env, "scheme", None) else wake.SCHEME  # (outside a step: the UK's)
+            least = max(wake.RADAR_MINIMUM_NM, wake.spacing_nm(lead.actype, behind.actype, by))  # (a landing rate's too)
             if behind.along - lead.along < least + gap_margin_nm():
                 log["gaps"].append([lead.cs, behind.cs])
                 log["short"] = log.get("short", 0.0) + counted_short(least - (behind.along - lead.along), lead.actype,
-                                                                   behind.actype)
+                                                                   behind.actype, by)
     log["losses"] += [list(pair) for pair in sorted(near) if list(pair) not in log["losses"]]
     for v in world.views():
         if getattr(v, "emergency", False):  # what it still has to fly: straight to a final, and down it

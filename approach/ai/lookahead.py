@@ -373,7 +373,7 @@ def gap_cost() -> float:
     return float(os.environ.get("APPROACH_GAP_COST") or 0.0)
 
 
-def counted_short(short_nm: float, lead: str | None = None, behind: str | None = None) -> float:
+def counted_short(short_nm: float, lead: str | None = None, behind: str | None = None, by: str | None = None) -> float:
     """The miles a pair is inside its minimum that gap_cost counts: all of them, or with APPROACH_GAP_COST_MAX (off) no more
     than come to this much in Trying.score. 2: a pair costs at most 5, what a loss of separation costs. Without a limit one
     foreseen four miles short costs 15, and in a live hour flown again on 27 December 2026 the look-ahead moved aircraft a
@@ -383,7 +383,7 @@ def counted_short(short_nm: float, lead: str | None = None, behind: str | None =
     for the wake of the one ahead: the two pairs that landed about 3 NM inside their spacing on 27 December 2026 were both
     behind an A380, turned on as behind any other airliner, and no other was more than 0.7 inside."""
     if os.environ.get("APPROACH_GAP_COST_HEAVIER", "") == "1" and lead and behind:
-        if wake.separation_nm(lead, behind) <= wake.RADAR_MINIMUM_NM:
+        if wake.separation_nm(lead, behind, by) <= wake.RADAR_MINIMUM_NM:
             return 0.0
     most, cost = float(os.environ.get("APPROACH_GAP_COST_MAX") or 0.0), gap_cost()
     return min(max(0.0, short_nm), most / cost) if most and cost else max(0.0, short_nm)
