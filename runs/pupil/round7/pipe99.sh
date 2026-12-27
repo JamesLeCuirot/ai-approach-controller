@@ -1,0 +1,6 @@
+#!/bin/bash
+# The surprise hours in which the version recommended landed a pair too close, flown again with everything kept (r3/kept/sur_<hour>.jsonl): whether the guide had a hand in it. From aac-lapse-fly.
+# Restart: cd r6; setsid nohup bash pipe99.sh > pipe99.out 2>&1 &
+SC=/tmp/claude-0/s/673045013810/scratchpad; cd $SC/r3; export PYTHONWARNINGS=ignore OMP_NUM_THREADS=1 ROOT=/home/user/aac-lapse-fly J_TRACE=1 J_SEEN=120 J_AHEAD=learnt J_LEVELS=1 J_KEEP=$SC/r3/kept J_SET="APPROACH_TRAFFIC_GUIDE=known APPROACH_GUIDE_PAIRS_S=120 APPROACH_GUIDE_YIELDS=1 APPROACH_GUIDE_SPREAD_S=60 APPROACH_GUIDE_ROOM_NM=1 APPROACH_GUIDE_STEPS_IN_S=120"
+one() { h=$1; shift; [ -f gated/keep_sur/plain/$h.json ] && return; rm -f gated/keep_sur/plain/$h.json.busy; J_KEEP_NAME=sur_$h /home/user/aac-order/.venv/bin/python gate.py keep_sur /home/user/aac-order/runs/pupil/pupil_64_trial.pt $h $((h + 1)) plain "$@" --traffic-margin > logs/gate_keep_sur_$h.log 2>&1; echo "surprise hour $h kept: $(python3 -c "import json; r=json.load(open('gated/keep_sur/plain/$h.json')); print(r['gaps_inside_minimum'], 'pairs too close')")" >> ../r6/pipe.log; }
+(one 447 --closures 1; one 570 --emergencies 1) & (one 430 --rates 1; one 583 --storms 2 --crews-avoid) & (one 568 --rates 1) & (one 440 --storms 2 --crews-avoid) & wait; echo "surprise hours kept" >> ../r6/pipe.log

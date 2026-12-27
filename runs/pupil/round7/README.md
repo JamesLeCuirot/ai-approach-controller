@@ -108,6 +108,24 @@ All on top of 1 NM more room, over the 48 and the 80 hours together (the standar
 
 None is clearly better than 1 NM. Allowing for the traffic's spread of heights further ahead does not reach the losses where its height was guessed wrong.
 
-**The surprises** are being flown in the wider world, 30 hours, the standard beside 1 NM more room with the guide stepping in (`pipe98.sh`, `sur98.py`).
+## The surprises, in the wider world
+
+30 hours with the look-ahead, six each with a closed runway, a landing rate, an emergency, storms and a runway change, 559 arrivals, all landed (`pipe98.sh`, `sur98.py`). The standard, then 1 NM
+more room with the guide stepping in:
+
+| | Losses: arrivals / departures / other | Within 4 NM of traffic | Close calls between arrivals | Go-arounds | Pairs too close | Minutes per arrival |
+| --- | --- | --- | --- | --- | --- | --- |
+| Closed runway | 0/0/0, 0/0/0 | 7, 4 | 0, 2 | 1, 4 | 0, 2 | 19.21, 19.98 |
+| Landing rate | 0/0/0, 0/0/0 | 9, 2 | 2, 2 | 1, 0 | 0, 2 | 19.16, 18.21 |
+| Emergency | 0/0/0, 0/0/1 | 11, 5 | 1, 1 | 1, 0 | 1, 1 | 17.36, 16.87 |
+| Storms | 0/1/0, 0/0/0 | 11, 4 | 3, 1 | 0, 1 | 0, 2 | 19.03, 18.62 |
+| Runway change | 0/0/0, 0/0/0 | 14, 10 | 3, 0 | 0, 1 | 0, 0 | 19.40, 19.79 |
+| **All** | 0/1/0, 0/0/1 | 52, 25 (t -4.4) | 9, 6 | 3, 6 | 1, 7 (t 2.3) | 18.80, 18.65 |
+
+One loss in 30 hours either way, no loss between arrivals, and no aircraft into a storm cell.
+
+**Pairs landing too close** go the wrong way. Over all 132 hours this version has flown beside the standard (`total.py`, 2,471 arrivals): pairs 17 against 8 (t 1.9), go-arounds 22 against 16 (1.1), losses
+with traffic 7 against 12 (-1.4), losses between arrivals 3 against 1 (1.4), close calls between arrivals 16 against 17, 18.35 minutes against 18.42. The six surprise hours with such a pair are being flown
+again with everything kept, to see whether the guide had a hand in it (`pipe99.sh`).
 
 The scripts are kept as they were run, with the paths of the machine they ran on.

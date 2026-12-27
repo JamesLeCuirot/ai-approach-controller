@@ -9,5 +9,5 @@ one() { # <arm> <surprise> <session>
   n=sur98_$1_$2; mkdir -p gated/$n/$k; { [ -f gated/$n/$k/$3.json ] || [ -f gated/$n/$k/$3.json.busy ]; } && return
   if [ $1 = two ]; then export J_SET="$B APPROACH_GUIDE_ROOM_NM=1 APPROACH_GUIDE_STEPS_IN_S=120"; else export J_SET="$B"; fi
   ($PY gate.py $n /home/user/aac-order/runs/pupil/pupil_64_trial.pt $3 $(($3 + 1)) $k $more --traffic-margin > logs/gate_${n}_$3.log 2>&1; c=$(ls gated/sur98_*/*/*.json | wc -l); [ $((c % 10)) = 0 ] && echo "surprises: $c of 60 flights" >> ../r6/pipe.log) & }
-for j in $(python3 -c "import json; print(*[f'{a}:{b}' for a, b in json.load(open('$SC/r6/surprises98.json'))])"); do for a in std two; do while [ $(ls gated/sur98_*/*/*.busy 2>/dev/null | wc -l) -ge 4 ]; do sleep 3; done; one $a ${j%:*} ${j#*:}; sleep 10; done; done
+for j in $(python3 -c "import json; print(*[f'{a}:{b}' for a, b in json.load(open('$SC/r6/surprises98.json'))])"); do for a in std two; do while [ $(ls gated/sur98_*/*/*.busy 2>/dev/null | wc -l) -ge 4 ]; do sleep 3; done; ls gated/sur98_${a}_${j%:*}/*/${j#*:}.json > /dev/null 2>&1 && continue; one $a ${j%:*} ${j#*:}; sleep 10; done; done
 while [ $(ls gated/sur98_*/*/*.busy 2>/dev/null | wc -l) -gt 0 ]; do sleep 3; done; echo "surprises done: $(ls gated/sur98_*/*/*.json | wc -l) of 60 flights" >> ../r6/pipe.log
