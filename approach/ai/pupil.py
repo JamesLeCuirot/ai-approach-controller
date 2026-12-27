@@ -846,6 +846,7 @@ class Flight:
         self.guide_room_nm = float(os.environ.get("APPROACH_GUIDE_ROOM_NM") or 0.0)
         self.held_lapses = bool(os.environ.get("APPROACH_HELD_LAPSES"))  # (see _answers_held)
         self.guided = 0  # how many answers it changed
+        self.guide_says: list[dict] = []  # and which: what was wanted, what it made of it (classes: doing, heading, level)
         self.stepped_in = 0  # and how many of the look-ahead's among them
         # APPROACH_FINAL_ROOM_NM (off): on the final, no faster than lands it its minimum and this behind the one ahead
         room = os.environ.get("APPROACH_FINAL_ROOM_NM", "")
@@ -1450,6 +1451,8 @@ class Flight:
                 if clear is not None and clear != want:
                     for kind in range(3):
                         k["held"][i, kind] |= clear[kind] != want[kind]
+                    self.guide_says.append({"t": round(self.session.world.t), "aircraft": vs[i].cs, "wanted": want[:3],
+                                            "made": clear[:3], "standing": told[i][:3]})
                     want = clear
                     self.guided += 1
             if self.final_room_nm is not None and vs[i].cleared:

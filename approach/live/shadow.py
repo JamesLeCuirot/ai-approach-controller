@@ -568,6 +568,8 @@ def refly(out: Path, seed: int = 1, planner: dict | None = None, pupil: Path | N
                   **({"shorter_finals": tries.shorts} if shorter else {})}
                  if tries is not None else {}),
               "aircraft": mins}
+    if flight is not None and getattr(flight, "guide", None):
+        result.update({"guided": flight.guided, "stepped_in": flight.stepped_in, "guide_says": flight.guide_says})
     if save is not None:
         sim_log.meta.update({"t0_epoch": t0, "window_s": info["minutes"] * 60, "winds": wind.source})
         sim_log.save(Path(save))
