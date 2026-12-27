@@ -197,3 +197,25 @@ The first hour is the same with and without the shortfall counted, go-arounds an
 four miles short costs 15 in the look-ahead's score where a loss of separation costs 5. `APPROACH_GAP_COST_MAX=2` (off) limits a pair to what a loss costs. With it the second hour takes
 19.03 minutes. The storm hour with the A380 has no pair too close (one, 3 NM short, without the count), with a go-around and 20.3 minutes against 18.9 without the count and 18.7 without the limit. Being flown on the 78
 hours (`pipe105.sh`).
+
+## The wake spacing was wrong on RECAT-EU days
+
+Gatwick has used RECAT-EU since 26 March 2025: 62 of the 106 recorded days, 88 of the 120 test hours and every live hour. Two faults, found on 27 December from the live hours:
+
+- The list of types was provisional, and a type not on it counted as an A320: 334 of 21,646 arrivals on those days, 54 of them wide-bodies (A330neo, 777-200LR), and every light jet. The 757 was in the wrong category too.
+- The look-ahead's copies judged the spacing on the final by the UK minima whatever the day.
+
+So the pairs too close on those days were undercounted, for our AI, for other entrants and for the real controllers. In the second live hour a PC-24 landed 3.2 to 5.0 NM behind an A330-800, where it needs 7, in 3 of 4 flights
+with the old standard and 4 of 4 with the extra room, and none was counted (`live_gaps.py`). `APPROACH_WAKE_OFFICIAL=1` (off: the user's decision) uses EASA's list (Datasheet TE.GEN.00400-006, issue 2021-12) and
+the scheme of the day in the copies. The second live hour with it (`pipe108.sh`), 88 arrivals each, all landed:
+
+| With the spacing put right | Standard of 25 December | The extra room and stepping in | The same, the shortfall counted (27 December) |
+| --- | --- | --- | --- |
+| Within 4 NM of other traffic | 7 | 3 | 2 |
+| Losses of separation | 0 | 1 | 0 |
+| Pairs landing too close (the worst, short by) | 2 (1.9 NM) | 1 (0.9 NM) | 0 |
+| Go-arounds | 0 | 0 | 1 |
+| Minutes per arrival | 18.70 | 18.80 | 19.25 |
+
+On the UK days the two bad misses were both behind an A380 (hours 440 and 596). The shortfall counted with a limit let the second through (`pipe105.sh`, stopped at 27 hours). Being flown: the 40 of the 78 hours on
+RECAT-EU days with the spacing put right, all three versions (`pipe109.sh`, `wake40.py`).
