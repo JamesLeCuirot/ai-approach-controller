@@ -836,13 +836,13 @@ class Flight:
         self.guide_spread_s = float(os.environ.get("APPROACH_GUIDE_SPREAD_S") or 0.0)
         # APPROACH_GUIDE_YIELDS=1 (off): it leaves alone an aircraft the look-ahead has just told something of its own
         self.guide_yields = os.environ.get("APPROACH_GUIDE_YIELDS", "") == "1"
-        # APPROACH_GUIDE_STEPS_IN_S (off): but not where a loss of separation with the traffic is foreseen this soon: the
+        # APPROACH_GUIDE_STEPS_IN_S (GUIDE_STEPS_IN_S): but not where a loss of separation with the traffic is foreseen this soon: the
         # look-ahead flew its copies with the likeliest guess of the traffic, and what it said stands for up to five minutes
         self.guide_steps_in_s = float(os.environ.get("APPROACH_GUIDE_STEPS_IN_S") or 0.0)
         # APPROACH_GUIDE_STICKS_S (off): what it has said stands so long, unless that leads into something itself
         self.guide_sticks_s = float(os.environ.get("APPROACH_GUIDE_STICKS_S") or 0.0)
         self.guide_said: dict[str, tuple] = {}  # cs -> (what the aircraft is doing, heading and level it said, until when)
-        # APPROACH_GUIDE_ROOM_NM (off): so much more room from the traffic, a minute ahead and further (traffic.Ahead)
+        # APPROACH_GUIDE_ROOM_NM (GUIDE_ROOM_NM): so much more room from the traffic, a minute ahead and further (traffic.Ahead)
         self.guide_room_nm = float(os.environ.get("APPROACH_GUIDE_ROOM_NM") or 0.0)
         self.held_lapses = bool(os.environ.get("APPROACH_HELD_LAPSES"))  # (see _answers_held)
         self.guided = 0  # how many answers it changed
@@ -1807,6 +1807,11 @@ AHEAD, SEEN_S = "learnt", 120.0  # without: how the traffic's next minutes are g
 DEPARTURE_LEVELS = True  # fly --departure-levels: a departure is stopped clear of an arrival (World.departure_levels)
 TRAFFIC_GUIDE, GUIDE_PAIRS_S, GUIDE_YIELDS = "known", 120.0, True  # fly --guide (Flight._clear_of_traffic)
 GUIDE_SPREAD_S = 60.0  # and the spread of heights it allows for: standard from 25 December 2026 (the user's decision)
+# More room from departures and other traffic, the guide stepping in over the look-ahead where a loss of separation with
+# them is this near, and a pair landing too close counted for more the further inside its spacing it is: standard from 27
+# December 2026 (the user's decision). 78 hours, 1,437 arrivals (runs/pupil/round7): 52 passes within 4 NM against 126.
+GUIDE_ROOM_NM, GUIDE_STEPS_IN_S = 1.0, 120.0  # with fly --guide
+GAP_COST = 3.0  # fly --gap-cost: for each mile inside (lookahead.gap_cost)
 TRAFFIC_MARGIN_ON = True  # fly --traffic-margin (Trying traffic_margin)
 STEP_FREE_FT = 600.0  # fly --stack-steps: a level is free for a step down with nothing near the stack within this of it
 STALL_GUARD_MIN = 5.0  # fly --stall-guard: on as standard from 10 December 2026 (the user's decision); Flight.stall_s
@@ -1911,7 +1916,14 @@ def guide_settings(guide: bool = bool(TRAFFIC_GUIDE)) -> dict[str, str]:
     return {"APPROACH_TRAFFIC_GUIDE": TRAFFIC_GUIDE if guide else "",
             "APPROACH_GUIDE_PAIRS_S": f"{GUIDE_PAIRS_S:g}" if guide else "",
             "APPROACH_GUIDE_YIELDS": "1" if guide and GUIDE_YIELDS else "",
-            "APPROACH_GUIDE_SPREAD_S": f"{GUIDE_SPREAD_S:g}" if guide else ""}
+            "APPROACH_GUIDE_SPREAD_S": f"{GUIDE_SPREAD_S:g}" if guide else "",
+            "APPROACH_GUIDE_ROOM_NM": f"{GUIDE_ROOM_NM:g}" if guide else "",
+            "APPROACH_GUIDE_STEPS_IN_S": f"{GUIDE_STEPS_IN_S:g}" if guide else ""}
+
+
+def look_settings(gap_cost: float = GAP_COST) -> dict[str, str]:
+    """The environment variables trying's copies read (approach.ai.lookahead)."""
+    return {"APPROACH_GAP_COST": f"{max(0.0, gap_cost):g}"}
 
 
 def _near(views: list, start: dict, margin_nm: float) -> set:
@@ -4951,11 +4963,17 @@ def main() -> None:
                         "is (APPROACH_DEP_LEVELS; on, standard from 23 December 2026, the user's decision; off: as "
                         "before). Not given: the environment variable where it is set, else the standard")
     a.add_argument("--guide", choices=("on", "off"), default=None,
-                   help="the traffic guide (APPROACH_TRAFFIC_GUIDE, APPROACH_GUIDE_PAIRS_S, _YIELDS and _SPREAD_S; "
+                   help="the traffic guide (APPROACH_TRAFFIC_GUIDE, APPROACH_GUIDE_PAIRS_S, _YIELDS, _SPREAD_S, "
+                        "_ROOM_NM and _STEPS_IN_S; "
                         "approach.ai.traffic): the smallest change of level or heading that keeps an arrival clear of "
                         "departures, other traffic and other arrivals (on, standard from 23 December 2026, the user's "
                         "decision; off: as before). Not given: the environment variables where they are set, else the "
                         "standard")
+    a.add_argument("--gap-cost", type=float, default=None, metavar="N",
+                   help="with --trying: a pair landing too close counts for this much more in a copy for each mile it is "
+                        "inside its spacing (APPROACH_GAP_COST; GAP_COST, 3, standard from 27 December 2026, the user's "
+                        "decision; 0: however close, the same). Not given: the environment variable where it is set, else "
+                        "the standard")
     a.add_argument("--traffic-margin", action=argparse.BooleanOptionalAction, default=TRAFFIC_MARGIN_ON,
                    help="with --trying and --departures or --others: an arrival within half a mile and 300 ft of a "
                         "loss of separation with a departure or the other traffic counts as one in a copy (Trying "
@@ -5104,7 +5122,10 @@ def main() -> None:
         if os.environ.get("APPROACH_FORESIGHT", "0") == "0":  # (with foresight asked for, nothing is guessed)
             for k in ("APPROACH_FORESIGHT", "APPROACH_AHEAD", "APPROACH_SEEN_S"):
                 os.environ.setdefault(k, world_settings()[k])
-        for k, v in {"APPROACH_DEP_LEVELS": world_settings()["APPROACH_DEP_LEVELS"], **guide_settings()}.items():
+        if args.gap_cost is not None:  # (trying's copies read it)
+            os.environ.update(look_settings(args.gap_cost))
+        for k, v in {"APPROACH_DEP_LEVELS": world_settings()["APPROACH_DEP_LEVELS"], **guide_settings(),
+                     **look_settings()}.items():
             os.environ.setdefault(k, v)
         if args.explore and (args.seed == PRACTICE_SEED or args.test):
             raise SystemExit("the practice and test sessions are not learnt from: another seed to practise on")

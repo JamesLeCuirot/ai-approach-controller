@@ -146,6 +146,8 @@ The third is another matter. The aircraft were turned on 4.6 NM apart where 7 is
 
 ## The version proposed
 
+Standard from 27 December 2026 (the user's decision), in `fly` and in shadow mode.
+
 `APPROACH_GUIDE_ROOM_NM=1`, `APPROACH_GUIDE_STEPS_IN_S=120` and `APPROACH_GAP_COST=3`, on the 48 new hours and the 30 surprise ones, 1,437 arrivals, all landed (`pipe100.sh`, `cost.py`):
 
 | 78 hours | Standard | More room, stepping in | The same, the shortfall counted | t, last against the standard |

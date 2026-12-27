@@ -245,7 +245,7 @@ def _flight(world, **kw):
 
 
 def test_the_guide_can_step_in_over_the_look_ahead_where_traffic_is_close():
-    """APPROACH_GUIDE_STEPS_IN_S (off). In a judging hour of 25 December 2026 the look-ahead told an arrival to climb out of
+    """APPROACH_GUIDE_STEPS_IN_S. In a judging hour of 25 December 2026 the look-ahead told an arrival to climb out of
     the way of a departure that climbed faster than guessed; the guide saw it 40 s ahead and had to leave it alone."""
     world = _world({"DEP1": lambda t: (30.0, 8.0, 8000.0)})  # level across its way, two minutes on
     v = _view(alt=8000.0, to=8000.0, phase="vectoring")
@@ -282,7 +282,7 @@ def test_the_guide_can_stick_to_what_it_has_said():
 
 
 def test_the_guide_can_keep_more_room_from_traffic_further_ahead():
-    """APPROACH_GUIDE_ROOM_NM (off): guessed to pass 3.6 NM away a minute and a half on, 2.9 is within the guess's error."""
+    """APPROACH_GUIDE_ROOM_NM: guessed to pass 3.6 NM away a minute and a half on, 2.9 is within the guess's error."""
     world = _world({"DEP1": lambda t: (33.6, 6.0, 8000.0)})
     v = _view(alt=8000.0, to=8000.0)
     way = Ahead(world, [v]).way(v, 360.0)

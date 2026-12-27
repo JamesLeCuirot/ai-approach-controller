@@ -220,7 +220,8 @@ def test_shadow_mode_flies_todays_standard_unless_told_otherwise(monkeypatch, tm
         monkeypatch.setattr(shadow, name, getattr(shadow, name))
     given = {}
     monkeypatch.setattr(shadow, "refly", lambda out, seed, planner, pupil, save, **k: given.update(pupil=pupil, **k))
-    for k in {**safety_settings(), **P.guide_settings()}:
+    standard = {**safety_settings(), **P.guide_settings(), **P.look_settings()}
+    for k in standard:
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(sys, "argv", ["shadow", "refly", "--out", str(tmp_path)])
     shadow.main()
@@ -230,7 +231,8 @@ def test_shadow_mode_flies_todays_standard_unless_told_otherwise(monkeypatch, tm
     assert shadow.PRESSED == "needed"
     import os
 
-    assert all(os.environ.get(k) == v for k, v in {**safety_settings(), **P.guide_settings()}.items())
+    assert all(os.environ.get(k) == v for k, v in standard.items())
+    assert os.environ["APPROACH_GUIDE_ROOM_NM"] == "1" and os.environ["APPROACH_GAP_COST"] == "3"
     assert os.environ["APPROACH_FORESIGHT"] == "0" and os.environ["APPROACH_TRAFFIC_GUIDE"] == "known"
     assert given["traffic_margin"] is True
     given.clear()

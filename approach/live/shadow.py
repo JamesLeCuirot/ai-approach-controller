@@ -111,12 +111,13 @@ PLANNER = {**FIRST_TEACHER, "inbound_speed": "own", "straight_reach": "wide"}
 # stays in the repository with its results. ``--pupil kept`` (here) and ``--model kept`` (approach.ai.pupil) fly
 # the network kept.
 KEPT_NETWORK = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_32_hard_hours.pt"
-# Today's standard (23 December 2026), as fly flies: the network of the standard, pupil_64_trial (taught in the trial world), with
+# Today's standard (27 December 2026), as fly flies: the network of the standard, pupil_64_trial (taught in the trial world), with
 # the network for landing rates and closures as its pair (approach.ai.pupil.kept_arrangement); trying before it speaks
 # with TRY_DRAWS sets of crews, trying's margin (TRY_MARGIN_NM), the turns away from traffic and the emergency look;
 # the stall guard; the safety check's rules of the standard (approach.benchmark.safety_settings); and crews pressed
 # down as fast as their distance asks (PRESSED "needed"); no foresight, the traffic guide and trying's margin with
-# traffic (approach.ai.pupil.guide_settings, TRAFFIC_MARGIN_ON). ``--pupil standard`` (the default) flies it.
+# traffic (approach.ai.pupil.guide_settings, TRAFFIC_MARGIN_ON), and what trying's copies count (look_settings).
+# ``--pupil standard`` (the default) flies it.
 STANDARD_NETWORK = Path(__file__).resolve().parents[2] / "runs" / "pupil" / "pupil_64_trial.pt"
 
 
@@ -129,12 +130,12 @@ def network(pupil) -> Path | None:
 
 
 def standard_rules() -> dict:
-    """The rules of the standard (the safety check's, the world's and the traffic guide's), set in the environment where
+    """The rules of the standard (the safety check's, the world's, the traffic guide's and trying's), set in the environment where
     they are not set already (as fly sets them: approach.ai.pupil.main); returns what is in force."""
-    from approach.ai.pupil import guide_settings
+    from approach.ai.pupil import guide_settings, look_settings
     from approach.benchmark import safety_settings
 
-    rules = {**safety_settings(), **guide_settings()}
+    rules = {**safety_settings(), **guide_settings(), **look_settings()}
     for k, v in rules.items():
         os.environ.setdefault(k, v)
     return {k: os.environ.get(k, "") for k in rules}

@@ -366,7 +366,7 @@ def gap_margin_nm() -> float:
 
 
 def gap_cost() -> float:
-    """APPROACH_GAP_COST (0): how much more a pair landing too close counts in a copy for each mile it is inside its minimum,
+    """APPROACH_GAP_COST (0 where it is not set; pupil.GAP_COST as fly and shadow mode fly): how much more a pair landing too close counts in a copy for each mile it is inside its minimum,
     in the units of Trying.score, where any such pair counts 3. A pair a few hundredths short cost as much as an A321 landing
     4 NM behind an A380 that needs 7 (a storm hour flown on 27 December 2026)."""
     return float(os.environ.get("APPROACH_GAP_COST") or 0.0)

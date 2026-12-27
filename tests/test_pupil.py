@@ -2644,8 +2644,9 @@ def test_no_foresight_the_guide_and_the_departure_rule_are_standard(monkeypatch,
     monkeypatch.setattr(pupil, "fly", fake_fly)
     monkeypatch.setattr(pupil, "load_model", lambda p: None)
     names = ("FORESIGHT", "AHEAD", "SEEN_S", "DEP_LEVELS", "TRAFFIC_GUIDE", "GUIDE_PAIRS_S", "GUIDE_YIELDS",
-             "GUIDE_SPREAD_S")  # (the last from 25 December)
-    new, old = ("0", "learnt", "120", "1", "known", "120", "1", "60"), ("1", "", "", "", "", "", "", "")
+             "GUIDE_SPREAD_S", "GUIDE_ROOM_NM", "GUIDE_STEPS_IN_S", "GAP_COST")  # (from 25 and 27 December)
+    new = ("0", "learnt", "120", "1", "known", "120", "1", "60", "1", "120", "3")
+    old = ("1", "", "", "", "", "", "", "", "", "", "0")
 
     def flown(extra=(), **env):
         for n in names:
@@ -2660,12 +2661,15 @@ def test_no_foresight_the_guide_and_the_departure_rule_are_standard(monkeypatch,
         return tuple(os.environ.get(f"APPROACH_{n}", "") for n in names)
 
     assert flown() == new and given["trying_traffic_margin"] == pupil.TRAFFIC_MARGIN
-    assert flown(["--foresight", "on", "--guide", "off", "--departure-levels", "off", "--no-traffic-margin"]) == old
+    assert flown(["--foresight", "on", "--guide", "off", "--departure-levels", "off", "--no-traffic-margin",
+                  "--gap-cost", "0"]) == old
     assert given["trying_traffic_margin"] is None
-    assert flown(["--foresight", "on"])[:3] == old[:3] and flown(["--guide", "off"])[4:] == old[4:]
+    assert flown(["--foresight", "on"])[:3] == old[:3] and flown(["--guide", "off"])[4:] == (*old[4:-1], "3")
     assert flown(FORESIGHT="1") == ("1", "", "", *new[3:])  # what is set in the environment is kept
-    assert flown(AHEAD="straight", GUIDE_PAIRS_S="0") == ("0", "straight", "120", "1", "known", "0", "1", "60")
-    assert flown(GUIDE_SPREAD_S="") == (*new[:-1], "")
+    assert flown(AHEAD="straight", GUIDE_PAIRS_S="0") == ("0", "straight", "120", "1", "known", "0", "1", *new[7:])
+    assert flown(GUIDE_SPREAD_S="") == (*new[:7], "", *new[8:])
+    assert flown(GAP_COST="0") == (*new[:-1], "0") and flown(["--gap-cost", "2"], GAP_COST="0") == (*new[:-1], "2")
+    assert not {"APPROACH_GUIDE_ROOM_NM", "APPROACH_GAP_COST"} & set(safety_settings())  # (our AI's, not every entrant's)
     assert flown(["--foresight", "off", "--guide", "on"], FORESIGHT="1", TRAFFIC_GUIDE="") == new
     assert flown(["--traffic-margin"]) == new and given["trying_traffic_margin"] == pupil.TRAFFIC_MARGIN
     rules = safety_settings()
