@@ -89,7 +89,8 @@ Six of the hours were flown again with everything kept (`pipe95.sh`, `goaround.p
 * one was turned the wrong way by the network as it was cleared, and flew away from the final for five minutes;
 * one turned on 2,600 ft too high with nobody having changed anything, and one was an ordinary go-around behind another.
 
-The second kind has nothing to do with the room, and the standard has it too. `APPROACH_HELD_LAPSES` (off) drops the held heading once the approach is cleared. It is being flown on the
-same hours (`pipe96.sh`).
+The second kind has nothing to do with the room, and the standard has it too. `APPROACH_HELD_LAPSES` (off) drops the held heading once the approach is cleared. Flown on the same 48 hours
+beside the version recommended (`pipe96.sh`), it changed 16 of them and helped none of the counts: go-arounds 4 and 3, losses with traffic 3 and 5, passes within 4 NM 32 and 30, 17.63 and
+17.60 minutes, all within chance. The fault is real and too rare to matter here. It stays off.
 
 The scripts are kept as they were run, with the paths of the machine they ran on.
