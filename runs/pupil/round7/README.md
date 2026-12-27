@@ -184,5 +184,15 @@ the three go-arounds of the first hour are one aircraft (RYR81UL) with three set
 The two losses: an arrival and a departure that climbed 4,000 ft a minute after being level (guessed 1,150 ft too low a minute ahead), and two arrivals at the WILLO stack, one sent down into the hold as the other
 left it.
 
-Which part of the new standard costs the time is being looked at with the shortfall not counted (`pipe104.sh`, `parts.py`). On the second hour, with crews 2 and 3: 18.65 minutes with the old standard, 18.46 with the extra
-room alone and 19.79 with the shortfall counted as well. Without a limit, a pair foreseen four miles short costs 15 in the look-ahead's score where a loss of separation costs 5.
+Which part costs the time (`pipe104.sh`, `parts.py`), over both hours:
+
+| 148 arrivals each | Standard of 25 December | The extra room and stepping in | The same, the shortfall counted (27 December) |
+| --- | --- | --- | --- |
+| Within 4 NM of other traffic | 18 | 10 | 9 |
+| Losses of separation | 0 | 1 | 2 |
+| Go-arounds | 2 | 4 | 8 |
+| Minutes per arrival | 18.64 | 18.55 | 19.58 |
+
+The first hour is the same with and without the shortfall counted, go-arounds and loss included. The second is not: 18.67 minutes without, 20.41 with, and slower with every set of crews. Without a limit, a pair foreseen
+four miles short costs 15 in the look-ahead's score where a loss of separation costs 5. `APPROACH_GAP_COST_MAX=2` (off) limits a pair to what a loss costs. Being flown on the storm hour with the A380, on the live hours and
+on the 78 hours (`pipe105.sh`).

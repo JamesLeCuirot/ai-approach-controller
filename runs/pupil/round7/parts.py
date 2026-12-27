@@ -1,6 +1,6 @@
 """The live hours by version: std, room (extra room and stepping in), prop (room and the shortfall counted): only sets of crews flown all three ways, then the look-ahead's climbs to aircraft cleared or within 18 NM."""
-import glob, json, math, os, re
-D = "/tmp/claude-0/s/673045013810/scratchpad/r6/live_new/"; V = ("std", "room", "prop"); v = lambda r, k: float(r.get(k) or 0)
+import glob, json, math, os, re, sys
+D = "/tmp/claude-0/s/673045013810/scratchpad/r6/live_new/"; V = tuple(sys.argv[1:]) or ("std", "room", "prop"); v = lambda r, k: float(r.get(k) or 0)
 def climbs(f, r):
     s = json.load(open(f)); F = {}
     for x in s["frames"]:
