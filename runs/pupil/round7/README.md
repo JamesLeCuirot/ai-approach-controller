@@ -165,3 +165,24 @@ Standard from 27 December 2026 (the user's decision), in `fly` and in shadow mod
 With the shortfall counted no pair was more than 0.16 NM short. The hour with the A380 has none. The gain is all on the surprise hours (pairs 7 to 3); on the ordinary ones nothing changes.
 
 The scripts are kept as they were run, with the paths of the machine they ran on.
+
+## The recorded live hours
+
+The two live hours of 6 December 2026 in shadow mode, with their departures and other traffic, each flown with four sets of crews by the standard of 25 December and by the new one of 27 December (`pipe102.sh`,
+`live_new.py`, figures in `live.json`). Every arrival landed.
+
+| | First hour, 60 arrivals | Second hour, 88 arrivals | Both |
+| --- | --- | --- | --- |
+| Losses of separation | 0, then 1 | 0, then 1 | 0, then 2 |
+| Within 4 NM of other traffic | 8, then 4 | 10, then 5 | 18, then 9 |
+| Go-arounds | 0, then 3 | 2, then 5 | 2, then 8 |
+| Minutes per arrival | 18.35, then 18.38 | 18.85, then 20.41 | 18.64, then 19.58 |
+
+Close passes are halved, as on the 78 hours. Go-arounds and time are worse, which the 78 hours did not show. It is two hours of traffic flown four times over, so the eight flights are not eight separate pieces of evidence:
+the three go-arounds of the first hour are one aircraft (RYR81UL) with three sets of crews, turned straight in from 7,000 ft at 15 NM and too high at 1,000 ft.
+
+The two losses: an arrival and a departure that climbed 4,000 ft a minute after being level (guessed 1,150 ft too low a minute ahead), and two arrivals at the WILLO stack, one sent down into the hold as the other
+left it.
+
+Which part of the new standard costs the time is being looked at with the shortfall not counted (`pipe104.sh`, `parts.py`). On the second hour, with crews 2 and 3: 18.65 minutes with the old standard, 18.46 with the extra
+room alone and 19.79 with the shortfall counted as well. Without a limit, a pair foreseen four miles short costs 15 in the look-ahead's score where a loss of separation costs 5.
