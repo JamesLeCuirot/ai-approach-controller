@@ -217,5 +217,19 @@ the scheme of the day in the copies. The second live hour with it (`pipe108.sh`)
 | Go-arounds | 0 | 0 | 1 |
 | Minutes per arrival | 18.70 | 18.80 | 19.25 |
 
-On the UK days the two bad misses were both behind an A380 (hours 440 and 596). The shortfall counted with a limit let the second through (`pipe105.sh`, stopped at 27 hours). Being flown: the 40 of the 78 hours on
-RECAT-EU days with the spacing put right, all three versions (`pipe109.sh`, `wake40.py`).
+On the UK days the two bad misses were both behind an A380 (hours 440 and 596). The shortfall counted with a limit let the second through (`pipe105.sh`, stopped at 27 hours). 
+
+The 78 hours again with it put right, 1,437 arrivals each, all landed: the 40 on RECAT-EU days flown anew (`pipe109.sh`, `wake40.py`, `wake40.json`), the 38 on UK days as they were, which it cannot change (`full78.py`):
+
+| 78 hours | Standard of 25 December | The extra room and stepping in | The same, the shortfall counted (27 December) | t, last against first |
+| --- | --- | --- | --- | --- |
+| Within 3.3 NM of traffic | 21 | 10 | 9 | -2.5 |
+| Within 4 NM | 126 | 55 | 55 | -6.6 |
+| Losses of separation | 10 | 6 | 6 | -1.3 |
+| Close calls between arrivals | 14 | 10 | 9 | -1.2 |
+| Pairs landing too close | 5 | 9 | 5 | 0.0 |
+| Go-arounds | 5 | 10 | 9 | 1.1 |
+| Minutes per arrival | 18.12 | 17.99 | 18.06 | -0.4 |
+
+Without the shortfall counted two pairs landed more than a mile inside their spacing (3 NM behind an A380, and 1.15 in a landing-rate hour); with it none was more than 0.2 inside. It costs 0.07 minutes an arrival here and 0.45
+in the second live hour. The advice of 27 December to leave it out rested on flights with the spacing wrong and is withdrawn.
