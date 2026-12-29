@@ -256,9 +256,17 @@ with that traffic, and close calls only between arrivals. Counted the same way a
 hours of our own judging set (624 arrivals), our AI came within 4 NM and 900 ft of one 55 times and the real controllers 17
 times. Most of theirs are a landing and a take-off low over the airport. Ours are mostly at 4,000 ft or more, where the
 real controllers hardly ever let it happen. From 27 December it keeps 1 NM more room from that traffic. On 78 hours (1,437
-arrivals) it came that close 52 times, against 126 without the extra room. On the 48 of them without a surprise it was 30
+arrivals) it came that close 55 times, against 126 without the extra room. On the 48 of them without a surprise it was 29
 times, and the real controllers' own count on those hours is 31 (`runs/pupil/round7`). The row in the table was flown
 before this.
+
+**Wake spacing put right on 29 December.** Gatwick has spaced aircraft by the RECAT-EU wake categories since March 2025,
+and 88 of the 120 test hours are from then. Our list of which aircraft is in which category was incomplete, and a type
+missing from it was spaced like an A320. That was 334 of 21,646 arrivals, 54 of them wide-bodies (A330neos and
+777-200LRs), and every light jet. Our AI's look-ahead also judged spacing by the older UK minima on those days. Both now
+follow EASA's list of types and the rules of the day, for every entrant. The real controllers' row is the same, and on
+the 120 hours they landed no pair inside its wake minimum by either list. The two rows marked "with foresight" were flown
+before this, so their pairs inside the spacing may be an undercount.
 
 **Writing a controller.** An entrant is a class derived from `approach.controllers.base.Controller` whose constructor
 takes the airport and the runway in use (`approach/controllers/rules.py` is a worked example, the rules controller in

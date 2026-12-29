@@ -206,8 +206,8 @@ Gatwick has used RECAT-EU since 26 March 2025: 62 of the 106 recorded days, 88 o
 - The look-ahead's copies judged the spacing on the final by the UK minima whatever the day.
 
 So the pairs too close on those days were undercounted, for our AI, for other entrants and for the real controllers. In the second live hour a PC-24 landed 3.2 to 5.0 NM behind an A330-800, where it needs 7, in 3 of 4 flights
-with the old standard and 4 of 4 with the extra room, and none was counted (`live_gaps.py`). `APPROACH_WAKE_OFFICIAL=1` (off: the user's decision) uses EASA's list (Datasheet TE.GEN.00400-006, issue 2021-12) and
-the scheme of the day in the copies. The second live hour with it (`pipe108.sh`), 88 arrivals each, all landed:
+with the old standard and 4 of 4 with the extra room, and none was counted (`live_gaps.py`). Standard from 29 December (the user's decision): EASA's list (Datasheet TE.GEN.00400-006, issue 2021-12) and
+the scheme of the day in the copies. `APPROACH_WAKE_OFFICIAL=0` is as before. The second live hour with it (`pipe108.sh`), 88 arrivals each, all landed:
 
 | With the spacing put right | Standard of 25 December | The extra room and stepping in | The same, the shortfall counted (27 December) |
 | --- | --- | --- | --- |

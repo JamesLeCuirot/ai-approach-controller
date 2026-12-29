@@ -89,10 +89,11 @@ TYPE_CATEGORY = {
         "L": "C172",
     }),
 }
-# RECAT-EU as EASA assigns every type in the recordings (Datasheet TE.GEN.00400-006, "Assignment of aircraft types to RECAT-EU
-# wake turbulence categories", issue 2021-12, read on 27 December 2026). With APPROACH_WAKE_OFFICIAL=1 (off: official). The
-# provisional list above leaves 334 of 21,646 arrivals on RECAT-EU days to the default, an A320's category, 54 of them
-# wide-bodies (A330neo, 777-200LR), and has the 757 there too: a PC-24 needed 3 NM behind an A330-800, where it needs 7.
+# RECAT-EU as EASA assigns every type in the recordings (Datasheet TE.GEN.00400-006, "Assignment of aircraft types to
+# RECAT-EU wake turbulence categories", issue 2021-12, read on 27 December 2026): the standard from 29 December 2026
+# (the user's decision; official). The provisional list above, used until then, leaves 334 of 21,646 arrivals on
+# RECAT-EU days to the default, an A320's category, 54 of them wide-bodies (A330neo, 777-200LR), and has the 757 there
+# too: a PC-24 needed 3 NM behind an A330-800, where it needs 7.
 RECAT_EU_OFFICIAL = _types({
     "J": "A388",
     "H": "A332 A333 A338 A339 A343 A359 A35K B744 B748 B772 B773 B77L B77W B788 B789 B78X",
@@ -139,9 +140,10 @@ def scheme(name: str):
 
 
 def official() -> bool:
-    """APPROACH_WAKE_OFFICIAL=1 (off): RECAT-EU by EASA's list of types (RECAT_EU_OFFICIAL), and the look-ahead's copies spaced
-    by the scheme of their day (approach.ai.pupil._try_copy), not by the UK's whatever the day."""
-    return os.environ.get("APPROACH_WAKE_OFFICIAL", "") == "1"
+    """RECAT-EU by EASA's list of types (RECAT_EU_OFFICIAL), and the look-ahead's copies spaced by the scheme of their day
+    (approach.ai.pupil._try_copy), not by the UK's whatever the day. For everyone from 29 December 2026: our AI, every
+    entrant, shadow mode and the real controllers' scores. APPROACH_WAKE_OFFICIAL=0: as before, for results from then."""
+    return os.environ.get("APPROACH_WAKE_OFFICIAL", "1") == "1"
 
 
 def category(actype: str, scheme: str | None = None) -> str:

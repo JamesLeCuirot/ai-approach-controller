@@ -54,7 +54,7 @@ COLUMNS = ["session", "runway", "arrivals", "landed", "separation_losses", "loss
 
 
 def safety_settings() -> dict[str, str]:
-    """The safety check's rules and the world's as the standard of 23 December 2026 has them (environment variables read
+    """The safety check's rules and the world's as the standard has them (the wake spacing as of 29 December 2026) (environment variables read
     by approach.controllers.safety.SafetyCheck and the world), the same for every entrant and for our AI: without
     foresight of where departures and other traffic go next, and departures stopped clear of the arrivals."""
     from approach.ai import pupil as P
@@ -63,6 +63,7 @@ def safety_settings() -> dict[str, str]:
             "APPROACH_NO_DEEPER": "1" if P.NO_CLOSER else "", "APPROACH_CLOSURE_HOLD": f"{P.CLOSURE_HOLD_MIN:g}",
             "APPROACH_HANDOVER_CLEAR": "1" if P.HANDOVER_CLEAR else "",
             "APPROACH_LEVEL_MARGIN_FT": f"{P.LEVEL_MARGIN_FT:g}", "APPROACH_DEP_BAND": "1" if P.DEP_BAND else "",
+            "APPROACH_WAKE_OFFICIAL": "1",  # (approach.wake.official)
             **P.world_settings()}
 
 
